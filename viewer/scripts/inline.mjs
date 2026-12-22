@@ -9,7 +9,11 @@ const script = html.match(/<script type="module"[^>]* src="([^"]+)"[^>]*><\/scri
 const style = html.match(/<link rel="stylesheet"[^>]* href="([^"]+)"[^>]*>/);
 if (!script || !style) throw new Error('Vite output changed: expected one JS and one CSS asset');
 const asset = (reference) => resolve(root, 'dist', reference.replace(/^\.\//, ''));
-const js = readFileSync(asset(script[1]), 'utf8').replace(/<\/script/gi, '<\\/script');
+const placeholder = '__SKEINMAP_WASM__';
+const source = readFileSync(asset(script[1]), 'utf8');
+if (source.split(placeholder).length !== 2) throw new Error('skeinmap changed: expected one WebAssembly placeholder');
+const wasm = readFileSync(resolve(root, 'node_modules/skeinmap/dist/skeinmap_wasm_bg.wasm')).toString('base64');
+const js = source.replace(placeholder, wasm).replace(/<\/script/gi, '<\\/script');
 const css = readFileSync(asset(style[1]), 'utf8').replace(/<\/style/gi, '<\\/style');
 // The report is a single file people copy around on its own, so the third-party
 // attributions have to travel inside it, not only beside it in the repository.
