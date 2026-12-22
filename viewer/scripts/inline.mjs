@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, relative } from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const root = resolve(import.meta.dirname, '..');
 const htmlPath = resolve(root, 'dist/index.html');
@@ -22,8 +23,16 @@ const outputs = [
   resolve(root, '../spanscope/assets/viewer.html'),
 ];
 if (process.argv.includes('--check')) {
+  // The WebAssembly embeds the compiler version and local paths of the machine
+  // that built it, so its bytes are left out of the comparison.
+  const comparable = (text) => text.replace(/data:application\/wasm;base64,[A-Za-z0-9+/=]+/g, 'data:application/wasm');
+  // CI builds first, which rewrites the working copies: compare what was committed.
+  const committed = process.argv.includes('--committed');
   for (const path of outputs) {
-    if (readFileSync(path, 'utf8') !== bundled) throw new Error(`${path} is stale: npm run build`);
+    const current = committed
+      ? execFileSync('git', ['show', `HEAD:./${relative(root, path).replaceAll('\\', '/')}`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
+      : readFileSync(path, 'utf8');
+    if (comparable(current) !== comparable(bundled)) throw new Error(`${path} is stale: npm run build`);
   }
 } else {
   for (const path of outputs) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, bundled); }

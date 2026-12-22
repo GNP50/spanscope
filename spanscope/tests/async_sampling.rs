@@ -3,13 +3,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::task::{Context, Poll, Wake, Waker};
-
-struct Noop;
-impl Wake for Noop {
-    fn wake(self: Arc<Self>) {}
-}
+use std::task::{Context, Poll, Waker};
 
 #[spanscope::trace(name = "sampled_async_child")]
 async fn child() -> u32 {
@@ -29,9 +23,9 @@ fn never_polled_is_invisible_and_zero_rate_suppresses_whole_async_subtree() {
     assert_eq!(before.sampled_out_roots, 0);
     assert!(before.chains.is_empty());
     let mut future = Box::pin(root());
-    let waker = Waker::from(Arc::new(Noop));
+    let waker = Waker::noop();
     assert!(matches!(
-        Pin::new(&mut future).poll(&mut Context::from_waker(&waker)),
+        Pin::new(&mut future).poll(&mut Context::from_waker(waker)),
         Poll::Ready(7)
     ));
     let after = spanscope::collection::snapshot();

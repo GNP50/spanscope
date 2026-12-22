@@ -10,7 +10,7 @@ problems go through [private reporting](SECURITY.md), not public issues.
 
 ## Toolchain
 
-- **Rust 1.80 or newer** (the `rust-version` in `Cargo.toml`); CI tests on stable and 1.80.0,
+- **Rust 1.85 or newer** (the `rust-version` in `Cargo.toml`); CI tests on stable and 1.85.0,
   on Linux, macOS and Windows. Lint runs on stable with `rustfmt` and `clippy`.
 - **Python 3** for the scripts in `scripts/` (CI uses 3.12). `check_contract.py` needs the
   packages in [scripts/requirements.txt](scripts/requirements.txt):
@@ -78,7 +78,7 @@ to the production dependencies also changes
 `npm run build` refreshes.
 
 The workspace denies `missing_docs` and `unsafe_code`: every public item needs rustdoc, and
-there is no `unsafe`.
+`unsafe` is confined to a few functions with a `SAFETY` comment.
 
 ## Pull requests
 

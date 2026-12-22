@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../fixtures/example.json';
 import asyncFixture from '../../spanscope/tests/fixtures/async-partial.json';
-import { asBigInt, buildCriticalPath, buildFlame, filterChains, parseLosslessJson, validateAndIndex } from '../src/model';
+import { asBigInt, buildCriticalPath, buildFlame, filterChains, layoutFlame, parseLosslessJson, validateAndIndex } from '../src/model';
 import { metricNames, summarizeRoutines } from '../src/model/routines';
 import { compareProfiles } from '../src/model/comparison';
 
@@ -44,6 +44,16 @@ describe('profile index and filters', () => {
     const nodes = buildFlame(index.profile.chains);
     expect(nodes.length).toBeGreaterThan(0);
     expect(nodes.filter(node => node.depth === 0).reduce((sum, node) => sum + node.weight, 0n)).toBeGreaterThanOrEqual(asBigInt(index.profile.chains[0].self_ns));
+  });
+  it('draws a child at its share of the parent and leaves self time uncovered', () => {
+    const chain = (path: number[], self_ns: number) => ({ ...index.profile.chains[0], path, self_ns });
+    const boxes = layoutFlame(buildFlame([chain([0], 60), chain([0, 1], 30), chain([0, 1, 2], 10), chain([3], 100)]), 1000);
+    expect(boxes.map(box => [box.node.key, box.x, box.width])).toEqual([
+      ['0', 0, 500],
+      ['0/1', 0, 200],
+      ['0/1/2', 0, 50],
+      ['3', 500, 500],
+    ]);
   });
   it('rejects unsupported version and dangling chain identity', () => {
     expect(() => validateAndIndex({ ...fixture, schema_version: 2 })).toThrow(/schema_version/);

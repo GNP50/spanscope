@@ -21,7 +21,7 @@
     "echarts": "^6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "skeinmap": "github:GNP50/skeinmap#2d9790f9517b035fe4fc91e9048d96a5d5f355f3",
+    "skeinmap": "github:GNP50/skeinmap#aec95359aae152371f53278d20e6b442aafe8c50",
     "tailwindcss": "^4.1.0",
     "zustand": "^5.1.0"
   },

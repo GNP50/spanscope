@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildFlame, formatBytes, formatInteger, formatNs, hasHeapData, spanName, type ExactChain, type FlameMetric, type FlameNode, type ProfileIndex } from '../model';
+import { buildFlame, formatBytes, formatInteger, formatNs, hasHeapData, layoutFlame, spanName, type ExactChain, type FlameMetric, type FlameNode, type ProfileIndex } from '../model';
 import { useProfile } from '../store';
 import { Note, Panel, SourceLocation, ViewLinks } from '../ui/components';
 import { useThemeColors } from '../ui/theme';
@@ -26,15 +26,6 @@ export function Flame({ index, chains }: { index: ProfileIndex; chains: ExactCha
   const active: FlameMetric = heap ? metric : 'time';
   const format = active === 'alloc' ? formatBytes : formatNs;
   const nodes = useMemo(() => buildFlame(chains, active), [chains, active]);
-  const children = useMemo(() => {
-    const map = new Map<string | null, FlameNode[]>();
-    for (const node of nodes) {
-      const list = map.get(node.parent);
-      if (list) list.push(node);
-      else map.set(node.parent, [node]);
-    }
-    return map;
-  }, [nodes]);
   const maxDepth = nodes.reduce((max, node) => Math.max(max, node.depth), 0);
 
   useEffect(() => {
@@ -50,40 +41,27 @@ export function Flame({ index, chains }: { index: ProfileIndex; chains: ExactCha
       ctx.scale(ratio, ratio);
       ctx.clearRect(0, 0, bounds.width, bounds.height);
       const rects: FlameRect[] = [];
-      const paint = (parent: string | null, left: number, width: number) => {
-        const siblings = children.get(parent) ?? [];
-        const total = siblings.reduce((sum, node) => sum + Number(node.weight), 0);
-        let x = left;
-        for (const node of siblings) {
-          const w = total ? (width * Number(node.weight)) / total : 0;
-          if (w < 1) {
-            x += w;
-            continue;
-          }
-          const rect = { x, y: node.depth * ROW + 14, width: Math.max(0, w - 3), height: 31, node };
-          rects.push(rect);
-          const selected = spanId === node.spanId;
-          ctx.fillStyle = selected ? colors.highlight : colors.palette[(node.spanId * 3 + node.depth) % colors.palette.length];
-          ctx.globalAlpha = spanId === null || selected ? 1 : 0.55;
-          ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
-          ctx.globalAlpha = 1;
-          if (rect.width > 50) {
-            ctx.fillStyle = colors.ink;
-            ctx.font = '12px Inter, system-ui, sans-serif';
-            ctx.fillText(spanName(index, node.spanId).split('::').pop() ?? '', x + 9, rect.y + 20, Math.max(0, rect.width - 17));
-          }
-          paint(node.key, x, w);
-          x += w;
+      for (const { node, x, width } of layoutFlame(nodes, bounds.width)) {
+        const rect = { x, y: node.depth * ROW + 14, width: Math.max(0, width - 3), height: 31, node };
+        rects.push(rect);
+        const selected = spanId === node.spanId;
+        ctx.fillStyle = selected ? colors.highlight : colors.palette[(node.spanId * 3 + node.depth) % colors.palette.length];
+        ctx.globalAlpha = spanId === null || selected ? 1 : 0.55;
+        ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+        ctx.globalAlpha = 1;
+        if (rect.width > 50) {
+          ctx.fillStyle = colors.ink;
+          ctx.font = '12px Inter, system-ui, sans-serif';
+          ctx.fillText(spanName(index, node.spanId).split('::').pop() ?? '', x + 9, rect.y + 20, Math.max(0, rect.width - 17));
         }
-      };
-      paint(null, 0, bounds.width);
+      }
       layout.current = rects;
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [children, index, spanId, colors]);
+  }, [nodes, index, spanId, colors]);
 
   const pick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();

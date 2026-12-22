@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        toolchain: [stable, "1.80.0"]
+        toolchain: [stable, "1.85.0"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,8 +69,10 @@ jobs:
         working-directory: viewer
       - run: npm run build
         working-directory: viewer
-      - run: npm run verify:asset
+      # The build rewrites the generated files, so compare with the commit.
+      - run: npm run verify:asset -- --committed
         working-directory: viewer
+      - run: git diff --exit-code -- THIRD-PARTY-NOTICES.md '*/assets/THIRD-PARTY-NOTICES.md' viewer/scripts/bundled-packages.json viewer/src/generated
       - run: npm test
         working-directory: viewer
       - run: cargo build -p cargo-spanscope --locked

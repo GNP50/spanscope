@@ -20,7 +20,6 @@
   "@tanstack/table-core",
   "@tanstack/virtual-core",
   "ajv",
-  "aria-hidden",
   "echarts",
   "fast-deep-equal",
   "fast-uri",

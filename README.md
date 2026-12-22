@@ -4,7 +4,7 @@
 
 `spanscope` instruments Rust functions and exports execution profiles that you can explore in a self-contained, offline HTML report. It records synchronous and async spans, call chains, root invocations, timings, optional memory information, and evidence-backed deterministic diagnostics. The repository contains the runtime crate, proc macro, report CLI, viewer source, and profile schema.
 
-Version 0.1.0 is an early release. The profiler and report CLI are usable; runtime causal-edge capture, ML analysis and fully streaming large-profile parsing are still in development. Rust 1.80 or newer is required.
+Version 0.1.0 is an early release. The profiler and report CLI are usable; runtime causal-edge capture, ML analysis and fully streaming large-profile parsing are still in development. Rust 1.85 or newer is required.
 
 ## Try the report
 
@@ -119,7 +119,9 @@ fn eta(fiber: &Fiber, frequency: f64, baud_rate: u32) -> Option<Arc<Grid>> { /* 
 
 Keys are stored in full through `MemoKey`, never as a hash; floats compare by bit pattern, so `0.0` and `-0.0` are different keys. Results are cloned on every hit, so return `Arc<T>` for large values. `Some`/`Ok` results are cached and `None`/`Err` are not, unless `cache_none = true`. `max_bytes` measures keys and values with `MemoSize` (or `value_size = path`), and `verify` compares with `MemoEq` (or `verify_eq = path`). `scope = field(self.cache)` uses a per-instance `spanscope::memo::Cache<K, V>` field whose clone is empty. `spanscope::memo::stats("eta")` and `clear("eta")` address a function by name. With `enabled`, the counters (hits, misses, inserts, evictions, bypasses, verify failures, entries, estimated bytes) are exported in the profile's `memo.functions`, and each traced root records `memo.<name> = hit | miss | bypass`. Place `#[memo]` either above or below `#[trace]`: hits are timed either way.
 
-Limits: generic, `async`, `const`, and `unsafe` functions and `impl Trait` arguments are rejected at compile time. `&mut` arguments must be left out of an explicit `key`, and you are responsible for them not affecting the result. No lock is held while the body runs, so concurrent misses on the same key may compute it more than once; the first result is kept. Run `cargo run -p spanscope --features memo --example memo`.
+Methods of a generic `impl` and trait default methods keep a separate cache for each concrete type; `stats` and `clear` cover all of them.
+
+Limits: functions with their own type parameters, `async`, `const`, and `unsafe` functions and `impl Trait` arguments are rejected at compile time. `&mut` arguments must be left out of an explicit `key`, and you are responsible for them not affecting the result. No lock is held while the body runs, so concurrent misses on the same key may compute it more than once; the first result is kept. Run `cargo run -p spanscope --features memo --example memo`.
 
 To find candidates before caching anything, add `memo_probe` to a traced function (needs only `enabled`):
 
