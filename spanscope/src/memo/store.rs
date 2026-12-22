@@ -1,12 +1,12 @@
 //! Sharded storage, per-function counters, and the expansion entry points.
 
 use super::{MemoKey, MemoStats};
-use std::any::Any;
-use std::collections::HashMap;
+use std::any::{Any, TypeId};
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock, RwLock, RwLockWriteGuard};
+use std::sync::{Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 const SHARDS: usize = 16;
 
@@ -56,7 +56,15 @@ pub struct MemoFn {
     verify_failures: AtomicU64,
     entries: AtomicUsize,
     bytes: AtomicUsize,
-    global: OnceLock<Box<dyn ErasedStore>>,
+    global: OnceLock<Instance>,
+    /// Caches of further instantiations sharing this static.
+    others: RwLock<BTreeMap<TypeId, &'static dyn ErasedStore>>,
+}
+
+/// The cache of the first instantiation that ran, found without a lock.
+struct Instance {
+    id: TypeId,
+    store: Box<dyn ErasedStore>,
 }
 
 impl MemoFn {
@@ -75,6 +83,7 @@ impl MemoFn {
             entries: AtomicUsize::new(0),
             bytes: AtomicUsize::new(0),
             global: OnceLock::new(),
+            others: RwLock::new(BTreeMap::new()),
         }
     }
 
@@ -97,7 +106,9 @@ impl MemoFn {
     }
 
     pub(crate) fn clear_global(&self) -> usize {
-        self.global.get().map_or(0, |store| store.clear_all())
+        let first = self.global.get().map_or(0, |first| first.store.clear_all());
+        let others: Vec<_> = read(&self.others).values().copied().collect();
+        first + others.iter().map(|store| store.clear_all()).sum::<usize>()
     }
 
     fn register(&'static self) {
@@ -115,7 +126,7 @@ impl MemoFn {
             let active = self
                 .spec
                 .toggle
-                .map_or(true, |name| std::env::var(name).map_or(true, |v| v != "0"));
+                .is_none_or(|name| std::env::var(name).map_or(true, |v| v != "0"));
             let verify = self
                 .spec
                 .verify
@@ -210,6 +221,10 @@ pub struct Store<K, V> {
 fn write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
     lock.write()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn reserve(counter: &AtomicUsize, amount: usize, limit: Option<usize>) -> bool {
@@ -421,18 +436,67 @@ pub enum Probe<V> {
     Bypass,
 }
 
-/// The global cache of a function. `None` only if one static is shared by
-/// several instantiations, which the macro rejects; such calls bypass.
-pub fn global<K, V>(memo: &'static MemoFn) -> Option<&'static Store<K, V>>
+/// Identifies the instantiation of the function that wrote `marker`, a closure.
+///
+/// A closure type carries every type and const parameter in scope, including an
+/// `impl` block's parameters and a trait's `Self`, none of which the attribute
+/// on a method can see. Lifetimes do not take part.
+pub fn instance<T>(marker: &T) -> TypeId {
+    trait NonStatic {
+        fn id(&self) -> TypeId
+        where
+            Self: 'static;
+    }
+    impl<T: ?Sized> NonStatic for PhantomData<T> {
+        fn id(&self) -> TypeId
+        where
+            Self: 'static,
+        {
+            TypeId::of::<T>()
+        }
+    }
+    fn phantom<T>(_: &T) -> PhantomData<T> {
+        PhantomData
+    }
+    let phantom = phantom(marker);
+    let object: &dyn NonStatic = &phantom;
+    // SAFETY: only the lifetime bound of the trait object changes. `id` reads
+    // nothing through `self` and returns a value without a lifetime, and
+    // `TypeId` ignores lifetimes, so no borrowed data can outlive its owner.
+    #[allow(unsafe_code)]
+    let object: &(dyn NonStatic + 'static) = unsafe { std::mem::transmute(object) };
+    object.id()
+}
+
+/// The global cache of one instantiation of a function.
+///
+/// Rust shares a function-local static between all instantiations of a generic
+/// `impl` or trait default method, so each one gets its own cache here.
+pub fn global<K, V>(memo: &'static MemoFn, instance: TypeId) -> Option<&'static Store<K, V>>
 where
     K: Send + Sync + 'static,
     V: Send + Sync + 'static,
 {
-    let store = memo.global.get_or_init(|| {
+    let create = || {
         let store = Store::<K, V>::new();
         let _ = store.owner.set(memo);
         Box::new(store)
+    };
+    let first = memo.global.get_or_init(|| Instance {
+        id: instance,
+        store: create(),
     });
+    let store: &'static dyn ErasedStore = if first.id == instance {
+        &*first.store
+    } else {
+        let known = read(&memo.others).get(&instance).copied();
+        known.unwrap_or_else(|| {
+            // Leaked like the static that owns it: at most one per instantiation.
+            *write(&memo.others)
+                .entry(instance)
+                .or_insert_with(|| Box::leak(create()))
+        })
+    };
     store.as_any().downcast_ref()
 }
 

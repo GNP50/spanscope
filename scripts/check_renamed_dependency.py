@@ -16,7 +16,7 @@ SOURCE = PROJECT / "src"
 SOURCE.mkdir(parents=True, exist_ok=True)
 (PROJECT / "Cargo.toml").write_text(
     '[package]\nname = "renamed-consumer"\nversion = "0.0.0"\n'
-    'edition = "2021"\nrust-version = "1.80"\npublish = false\n\n'
+    'edition = "2021"\nrust-version = "1.85"\npublish = false\n\n'
     '[workspace]\n\n[dependencies]\n'
     # as_posix keeps the Windows drive path free of backslashes, which a TOML
     # basic string would read as escape sequences.
@@ -38,7 +38,7 @@ bin_directory.mkdir(exist_ok=True)
 shutil.copyfile(ROOT / "Cargo.lock", PROJECT / "Cargo.lock")
 environment = os.environ.copy()
 environment["CARGO_TARGET_DIR"] = str(ROOT / "target")
-for toolchain in ("stable", "1.80.0"):
+for toolchain in ("stable", "1.85.0"):
     subprocess.run(
         ["cargo", f"+{toolchain}", "run", "--bin", "renamed-consumer",
          "--manifest-path", str(PROJECT / "Cargo.toml")],

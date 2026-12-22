@@ -327,7 +327,7 @@ fn cluster_runs(
         scores.push(json!({ "k": k, "silhouette": score }));
         if best
             .as_ref()
-            .map_or(true, |(current, _, _)| score > *current + 1e-9)
+            .is_none_or(|(current, _, _)| score > *current + 1e-9)
         {
             best = Some((score, k, clustering));
         }
@@ -537,7 +537,7 @@ fn best_split(values: &[f64], start: usize, end: usize) -> Option<(usize, f64)> 
         let (n1, n2) = (split as f64, (n - split) as f64);
         let u = left - n1 * (n1 + 1.0) / 2.0;
         let z = (u - n1 * n2 / 2.0).abs() / (n1 * n2 * (n as f64 + 1.0) / 12.0).sqrt();
-        if best.map_or(true, |(_, current)| z > current) {
+        if best.is_none_or(|(_, current)| z > current) {
             best = Some((start + split, z));
         }
     }

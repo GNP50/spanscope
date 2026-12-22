@@ -99,7 +99,7 @@ development i7-7700, above the <50 ns goal; optimization remains open.
 
 Version 0.1.0 is an early release. Add
 `spanscope = { version = "0.1.0", features = ["enabled"] }` to instrument an
-application. Requires Rust 1.80 or later. Runtime causal-edge capture and ML
+application. Requires Rust 1.85 or later. Runtime causal-edge capture and ML
 analysis are not yet implemented; the `ml` feature is reserved for future work.
 
 Licensed under MIT OR Apache-2.0; both license texts are included in this package.

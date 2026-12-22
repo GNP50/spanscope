@@ -15,6 +15,12 @@ use proc_macro::TokenStream;
 /// feature is set. `memo_probe`, `memo_probe(result)`, or
 /// `memo_probe(key = (a, b), result)` fingerprints arguments (and results) to
 /// report memoization candidates.
+///
+/// A function that is not `async` but returns `impl Future`,
+/// `Pin<Box<dyn Future>>`, or `BoxFuture` is measured like an `async fn`: the
+/// span covers the returned future's polls, not the call that creates it. This
+/// includes methods under `#[async_trait]`. A named future type is not
+/// recognized, and such a call records only the creation of the future.
 #[proc_macro_attribute]
 pub fn trace(arguments: TokenStream, function: TokenStream) -> TokenStream {
     #[cfg(not(feature = "enabled"))]
@@ -80,6 +86,7 @@ mod enabled {
     use quote::{quote, ToTokens};
     use syn::parse::Parser;
     use syn::punctuated::Punctuated;
+    use syn::visit_mut::{self, VisitMut};
     use syn::{
         parse_quote, Error, Expr, ImplItemFn, ItemFn, Lit, LitStr, Meta, Token, TraitItemFn,
     };
@@ -201,6 +208,154 @@ mod enabled {
         Ok(options)
     }
 
+    /// How a non-async signature hands its future to the caller.
+    enum Returned {
+        /// `impl Future`.
+        Opaque,
+        /// `Pin<Box<dyn Future>>`, or `futures`' `BoxFuture` / `LocalBoxFuture`.
+        Boxed,
+    }
+
+    fn is_future(bound: &syn::TypeParamBound) -> bool {
+        matches!(bound, syn::TypeParamBound::Trait(bound)
+            if bound.path.segments.last().is_some_and(|last| last.ident == "Future"))
+    }
+
+    fn only_argument<'a>(path: &'a syn::TypePath, name: &str) -> Option<&'a syn::Type> {
+        let last = path
+            .path
+            .segments
+            .last()
+            .filter(|last| last.ident == name)?;
+        match &last.arguments {
+            syn::PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
+                Some(syn::GenericArgument::Type(ty)) => Some(ty),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Recognizes functions that return a future instead of being `async`,
+    /// including what `#[async_trait]` leaves behind.
+    fn returned_future(signature: &syn::Signature) -> Result<Option<Returned>, Error> {
+        let syn::ReturnType::Type(_, ty) = &signature.output else {
+            return Ok(None);
+        };
+        match &**ty {
+            syn::Type::ImplTrait(opaque) if opaque.bounds.iter().any(is_future) => {
+                // The wrapper implements `Future` and auto traits only.
+                let unsupported = opaque.bounds.iter().find(|bound| {
+                    let syn::TypeParamBound::Trait(item) = bound else {
+                        return false;
+                    };
+                    let last = item.path.segments.last();
+                    !is_future(bound)
+                        && !last.is_some_and(|last| {
+                            ["Send", "Sync", "Unpin"]
+                                .iter()
+                                .any(|name| last.ident == name)
+                        })
+                });
+                match unsupported {
+                    Some(bound) => Err(Error::new_spanned(
+                        bound,
+                        "trace supports returned futures bounded by Future, Send, Sync, Unpin, \
+                         and lifetimes only",
+                    )),
+                    None => Ok(Some(Returned::Opaque)),
+                }
+            }
+            syn::Type::Path(path) => {
+                let boxed = only_argument(path, "Pin").and_then(|inner| match inner {
+                    syn::Type::Path(inner) => only_argument(inner, "Box"),
+                    _ => None,
+                });
+                let dynamic = matches!(boxed, Some(syn::Type::TraitObject(object))
+                    if object.bounds.iter().any(is_future));
+                let alias = path.path.segments.last().is_some_and(|last| {
+                    last.ident == "BoxFuture" || last.ident == "LocalBoxFuture"
+                });
+                Ok((dynamic || alias).then_some(Returned::Boxed))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Wraps every future the function returns, at its tail and at `return`.
+    struct WrapReturned<'a> {
+        kind: Returned,
+        output: &'a syn::Type,
+        runtime: &'a TokenStream2,
+        root: bool,
+    }
+
+    impl WrapReturned<'_> {
+        fn wrap(&self, value: &Expr) -> Expr {
+            let (runtime, root, output) = (self.runtime, self.root, self.output);
+            let traced = |future: TokenStream2| quote!(#runtime::__private::trace_future(#future, &DESCRIPTOR, #root));
+            match self.kind {
+                Returned::Opaque => {
+                    let traced = traced(value.to_token_stream());
+                    parse_quote!(#traced)
+                }
+                Returned::Boxed => {
+                    // `Box::pin(async ..)` needs no second allocation.
+                    if let Expr::Call(call) = value {
+                        if let (Expr::Path(function), Some(Expr::Async(future)), 1) =
+                            (&*call.func, call.args.first(), call.args.len())
+                        {
+                            let mut names = function.path.segments.iter().rev();
+                            if names.next().is_some_and(|name| name.ident == "pin")
+                                && names.next().is_some_and(|name| name.ident == "Box")
+                            {
+                                let traced = traced(future.to_token_stream());
+                                return parse_quote!(#function(#traced));
+                            }
+                        }
+                    }
+                    let traced = traced(quote!(__spanscope_future));
+                    parse_quote!({
+                        let __spanscope_future: #output = #value;
+                        ::std::boxed::Box::pin(#traced)
+                    })
+                }
+            }
+        }
+
+        fn wrap_block(&mut self, block: &mut syn::Block) {
+            self.visit_block_mut(block);
+            let Some(last) = block.stmts.last_mut() else {
+                return;
+            };
+            let tail = match &*last {
+                syn::Stmt::Expr(Expr::Return(_), None) => return,
+                syn::Stmt::Expr(tail, None) => tail.clone(),
+                syn::Stmt::Macro(tail) if tail.semi_token.is_none() => {
+                    Expr::Macro(syn::ExprMacro {
+                        attrs: tail.attrs.clone(),
+                        mac: tail.mac.clone(),
+                    })
+                }
+                _ => return,
+            };
+            *last = syn::Stmt::Expr(self.wrap(&tail), None);
+        }
+    }
+
+    impl VisitMut for WrapReturned<'_> {
+        fn visit_expr_return_mut(&mut self, node: &mut syn::ExprReturn) {
+            visit_mut::visit_expr_return_mut(self, node);
+            if let Some(value) = node.expr.as_mut() {
+                **value = self.wrap(value);
+            }
+        }
+        // `return` inside these leaves something other than this function.
+        fn visit_expr_async_mut(&mut self, _: &mut syn::ExprAsync) {}
+        fn visit_expr_closure_mut(&mut self, _: &mut syn::ExprClosure) {}
+        fn visit_item_mut(&mut self, _: &mut syn::Item) {}
+    }
+
     pub(crate) fn runtime_path() -> Result<TokenStream2, Error> {
         match proc_macro_crate::crate_name("spanscope") {
             Ok(proc_macro_crate::FoundCrate::Itself) => Ok(quote!(::spanscope)),
@@ -249,6 +404,13 @@ mod enabled {
                     #name, file!(), line!(), &[#(#tags),*]
                 );
         };
+        let returned = returned_future(signature)?;
+        if returned.is_some() && (options.probe.is_some() || !options.track.is_empty()) {
+            return Err(Error::new_spanned(
+                &signature.output,
+                "track(...) and memo_probe are unsupported on functions returning a future",
+            ));
+        }
         if let Some(probe) = options.probe {
             if !options.track.is_empty() {
                 return Err(Error::new_spanned(
@@ -276,6 +438,16 @@ mod enabled {
                 #descriptor
                 #runtime::__private::trace_future(async move #original, &DESCRIPTOR, #root).await
             });
+        } else if let (Some(kind), syn::ReturnType::Type(_, output)) = (returned, &signature.output)
+        {
+            WrapReturned {
+                kind,
+                output,
+                runtime: &runtime,
+                root,
+            }
+            .wrap_block(block);
+            block.stmts.insert(0, descriptor);
         } else {
             block.stmts.insert(
                 0,

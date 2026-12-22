@@ -69,6 +69,41 @@ export function buildFlame(chains: ExactChain[], metric: FlameMetric = 'time'): 
   return [...nodes.values()].sort((a, b) => a.depth - b.depth || a.key.localeCompare(b.key));
 }
 
+export interface FlameBox {
+  node: FlameNode;
+  x: number;
+  width: number;
+}
+
+/**
+ * Horizontal layout: root frames share the width, and a child takes its share of
+ * the parent's weight. What children leave uncovered is the parent's own cost.
+ * Frames narrower than one pixel are dropped with their subtree.
+ */
+export function layoutFlame(nodes: FlameNode[], width: number): FlameBox[] {
+  const children = new Map<string | null, FlameNode[]>();
+  for (const node of nodes) {
+    const list = children.get(node.parent);
+    if (list) list.push(node);
+    else children.set(node.parent, [node]);
+  }
+  const boxes: FlameBox[] = [];
+  const place = (parent: string | null, left: number, available: number, total: number) => {
+    let x = left;
+    for (const node of children.get(parent) ?? []) {
+      const weight = Number(node.weight);
+      const w = total ? (available * weight) / total : 0;
+      if (w >= 1) {
+        boxes.push({ node, x, width: w });
+        place(node.key, x, w, weight);
+      }
+      x += w;
+    }
+  };
+  place(null, 0, width, (children.get(null) ?? []).reduce((sum, node) => sum + Number(node.weight), 0));
+  return boxes;
+}
+
 export interface CriticalPath {
   segmentIds: number[];
   durationNs: bigint;

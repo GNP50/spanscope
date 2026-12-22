@@ -331,7 +331,12 @@ fn memoize_block(
     };
     let store = match &options.field {
         Some(field) => quote_spanned!(field.span()=> #m::field(&__SPANSCOPE_MEMO, &(#field))),
-        None => quote!(#m::global(&__SPANSCOPE_MEMO)),
+        None => quote!(#m::global(&__SPANSCOPE_MEMO, __spanscope_instance)),
+    };
+    // Evaluated once: every closure expression has its own type.
+    let instance = match &options.field {
+        Some(_) => quote!(),
+        None => quote!(let __spanscope_instance = #m::instance(&|| ());),
     };
     let hoisted = hoist_trace(block);
     let body = &*block;
@@ -346,6 +351,7 @@ fn memoize_block(
             toggle: #toggle,
             verify: #verify,
         });
+        #instance
         let __spanscope_key = #key_value;
         let __spanscope_probe = match #m::lookup::<_, #output>(
             &__SPANSCOPE_MEMO,

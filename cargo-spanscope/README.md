@@ -63,5 +63,5 @@ integer range are retained as `BigInt`; charts use approximate coordinates,
 while the raw explorer presents exact decimal strings.
 
 Install with `cargo install cargo-spanscope --version 0.1.0`. Version 0.1.0 is
-an early release and requires Rust 1.80 or later. Licensed
+an early release and requires Rust 1.85 or later. Licensed
 under MIT OR Apache-2.0; both license texts are included in this package.

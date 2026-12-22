@@ -2,28 +2,30 @@
 //!
 //! Memoization changes behaviour, unlike profiling, so it has its own `memo`
 //! feature that does not imply `enabled`. Without the feature the attribute
-//! returns the function unchanged and [`Cache`] is an empty placeholder, so
+//! returns the function unchanged and [`Cache`](crate::memo::Cache) is an empty placeholder, so
 //! code that names these items compiles in every build.
 //!
 //! # Semantics
 //!
-//! - The cache stores the complete key ([`MemoKey`]), never only a hash. The
+//! - The cache stores the complete key ([`MemoKey`](crate::memo::MemoKey)), never only a hash. The
 //!   hash only selects a shard and a bucket.
 //! - Values are returned by `Clone`; return `Arc<T>` for large values.
 //! - `Option` and `Result` returns cache only `Some`/`Ok` unless `cache_none = true`.
 //! - No lock is held while the function body runs, so recursion cannot
 //!   deadlock. Concurrent misses on the same key may each run the body; the
 //!   first finished result is kept and later ones are dropped.
+//! - A method of a generic `impl` and a trait's default method have one cache per
+//!   instantiation; `stats` sums them and `clear` empties them all.
 //! - `max_entries` / `max_bytes` bound each cache. On a full cache, `skip`
 //!   (default) stops inserting and `clear` empties the cache first.
 //! - `toggle = "ENV"` bypasses the cache when the variable is `0`; `verify =
 //!   "ENV"` recomputes every hit when the variable is `1` and panics if the
-//!   result differs ([`MemoEq`]). Both are read once per function.
+//!   result differs ([`MemoEq`](crate::memo::MemoEq)). Both are read once per function.
 //!
 //! With `enabled`, export writes these counters to the profile's
 //! `memo.functions`; `#[trace(memo_probe)]` reports candidates in `memo.probes`.
 //!
-//! [`stats`] and [`clear`] address a function by its profile name (the `name`
+//! [`stats`](crate::memo::stats()) and [`clear`](crate::memo::clear()) address a function by its profile name (the `name`
 //! option, or `module::function`), so the attribute adds no items next to the
 //! function and also works on methods.
 
@@ -44,7 +46,7 @@ pub(crate) use store::registered;
 #[doc(hidden)]
 pub mod private {
     pub use super::store::{
-        field, finish, global, lookup, shallow_size, MemoFn, Probe, Spec, Store,
+        field, finish, global, instance, lookup, shallow_size, MemoFn, Probe, Spec, Store,
     };
     pub use super::{MemoEq, MemoKey, MemoSize};
 }

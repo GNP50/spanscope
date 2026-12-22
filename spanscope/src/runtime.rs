@@ -500,7 +500,7 @@ impl ThreadState {
             && self
                 .contexts
                 .last()
-                .map_or(true, |context| context.context.path.is_empty())
+                .is_none_or(|context| context.context.path.is_empty())
         {
             let rate = f64::from_bits(registry.sample_rate_bits.load(Ordering::Relaxed));
             if !self.select(rate) {
@@ -581,14 +581,8 @@ impl ThreadState {
             let end = frame.closed_at.expect("checked closure");
             let elapsed_ns = end.duration_since(frame.start).as_nanos() as u64;
             let self_ns = elapsed_ns.saturating_sub(frame.child_ns);
-            if let Some(parent) = self.frames.last_mut() {
-                parent.child_ns = parent.child_ns.saturating_add(elapsed_ns);
-            } else if let Some(context) = self.contexts.last_mut() {
-                context.child_ns = context.child_ns.saturating_add(elapsed_ns);
-                if !self.contexts.iter().any(|context| context.timed) {
-                    self.busy_delta_ns = self.busy_delta_ns.saturating_add(elapsed_ns);
-                }
-            } else {
+            self.absorb_time(elapsed_ns);
+            if self.frames.is_empty() && !self.contexts.iter().any(|context| context.timed) {
                 self.busy_delta_ns = self.busy_delta_ns.saturating_add(elapsed_ns);
             }
             self.batch.push(Observation {
@@ -637,6 +631,22 @@ impl ThreadState {
         }
     }
 
+    /// Adds a finished child's inclusive time to whatever encloses it: the
+    /// innermost frame opened inside the installed context, else that context.
+    fn absorb_time(&mut self, elapsed_ns: u64) {
+        let base = self.contexts.last().map_or(0, |context| context.base_depth);
+        let child_ns = if self.frames.len() > base {
+            self.frames.last_mut().map(|frame| &mut frame.child_ns)
+        } else {
+            self.contexts
+                .last_mut()
+                .map(|context| &mut context.child_ns)
+        };
+        if let Some(child_ns) = child_ns {
+            *child_ns = child_ns.saturating_add(elapsed_ns);
+        }
+    }
+
     /// Adds a finished child's inclusive heap balance to whatever encloses it.
     fn absorb_memory(&mut self, child: &Memory) {
         let base = self.contexts.last().map_or(0, |context| context.base_depth);
@@ -654,7 +664,7 @@ impl ThreadState {
             && self
                 .contexts
                 .last()
-                .map_or(true, |context| context.context.roots.is_empty())
+                .is_none_or(|context| context.context.roots.is_empty())
         {
             return;
         }
@@ -997,11 +1007,7 @@ impl Drop for AttachGuard {
         if self.installed {
             let _ = with_state(|state| {
                 if let Some(context) = state.contexts.pop() {
-                    if let Some(parent) = state.contexts.last_mut() {
-                        parent.child_ns = parent.child_ns.saturating_add(context.child_ns);
-                    } else if let Some(parent) = state.frames.last_mut() {
-                        parent.child_ns = parent.child_ns.saturating_add(context.child_ns);
-                    }
+                    state.absorb_time(context.child_ns);
                 }
             });
         }
@@ -1088,11 +1094,7 @@ impl PollScope {
                 .as_ref()
                 .map_or_else(Memory::default, |ctx| ctx.memory);
             state.absorb_memory(&memory);
-            if let Some(parent) = state.contexts.last_mut() {
-                parent.child_ns = parent.child_ns.saturating_add(elapsed);
-            } else if let Some(parent) = state.frames.last_mut() {
-                parent.child_ns = parent.child_ns.saturating_add(elapsed);
-            }
+            state.absorb_time(elapsed);
             if state.frames.is_empty() && !state.contexts.iter().any(|context| context.timed) {
                 state.busy_delta_ns = state.busy_delta_ns.saturating_add(elapsed);
             }
