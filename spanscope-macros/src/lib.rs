@@ -507,8 +507,8 @@ mod enabled {
             }
         };
         let arguments = match key.as_slice() {
-            [single] => quote!(&#single),
-            many => quote!(&(#(&#many,)*)),
+            [single] => quote!(&(#single)),
+            many => quote!(&(#(&(#many),)*)),
         };
         let result = if probe.result {
             quote!(::core::option::Option::Some(

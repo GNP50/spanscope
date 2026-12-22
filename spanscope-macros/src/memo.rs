@@ -291,8 +291,8 @@ fn memoize_block(
         syn::ReturnType::Type(_, ty) => ty.to_token_stream(),
     };
     let key_value = match key.as_slice() {
-        [single] => quote!(#m::MemoKey::memo_key(&#single)),
-        many => quote!(#m::MemoKey::memo_key(&(#(&#many,)*))),
+        [single] => quote!(#m::MemoKey::memo_key(&(#single))),
+        many => quote!(#m::MemoKey::memo_key(&(#(&(#many),)*))),
     };
     let option = |value: &Option<Expr>| match value {
         Some(value) => quote!(::core::option::Option::Some(#value)),

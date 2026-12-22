@@ -30,6 +30,16 @@ fn unique(value: u32) -> u32 {
     value
 }
 
+#[spanscope::trace(root, name = "probe.cast", memo_probe(key = (value as usize,)))]
+fn cast(value: u8) -> u8 {
+    value
+}
+
+#[spanscope::trace(root, name = "probe.expressions", memo_probe(key = (a as usize, a + b)))]
+fn expressions(a: u8, b: u8) -> u8 {
+    a.max(b)
+}
+
 struct Grid(u32);
 
 impl Grid {
@@ -61,6 +71,12 @@ fn probes_report_repetition_and_consistency() {
             pure(value);
             impure(value);
         }
+    }
+    for value in [1, 1, 2] {
+        cast(value);
+    }
+    for (a, b) in [(1, 2), (1, 2), (2, 1)] {
+        expressions(a, b);
     }
     let mut log = Vec::new();
     for value in [1.0, 1.0, -0.0, 0.0] {
@@ -113,6 +129,12 @@ fn probes_report_repetition_and_consistency() {
         ),
         (4, 16)
     );
+
+    // Keys may be any expression, not only names and fields.
+    for name in ["probe.cast", "probe.expressions"] {
+        let probe = probe(name);
+        assert_eq!((probe.calls, probe.distinct_args), (3, 2), "{name}");
+    }
 
     // Floats fingerprint by bit pattern: 0.0 and -0.0 are distinct.
     let partial_probe = probe("probe.partial");
