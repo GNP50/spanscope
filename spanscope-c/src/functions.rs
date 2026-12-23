@@ -87,8 +87,14 @@ fn resolve(function: usize) -> Symbol {
     // functions come first and the function that contains the address last.
     backtrace::resolve((function + 1) as *mut c_void, |symbol| {
         if let Some(found) = symbol.name() {
-            name = Some(format!("{found:#}"));
             file = symbol.filename().map(relative);
+            let found = format!("{found:#}");
+            // Without debug information the name comes from the symbol table,
+            // where Apple platforms put an underscore before every C name.
+            name = Some(match found.strip_prefix('_') {
+                Some(c_name) if cfg!(target_vendor = "apple") && file.is_none() => c_name.into(),
+                _ => found,
+            });
             line = symbol.lineno().unwrap_or(0);
         }
     });
