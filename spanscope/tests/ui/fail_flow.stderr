@@ -1,0 +1,41 @@
+error: expected flow(in = (...), inout = (...), out = result)
+ --> tests/ui/fail_flow.rs:1:25
+  |
+1 | #[spanscope::trace(flow(input = (value)))]
+  |                         ^^^^^
+
+error: duplicate flow list
+ --> tests/ui/fail_flow.rs:6:39
+  |
+6 | #[spanscope::trace(flow(in = (value), in = (value)))]
+  |                                       ^^
+
+error: out = result needs a function that returns a value
+  --> tests/ui/fail_flow.rs:11:31
+   |
+11 | #[spanscope::trace(flow(out = result))]
+   |                               ^^^^^^
+
+error: inout and out name an argument or one of its fields, or result
+  --> tests/ui/fail_flow.rs:14:34
+   |
+14 | #[spanscope::trace(flow(inout = (value + 1)))]
+   |                                  ^^^^^^^^^
+
+error: flow with written arguments is unsupported on functions returning borrowed data
+  --> tests/ui/fail_flow.rs:20:39
+   |
+20 | fn borrowed(values: &mut Vec<u32>) -> &mut u32 {
+   |                                       ^^^^^^^^
+
+error: flow needs named arguments; use flow(in = (...), out = result)
+  --> tests/ui/fail_flow.rs:25:12
+   |
+25 | fn pattern((left, right): (u32, u32)) -> u32 {
+   |            ^^^^^^^^^^^^^
+
+error: track(...), memo_probe, and flow are unsupported on functions returning a future
+  --> tests/ui/fail_flow.rs:30:22
+   |
+30 | fn boxed(value: u32) -> std::pin::Pin<Box<dyn std::future::Future<Output = u32>>> {
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

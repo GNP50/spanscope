@@ -268,16 +268,26 @@ struct RootRecord {
     events: Arc<Vec<Event>>,
     evidence_lost: bool,
     evidence_truncated: bool,
+    #[cfg(feature = "dataflow")]
+    flow: Arc<crate::dataflow::Log>,
 }
 
 impl RootRecord {
     fn evidence_bytes(&self) -> usize {
-        self.invocations.len() * size_of::<Interval>() + self.events.len() * size_of::<Event>()
+        #[cfg(feature = "dataflow")]
+        let flow = self.flow.bytes;
+        #[cfg(not(feature = "dataflow"))]
+        let flow = 0;
+        self.invocations.len() * size_of::<Interval>()
+            + self.events.len() * size_of::<Event>()
+            + flow
     }
 
     fn release_evidence(&mut self) {
         self.invocations = Arc::default();
         self.events = Arc::default();
+        #[cfg(feature = "dataflow")]
+        Arc::make_mut(&mut self.flow).release();
         self.evidence_truncated = true;
     }
 
@@ -380,6 +390,8 @@ struct RootState {
     /// An invocation or its nesting could not be recorded.
     evidence_lost: bool,
     evidence_truncated: bool,
+    #[cfg(feature = "dataflow")]
+    flow: crate::dataflow::Log,
     /// This root's share of `Registry::open_root_bytes`.
     open_bytes: usize,
 }
@@ -388,7 +400,7 @@ impl RootState {
     /// Reserves space for one more entry, unless open roots are over budget.
     fn reserve(&mut self, bytes: usize) -> bool {
         let open = &registry().open_root_bytes;
-        if open.load(Ordering::Relaxed) >= ROOT_BYTES_LIMIT {
+        if open.load(Ordering::Relaxed).saturating_add(bytes) > ROOT_BYTES_LIMIT {
             self.evidence_truncated = true;
             return false;
         }
@@ -422,6 +434,50 @@ impl RootState {
             self.events.push(event);
         }
     }
+}
+
+/// Innermost invocation of this thread, if a root observes it.
+#[cfg(feature = "dataflow")]
+pub(crate) fn observed_invocation() -> Option<u64> {
+    with_state(|state| {
+        let context = state.contexts.last();
+        if state.suppressed_depth != 0 || context.is_some_and(|ctx| ctx.context.suppressed) {
+            return None;
+        }
+        state.current_roots().next()?;
+        let base = context.map_or(0, |ctx| ctx.base_depth);
+        if state.frames.len() > base {
+            state.frames.last().map(|frame| frame.id)
+        } else {
+            context.and_then(|ctx| ctx.context.invocation)
+        }
+    })
+    .flatten()
+}
+
+/// Thread and evidence time of a recording that starts now.
+#[cfg(feature = "dataflow")]
+pub(crate) fn evidence_now() -> Option<(u32, u64)> {
+    with_state(|state| (state.slot.id, state.tick(Instant::now())))
+}
+
+/// Ends a recording and hands it to every root that observes this thread.
+#[cfg(feature = "dataflow")]
+pub(crate) fn record_flow(mut record: crate::dataflow::Record) {
+    record.accesses.shrink_to_fit();
+    let bytes = record.bytes();
+    let _ = with_state(|state| {
+        record.end_ns = state.tick(Instant::now());
+        // Recording is not work of the traced function.
+        state.absorb_time(record.end_ns - record.start_ns);
+        let record = Arc::new(record);
+        for root in state.current_roots() {
+            let mut root = lock(root);
+            if !root.closed && root.flow.admits(&record) && root.reserve(bytes) {
+                root.flow.push(&record);
+            }
+        }
+    });
 }
 
 fn record_event<'a>(roots: impl IntoIterator<Item = &'a SharedRoot>, event: Event) {
@@ -464,6 +520,8 @@ fn new_root(span: u32, thread: u32, start_ns: u64, invocation: u64) -> SharedRoo
         events: Vec::new(),
         evidence_lost: false,
         evidence_truncated: false,
+        #[cfg(feature = "dataflow")]
+        flow: crate::dataflow::Log::default(),
         open_bytes: 0,
     }))
 }
@@ -498,6 +556,8 @@ fn finish_root(shared: &SharedRoot, duration_ns: u64, cancelled: bool, memory: M
         events: Arc::new(events),
         evidence_lost: root.evidence_lost,
         evidence_truncated: root.evidence_truncated,
+        #[cfg(feature = "dataflow")]
+        flow: Arc::new(std::mem::take(&mut root.flow)),
     };
     let registry = registry();
     registry
@@ -1987,6 +2047,8 @@ pub struct RootSnapshot {
     pub(crate) invocation: u64,
     pub(crate) events: Arc<Vec<Event>>,
     pub(crate) evidence_lost: bool,
+    #[cfg(feature = "dataflow")]
+    pub(crate) flow: Arc<crate::dataflow::Log>,
 }
 
 /// One observed invocation interval within a retained root.
@@ -2210,6 +2272,8 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
                 invocation: root.invocation,
                 events: Arc::clone(&root.events),
                 evidence_lost: root.evidence_lost,
+                #[cfg(feature = "dataflow")]
+                flow: Arc::clone(&root.flow),
             }
         })
         .collect();
@@ -2370,6 +2434,8 @@ mod tests {
             events: Arc::default(),
             evidence_lost: false,
             evidence_truncated: false,
+            #[cfg(feature = "dataflow")]
+            flow: Arc::default(),
         }
     }
 

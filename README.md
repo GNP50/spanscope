@@ -99,6 +99,33 @@ At compile time the macro adds a counter before every statement that reads, writ
 
 Limits: tracked arguments must be references, and the function must not return borrowed data. Counters only see accesses written in the tracked function itself; changes made through aliases, called functions, or interior mutability are still detected by the hash comparison but are not attributed to a line. Instances without an ID field are keyed by address and marked approximate. Collections longer than 1024 elements are compared as a whole. A value behind a shared `Rc` or `Arc` is hashed once per call and its fields are named below the first path that reaches it. Values nested more than 64 levels deep, or after the first 4,194,304 of one argument, are not compared. `SPANSCOPE_MAX_OBJECTS` (default 10,000) and `SPANSCOPE_OBJECT_HISTORY` (default 64) bound memory. Hashing costs time proportional to the argument's size on every call, and tracking does not follow span sampling. Run `cargo run -p spanscope --features object-tracking --example object_tracking` for a complete example.
 
+## Declare data flow
+
+With the `dataflow` feature, a traced function can declare which data it reads and writes:
+
+```rust
+#[spanscope::trace(flow)]                                      // from the signature
+fn score(rows: &[Row], state: &mut Totals) -> Vec<f64> { /* ... */ }
+
+#[spanscope::trace(flow(in = (rows, self.scale), inout = (state), out = result))]
+fn score_scaled(&self, rows: &[Row], state: &mut Totals, log: &Log) -> Vec<f64> { /* ... */ }
+```
+
+Alone, `flow` treats every argument as read, `&mut` arguments also as written, and the return value as written. Explicit lists replace that; `result` is the return value, and whatever they leave out counts as irrelevant, which is a promise you make. Inside a root, each call then records its inputs on entry and its outputs on exit, and export links the calls that touched the same datum:
+
+| Dependency | Meaning |
+| --- | --- |
+| `read_after_write` | The later call used what the earlier one produced. |
+| `write_after_read`, `write_after_write` | The later call overwrote the same datum. Working on a copy would remove the conflict. |
+
+A datum is recognized in one of these ways, and the profile says which:
+
+- `object`: a `#[derive(Tracked)]` instance with an ID, plus a version that grows with each change of its state (needs `object-tracking`). Nested instances count separately.
+- `fingerprint`: a 64-bit hash of the content through `MemoKey`. Values of less than `SPANSCOPE_FLOW_MIN_BYTES` (default 16) and uniform content such as zeros and empty collections are marked `weak`: equal values may well be a coincidence. Scalars are therefore always weak.
+- `address`: only a memory address, for a reference whose type is neither `Tracked` nor `MemoKey`. Addresses are reused, so this never proves a dependency by itself, and the call's evidence is partial. Dependencies found only through overlapping addresses are marked `approximate`.
+
+What this cannot see: globals, `thread_local!`, interior mutability, I/O, memory behind a nested pointer of an unhashed type, and code without a declaration, including the lines between two calls. If the caller computes `x + 1` from one result and passes it to the next call, there is no link; the second call's input is then marked `untraced`. A missing dependency is never proof of independence. Hashing takes time proportional to the size of the data on every call, and `MemoKey` clones it; that time is left out of self times and segments, but not of inclusive durations. Each root keeps 16,384 accesses (`SPANSCOPE_FLOW_LIMIT`) and is marked `truncated` beyond that. Functions returning a boxed future are rejected, as are written arguments on functions returning borrowed data.
+
 ## Memoize pure functions
 
 The `memo` feature caches results of pure functions. Unlike the other features it changes behaviour, so it does not imply `enabled` and pulls in no extra dependencies; without it, `#[memo]` returns the function unchanged.
@@ -158,6 +185,7 @@ Everything is deterministic and dependency-free, runs offline at export, and rep
 | `viewer` | With `SPANSCOPE_OPEN=1`, emits the offline HTML alongside a runtime-exported profile and asks the system to open it. |
 | `ml` | Adds pattern analysis at export: run clustering, outlier runs, duration level shifts, growth-model fits against root metrics, and object churn, each with evidence-backed insights. |
 | `object-tracking` | Records field accesses and value changes of `#[derive(Tracked)]` instances passed to `#[trace(track(...))]` functions. Implies `enabled`. |
+| `dataflow` | Records the data that `#[trace(flow)]` functions declare to read and write, and the dependencies between calls. Implies `enabled`; add `object-tracking` to recognize `Tracked` instances. |
 | `memo` | Activates `#[memo]` function memoization. Does not imply `enabled`; combined with it, exports per-function cache counters. |
 
 The profile contains exact integer counters, but charts may use approximate floating-point coordinates for very large values. Root interval evidence can be partial or truncated; the flame graph and caller network are aggregates, **not an exact concurrent critical path**. Each retained root also has exclusive segments and the spawn, join and sequential edges between them. Their status is `complete` only when nothing was lost and every attached piece of work has a declared join; the Timeline view highlights a critical path only then. The individual-call list only shows retained evidence. Deterministic insights describe observed evidence rather than proving a defect, and pattern sections report insufficient data rather than guessing. File reading, gzip decompression, validation, and indexing run in a worker, but the complete profile and index are still held in memory; the 50 MiB inline setting is a delivery threshold, not a tested capacity limit. Chromium browsers exposing the File System Access API also show **Live follow**, which reloads a selected profile when it changes. Synchronous instrumentation has not yet met the project's <50 ns median target.

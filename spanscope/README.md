@@ -107,6 +107,18 @@ is `partial`, or `truncated` past 4,096 invocations or 16,384 events per root; a
 truncated root has no segments, because time of the lost calls would be charged to
 their callers. Work started without a propagation handle is not visible at all.
 
+With `dataflow`, `#[trace(flow)]` or
+`#[trace(flow(in = (a, b), inout = (state), out = result))]` declares what a function
+reads and writes. Each root's `execution.flow` then lists the data (`Tracked` instances
+with versions, `MemoKey` fingerprints, or bare addresses), every access, and the
+`read_after_write`, `write_after_read`, and `write_after_write` dependencies between
+calls that do not contain each other. Small or uniform values are `weak`
+(`SPANSCOPE_FLOW_MIN_BYTES`, default 16) and links through addresses alone are
+`approximate`. `SPANSCOPE_FLOW_LIMIT` (default 16,384) bounds the accesses of a root;
+beyond it the status is `truncated`. A call is complete only if all its data could be
+identified. Outside a root nothing is hashed. Without the feature, the option is
+checked and expands to nothing. The top-level README lists what it cannot see.
+
 Export computes
 bounded deterministic diagnostics for self-time hotspots, long tails, high
 variance, cancellations, allocation concentration, and high call-graph fanout.

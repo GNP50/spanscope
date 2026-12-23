@@ -322,6 +322,7 @@ impl<'a> ExportView<'a> {
             ("schema", cfg!(feature = "schema")),
             ("object-tracking", cfg!(feature = "object-tracking")),
             ("memo", cfg!(feature = "memo")),
+            ("dataflow", cfg!(feature = "dataflow")),
         ] {
             if on {
                 features.push(name.to_owned());
@@ -467,6 +468,12 @@ impl<'a> ExportView<'a> {
             ids[index] = Some(id as u64);
             by_identity.insert(root.invocations[index].id, id as u64);
         }
+        #[cfg(feature = "dataflow")]
+        let data = crate::dataflow::Graph::of(root);
+        #[cfg(feature = "dataflow")]
+        let coverage = |index: usize| data.as_ref().and_then(|data| data.coverage[index]);
+        #[cfg(not(feature = "dataflow"))]
+        let coverage = |_: usize| None;
         let invocations = order
             .iter()
             .filter_map(|&index| {
@@ -481,6 +488,7 @@ impl<'a> ExportView<'a> {
                     thread: invocation.thread,
                     t_start_ns: begin,
                     t_end_ns: invocation.end_ns.clamp(begin, end),
+                    flow_complete: coverage(index),
                 })
             })
             .collect::<Vec<_>>();
@@ -541,6 +549,10 @@ impl<'a> ExportView<'a> {
                 invocations,
                 segments,
                 dependencies,
+                #[cfg(feature = "dataflow")]
+                flow: data.map(|data| data_flow(data, &ids)),
+                #[cfg(not(feature = "dataflow"))]
+                flow: None,
             },
         }
     }
@@ -704,6 +716,54 @@ impl ExportView<'_> {
                 }
             })
             .collect()
+    }
+}
+
+/// Converts data accesses, given the exported ID of each invocation.
+#[cfg(feature = "dataflow")]
+fn data_flow(graph: crate::dataflow::Graph, ids: &[Option<u64>]) -> profile::DataFlow {
+    profile::DataFlow {
+        status: graph.status,
+        values: graph
+            .values
+            .into_iter()
+            .enumerate()
+            .map(|(id, value)| profile::DataValue {
+                id: id as u64,
+                identity: value.identity,
+                label: value.label,
+                bytes: value.bytes,
+                weak: value.weak,
+            })
+            .collect(),
+        accesses: graph
+            .accesses
+            .iter()
+            .filter_map(|access| {
+                Some(profile::DataAccess {
+                    invocation: ids[access.invocation]?,
+                    name: access.name.to_owned(),
+                    mode: access.mode,
+                    value: access.value as u64,
+                    version: access.version,
+                    untraced: access.untraced,
+                })
+            })
+            .collect(),
+        dependencies: graph
+            .edges
+            .iter()
+            .filter_map(|edge| {
+                Some(profile::DataDependency {
+                    from: ids[edge.from]?,
+                    to: ids[edge.to]?,
+                    kind: edge.kind,
+                    value: edge.value as u64,
+                    weak: edge.weak,
+                    approximate: edge.approximate,
+                })
+            })
+            .collect(),
     }
 }
 

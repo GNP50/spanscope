@@ -230,6 +230,11 @@ impl Causality {
                 }
             }
         }
+        #[cfg(feature = "dataflow")]
+        for record in &root.flow.records {
+            let thread = threads.entry(record.thread).or_default();
+            thread.window(Owner::Nobody, record.start_ns, record.end_ns);
+        }
         for (owner, invocation) in root.invocations.iter().enumerate() {
             if !polled.contains(&owner) {
                 let thread = threads.entry(invocation.thread).or_default();

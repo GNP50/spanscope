@@ -167,11 +167,48 @@ def validate_relations(profile):
                     and probe["inconsistent_calls"] <= probe["repeated_calls"], "invalid memo inconsistency counts")
             require(probe["results_checked"] or probe["inconsistent_calls"] == 0,
                     "memo inconsistency without result fingerprints")
+    for root in roots.values():
+        validate_flow(root["execution"])
     for insight in profile["analysis"]["insights"]:
         evidence = insight["evidence"]
         require(set(evidence["spans"]) <= spans.keys(), "invalid insight span")
         require(set(evidence["chains"]) <= chains.keys(), "invalid insight chain")
         require(set(evidence["roots"]) <= roots.keys(), "invalid insight root")
+
+
+def validate_flow(execution):
+    """Declared data accesses must refer to the root's own records."""
+    flow = execution.get("flow")
+    if flow is None:
+        return
+    invocations = keyed(execution["invocations"], "id")
+    values = keyed(flow["values"], "id")
+    require(list(values) == list(range(len(values))), "data value IDs are not positions")
+    parents = {key: record["parent"] for key, record in invocations.items()}
+
+    def ancestors(key):
+        while key is not None:
+            yield key
+            key = parents.get(key)
+
+    for value in values.values():
+        named = value["identity"] in ("address", "unidentified")
+        require(not named or value.get("weak", False), "unproven identity is not weak")
+    for access in flow["accesses"]:
+        require(access["invocation"] in invocations, "data access references missing invocation")
+        require(access["value"] in values, "data access references missing value")
+        is_object = values[access["value"]]["identity"] == "object"
+        require(("version" in access) == is_object, "only objects have versions")
+    for edge in flow["dependencies"]:
+        require({edge["from"], edge["to"]} <= invocations.keys(), "data dependency references missing invocation")
+        require(edge["value"] in values, "data dependency references missing value")
+        require(edge["from"] not in ancestors(edge["to"]) and edge["to"] not in ancestors(edge["from"]),
+                "data dependency between a call and its caller")
+        require(edge.get("weak", False) == values[edge["value"]].get("weak", False),
+                "data dependency hides a weak value")
+    if flow["status"] == "complete":
+        outer = [record for record in invocations.values() if record["parent"] is not None]
+        require(all(record.get("flow_complete") for record in outer), "complete data flow with undeclared calls")
 
 
 def main():
@@ -207,6 +244,44 @@ def main():
         ("missing root chain", lambda p: p["roots"][0].update(chains=[[999, 1, 1]])),
         ("invalid root UUID", lambda p: p["roots"][0].update(uid="invalid")),
     ]
+    flow_fixture = json.loads((ROOT / "viewer/fixtures/example.json").read_text())
+    execution = flow_fixture["roots"][0]["execution"]
+    caller, callee = execution["invocations"][0], execution["invocations"][1]
+    callee.update(parent=caller["id"], flow_complete=True)
+    sibling = {**callee, "id": 99}
+    execution["invocations"] = [caller, callee, sibling]
+    execution["flow"] = {
+        "status": "complete",
+        "values": [{"id": 0, "identity": "fingerprint", "label": "Vec<u64>", "bytes": 64}],
+        "accesses": [
+            {"invocation": callee["id"], "name": "result", "mode": "write", "value": 0},
+            {"invocation": 99, "name": "input", "mode": "read", "value": 0},
+        ],
+        "dependencies": [
+            {"from": callee["id"], "to": 99, "kind": "read_after_write", "value": 0},
+        ],
+    }
+    validator.validate(flow_fixture)
+    validate_flow(execution)
+    flow_mutations = [
+        ("data dependency on its caller", lambda e: e["flow"]["dependencies"][0].update({"from": caller["id"]})),
+        ("data access without value", lambda e: e["flow"]["accesses"][0].update(value=7)),
+        ("version of a fingerprint", lambda e: e["flow"]["accesses"][0].update(version=1)),
+        ("strong address", lambda e: e["flow"]["values"][0].update(identity="address")),
+        ("hidden weak value", lambda e: e["flow"]["values"][0].update(weak=True)),
+        ("undeclared call in complete flow", lambda e: e["invocations"][2].pop("flow_complete")),
+        ("unknown access mode", lambda e: e["flow"]["accesses"][0].update(mode="both")),
+    ]
+    for name, mutate in flow_mutations:
+        invalid = copy.deepcopy(flow_fixture)
+        mutate(invalid["roots"][0]["execution"])
+        try:
+            validator.validate(invalid)
+            validate_flow(invalid["roots"][0]["execution"])
+        except (ValueError, __import__("jsonschema").ValidationError):
+            print(f"rejected: {name}")
+        else:
+            raise AssertionError(f"invalid fixture accepted: {name}")
     memory_fixture = json.loads((ROOT / "viewer/fixtures/memory.json").read_text())
     memory_mutations = [
         ("memory without heap tracking", lambda p: p["meta"]["capture"].update(heap_tracked=False)),

@@ -674,6 +674,57 @@ pub fn observe<T: Track + ?Sized>(value: &T) -> Observed {
     }
 }
 
+/// What a hash tree says about the value as a whole.
+#[cfg(feature = "dataflow")]
+pub(crate) struct Summary {
+    pub(crate) type_name: Option<&'static str>,
+    pub(crate) hash: u64,
+    /// The value itself has an ID; it is the first of `instances`.
+    pub(crate) tracked: bool,
+    /// Every instance in the tree with the hash of its state.
+    pub(crate) instances: Vec<(ObjectRef, u64)>,
+    pub(crate) leaves: u64,
+    /// Distinct leaf hashes, counted only up to a few.
+    pub(crate) variety: usize,
+    pub(crate) truncated: bool,
+}
+
+#[cfg(feature = "dataflow")]
+pub(crate) fn summarize<T: Track + ?Sized>(value: &T) -> Summary {
+    let mut ctx = TrackContext::default();
+    let node = value.track(&mut ctx);
+    let mut summary = Summary {
+        type_name: node.type_name,
+        hash: node.hash,
+        tracked: node.instance.is_some() && node.type_name.is_some(),
+        instances: Vec::new(),
+        leaves: 0,
+        variety: 0,
+        truncated: ctx.truncated,
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut leaves = BTreeSet::new();
+    let mut pending = vec![&node];
+    while let Some(node) = pending.pop() {
+        if let (Some(type_name), Some(key)) = (node.type_name, &node.instance) {
+            let key = key.clone();
+            let object = ObjectRef { type_name, key };
+            if seen.insert(object.clone()) {
+                summary.instances.push((object, node.hash));
+            }
+        }
+        if node.children.is_empty() {
+            summary.leaves += 1;
+            if leaves.len() < 16 {
+                leaves.insert(node.hash);
+            }
+        }
+        pending.extend(node.children.iter().rev().map(|(_, child)| child));
+    }
+    summary.variety = leaves.len();
+    summary
+}
+
 /// Per-call tracking state created by the `#[trace(track(...))]` expansion.
 #[doc(hidden)]
 pub struct TrackCall {

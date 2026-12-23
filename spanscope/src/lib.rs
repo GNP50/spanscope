@@ -54,6 +54,8 @@ mod allocation;
 mod analysis;
 #[cfg(feature = "enabled")]
 pub mod config;
+#[cfg(feature = "dataflow")]
+mod dataflow;
 #[cfg(feature = "enabled")]
 mod evidence;
 #[cfg(feature = "enabled")]
@@ -215,6 +217,8 @@ macro_rules! metric {
 #[cfg(feature = "enabled")]
 #[doc(hidden)]
 pub mod __private {
+    #[cfg(feature = "dataflow")]
+    pub use crate::dataflow::{levels as flow_identity, FlowCall, Identify, Place, NOWHERE};
     #[cfg(feature = "object-tracking")]
     pub use crate::objects::{observe, Access, FieldSite, Observed, TrackCall};
     pub use crate::probe::{memo_fingerprint, probe_record, MemoProbe};

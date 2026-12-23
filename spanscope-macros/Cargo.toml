@@ -19,6 +19,7 @@ proc-macro = true
 default = []
 enabled = []
 object-tracking = ["enabled"]
+dataflow = ["enabled"]
 memo = []
 
 [dependencies]
