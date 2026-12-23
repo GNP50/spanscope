@@ -65,6 +65,32 @@ fn attenuation(fiber: &Fiber, frequency: u32, log: &mut Vec<String>) -> f64 {
     fiber.length * f64::from(frequency)
 }
 
+static CAST_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+#[spanscope::memo(key = (value as u8,), name = "test.cast")]
+fn low_byte(value: u32) -> u8 {
+    CAST_CALLS.fetch_add(1, Ordering::SeqCst);
+    value as u8
+}
+
+static SUM_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+#[spanscope::memo(key = (a + b, a as u64), name = "test.expressions")]
+fn sum_and_first(a: u32, b: u32) -> (u32, u64) {
+    SUM_CALLS.fetch_add(1, Ordering::SeqCst);
+    (a + b, a as u64)
+}
+
+#[test]
+fn keys_accept_any_expression() {
+    assert_eq!([low_byte(1), low_byte(257), low_byte(2)], [1, 1, 2]);
+    assert_eq!(CAST_CALLS.load(Ordering::SeqCst), 2);
+    assert_eq!(sum_and_first(1, 2), (3, 1));
+    assert_eq!(sum_and_first(1, 2), (3, 1));
+    assert_eq!(sum_and_first(2, 1), (3, 2));
+    assert_eq!(SUM_CALLS.load(Ordering::SeqCst), 2);
+}
+
 #[test]
 fn partial_key_ignores_other_arguments() {
     let mut log = Vec::new();
