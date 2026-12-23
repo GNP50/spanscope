@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -16,6 +16,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const UNREGISTERED: u32 = u32::MAX;
 const BATCH_LIMIT: usize = 1024;
 const ROOT_EVIDENCE_LIMIT: usize = 4096;
+/// Longest distinguished chain. Deeper calls are counted at this depth.
+pub(crate) const MAX_CHAIN_DEPTH: u32 = 1024;
+/// Distinct chains of one process. Calls on further chains are dropped.
+const MAX_CHAINS: usize = 1 << 18;
+/// Approximate bytes kept for completed roots, and separately for open ones.
+const ROOT_BYTES_LIMIT: usize = 32 << 20;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -77,6 +83,46 @@ impl SpanDescriptor {
 struct ChainNode {
     parent: Option<u32>,
     span: u32,
+    depth: u32,
+}
+
+/// Every observed chain of the process, so that one ID names a path on all
+/// threads and in all roots without copying it.
+#[derive(Default)]
+struct ChainTable {
+    nodes: Vec<ChainNode>,
+    intern: HashMap<(Option<u32>, u32), u32>,
+}
+
+impl ChainTable {
+    fn child(&mut self, mut parent: Option<u32>, span: u32) -> Option<u32> {
+        let mut depth = 1;
+        if let Some(id) = parent {
+            let node = self.nodes[id as usize];
+            if node.depth >= MAX_CHAIN_DEPTH {
+                // Unbounded recursion would need quadratic space for its paths:
+                // past the limit, calls become siblings of the last level.
+                parent = node.parent;
+                depth = node.depth;
+            } else {
+                depth = node.depth + 1;
+            }
+        }
+        if let Some(chain) = self.intern.get(&(parent, span)) {
+            return Some(*chain);
+        }
+        if self.nodes.len() >= MAX_CHAINS {
+            return None;
+        }
+        let chain = u32::try_from(self.nodes.len()).ok()?;
+        self.nodes.push(ChainNode {
+            parent,
+            span,
+            depth,
+        });
+        self.intern.insert((parent, span), chain);
+        Some(chain)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,7 +138,6 @@ struct Observation {
 
 #[derive(Default)]
 struct Published {
-    nodes: Vec<ChainNode>,
     stats: HashMap<u32, Stats>,
     busy_ns: u64,
     epoch: u64,
@@ -112,7 +157,9 @@ struct Registry {
     started_at: SystemTime,
     descriptors: Mutex<Vec<&'static SpanDescriptor>>,
     slots: Mutex<Vec<Arc<Slot>>>,
-    roots: Mutex<VecDeque<RootRecord>>,
+    chains: Mutex<ChainTable>,
+    roots: Mutex<RetainedRoots>,
+    open_root_bytes: AtomicUsize,
     next_epoch: AtomicU64,
     next_root: AtomicU64,
     sampled_out: AtomicU64,
@@ -158,7 +205,9 @@ fn registry() -> &'static Registry {
             started_at: SystemTime::now(),
             descriptors: Mutex::new(Vec::new()),
             slots: Mutex::new(Vec::new()),
-            roots: Mutex::new(VecDeque::new()),
+            chains: Mutex::new(ChainTable::default()),
+            roots: Mutex::new(RetainedRoots::default()),
+            open_root_bytes: AtomicUsize::new(0),
             next_epoch: AtomicU64::new(0),
             next_root: AtomicU64::new(1),
             sampled_out: AtomicU64::new(0),
@@ -201,14 +250,81 @@ struct RootRecord {
     metrics: BTreeMap<String, f64>,
     attributes: BTreeMap<String, String>,
     outcome: Option<String>,
-    chains: BTreeMap<Vec<u32>, RootChain>,
+    chains: HashMap<u32, RootChain>,
     cancelled: bool,
     incomplete: bool,
     rss_entry_kb: u64,
     rss_exit_kb: u64,
     memory: Memory,
-    invocations: Vec<InvocationSnapshot>,
+    invocations: Arc<Vec<Interval>>,
     evidence_truncated: bool,
+}
+
+impl RootRecord {
+    fn interval_bytes(&self) -> usize {
+        self.invocations.len() * size_of::<Interval>()
+    }
+
+    fn bytes(&self) -> usize {
+        let text = |map: &BTreeMap<String, String>| {
+            map.iter()
+                .map(|(name, value)| name.len() + value.len() + 2 * size_of::<String>())
+                .sum::<usize>()
+        };
+        size_of::<Self>()
+            + self.interval_bytes()
+            + self.chains.len() * ROOT_CHAIN_BYTES
+            + self.metrics.len() * (size_of::<String>() + size_of::<f64>())
+            + text(&self.attributes)
+    }
+}
+
+/// Completed roots, oldest first, within a count and a byte budget.
+#[derive(Default)]
+struct RetainedRoots {
+    records: VecDeque<Arc<RootRecord>>,
+    bytes: usize,
+    /// Leading records whose intervals were already released.
+    released: usize,
+}
+
+impl RetainedRoots {
+    /// Adds a root and returns how many had to be evicted. Old intervals go
+    /// first, then whole old roots; both losses are visible in the profile.
+    fn push(&mut self, record: RootRecord, max_roots: usize, max_bytes: usize) -> u64 {
+        if max_roots == 0 {
+            return 1;
+        }
+        let mut evicted = 0;
+        while self.records.len() >= max_roots {
+            self.evict();
+            evicted += 1;
+        }
+        self.bytes += record.bytes();
+        self.records.push_back(Arc::new(record));
+        while self.bytes > max_bytes && self.released + 1 < self.records.len() {
+            let record = &mut self.records[self.released];
+            if !record.invocations.is_empty() {
+                self.bytes -= record.interval_bytes();
+                let record = Arc::make_mut(record);
+                record.invocations = Arc::default();
+                record.evidence_truncated = true;
+            }
+            self.released += 1;
+        }
+        while self.bytes > max_bytes && self.records.len() > 1 {
+            self.evict();
+            evicted += 1;
+        }
+        evicted
+    }
+
+    fn evict(&mut self) {
+        if let Some(record) = self.records.pop_front() {
+            self.bytes -= record.bytes();
+            self.released = self.released.saturating_sub(1);
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -217,6 +333,17 @@ struct RootChain {
     total_ns: u64,
     self_ns: u64,
 }
+
+/// One invocation interval, with its path as a chain ID.
+#[derive(Clone, Copy)]
+struct Interval {
+    chain: u32,
+    thread: u32,
+    start_ns: u64,
+    end_ns: u64,
+}
+
+const ROOT_CHAIN_BYTES: usize = size_of::<(u32, RootChain)>();
 
 struct RootState {
     uid: String,
@@ -227,12 +354,51 @@ struct RootState {
     metrics: BTreeMap<String, f64>,
     attributes: BTreeMap<String, String>,
     outcome: Option<String>,
-    chains: BTreeMap<Vec<u32>, RootChain>,
+    chains: HashMap<u32, RootChain>,
     attachments: u64,
     handles: u64,
     closed: bool,
-    invocations: Vec<InvocationSnapshot>,
+    invocations: Vec<Interval>,
     evidence_truncated: bool,
+    /// This root's share of `Registry::open_root_bytes`.
+    open_bytes: usize,
+}
+
+impl RootState {
+    /// Reserves space for one more entry, unless open roots are over budget.
+    fn reserve(&mut self, bytes: usize) -> bool {
+        let open = &registry().open_root_bytes;
+        if open.load(Ordering::Relaxed) >= ROOT_BYTES_LIMIT {
+            self.evidence_truncated = true;
+            return false;
+        }
+        open.fetch_add(bytes, Ordering::Relaxed);
+        self.open_bytes += bytes;
+        true
+    }
+
+    fn record(&mut self, interval: Interval, duration_ns: u64, self_ns: u64) {
+        if !self.chains.contains_key(&interval.chain) && !self.reserve(ROOT_CHAIN_BYTES) {
+            return;
+        }
+        let entry = self.chains.entry(interval.chain).or_default();
+        entry.calls = entry.calls.saturating_add(1);
+        entry.total_ns = entry.total_ns.saturating_add(duration_ns);
+        entry.self_ns = entry.self_ns.saturating_add(self_ns);
+        if self.invocations.len() >= ROOT_EVIDENCE_LIMIT {
+            self.evidence_truncated = true;
+        } else if self.reserve(size_of::<Interval>()) {
+            self.invocations.push(interval);
+        }
+    }
+}
+
+impl Drop for RootState {
+    fn drop(&mut self) {
+        registry()
+            .open_root_bytes
+            .fetch_sub(self.open_bytes, Ordering::Relaxed);
+    }
 }
 
 fn new_root(span: u32, thread: u32, started: Instant) -> SharedRoot {
@@ -252,12 +418,13 @@ fn new_root(span: u32, thread: u32, started: Instant) -> SharedRoot {
         metrics: BTreeMap::new(),
         attributes: BTreeMap::new(),
         outcome: None,
-        chains: BTreeMap::new(),
+        chains: HashMap::new(),
         attachments: 0,
         handles: 0,
         closed: false,
         invocations: Vec::new(),
         evidence_truncated: false,
+        open_bytes: 0,
     }))
 }
 
@@ -267,65 +434,52 @@ fn finish_root(shared: &SharedRoot, duration_ns: u64, cancelled: bool, memory: M
         return;
     }
     root.closed = true;
+    let mut invocations = std::mem::take(&mut root.invocations);
+    invocations.shrink_to_fit();
     let record = RootRecord {
-        uid: root.uid.clone(),
+        uid: std::mem::take(&mut root.uid),
         span: root.span,
         thread: root.thread,
         start_ns: root.start_ns,
         duration_ns,
-        metrics: root.metrics.clone(),
-        attributes: root.attributes.clone(),
-        outcome: root.outcome.clone(),
-        chains: root.chains.clone(),
+        metrics: std::mem::take(&mut root.metrics),
+        attributes: std::mem::take(&mut root.attributes),
+        outcome: root.outcome.take(),
+        chains: std::mem::take(&mut root.chains),
         cancelled,
         incomplete: root.attachments != 0 || root.handles != 0,
         rss_entry_kb: root.rss_entry_kb,
         rss_exit_kb: rss_kb(),
         memory,
-        invocations: root.invocations.clone(),
+        invocations: Arc::new(invocations),
         evidence_truncated: root.evidence_truncated,
     };
-    drop(root);
     let registry = registry();
-    let mut roots = lock(&registry.roots);
-    if registry.max_roots > 0 {
-        if roots.len() == registry.max_roots {
-            roots.pop_front();
-            registry.evicted_roots.fetch_add(1, Ordering::Relaxed);
-        }
-        roots.push_back(record);
-    } else {
-        registry.evicted_roots.fetch_add(1, Ordering::Relaxed);
-    }
+    registry
+        .open_root_bytes
+        .fetch_sub(std::mem::take(&mut root.open_bytes), Ordering::Relaxed);
+    drop(root);
+    let evicted = lock(&registry.roots).push(record, registry.max_roots, ROOT_BYTES_LIMIT);
+    registry.evicted_roots.fetch_add(evicted, Ordering::Relaxed);
 }
 
-fn record_path_roots(
-    path: &[u32],
-    roots: &[SharedRoot],
+fn record_in_root(
+    shared: &SharedRoot,
+    chain: u32,
+    end_ns: u64,
     duration_ns: u64,
     self_ns: u64,
     thread: u32,
 ) {
-    let end_ns = registry().start.elapsed().as_nanos() as u64;
-    for shared in roots {
-        let mut root = lock(shared);
-        if root.closed {
-            continue;
-        }
-        let entry = root.chains.entry(path.to_vec()).or_default();
-        entry.calls = entry.calls.saturating_add(1);
-        entry.total_ns = entry.total_ns.saturating_add(duration_ns);
-        entry.self_ns = entry.self_ns.saturating_add(self_ns);
-        if root.invocations.len() < ROOT_EVIDENCE_LIMIT {
-            root.invocations.push(InvocationSnapshot {
-                path: path.to_vec(),
-                thread,
-                start_ns: end_ns.saturating_sub(duration_ns),
-                end_ns,
-            });
-        } else {
-            root.evidence_truncated = true;
-        }
+    let mut root = lock(shared);
+    if !root.closed {
+        let interval = Interval {
+            chain,
+            thread,
+            start_ns: end_ns.saturating_sub(duration_ns),
+            end_ns,
+        };
+        root.record(interval, duration_ns, self_ns);
     }
 }
 
@@ -359,7 +513,7 @@ struct ActiveRoot {
 
 #[derive(Clone, Default)]
 struct LogicalContext {
-    path: Vec<u32>,
+    chain: Option<u32>,
     roots: Vec<SharedRoot>,
     suppressed: bool,
 }
@@ -385,7 +539,7 @@ struct Frame {
 
 struct ThreadState {
     slot: Arc<Slot>,
-    nodes: Vec<ChainNode>,
+    /// Chains already looked up in `Registry::chains`.
     intern: HashMap<(Option<u32>, u32), u32>,
     frames: Vec<Frame>,
     active_roots: Vec<ActiveRoot>,
@@ -412,7 +566,6 @@ impl ThreadState {
         slots.push(Arc::clone(&slot));
         Self {
             slot,
-            nodes: Vec::new(),
             intern: HashMap::new(),
             frames: Vec::new(),
             active_roots: Vec::new(),
@@ -445,18 +598,9 @@ impl ThreadState {
         if let Some(chain) = self.intern.get(&(parent, span)) {
             return Some(*chain);
         }
-        let chain = u32::try_from(self.nodes.len()).ok()?;
-        self.nodes.push(ChainNode { parent, span });
+        let chain = lock(&registry().chains).child(parent, span)?;
         self.intern.insert((parent, span), chain);
         Some(chain)
-    }
-
-    fn intern_path(&mut self, path: &[u32]) -> Option<u32> {
-        let mut parent = None;
-        for span in path {
-            parent = Some(self.intern_child(parent, *span)?);
-        }
-        parent
     }
 
     fn logical_context(&self) -> LogicalContext {
@@ -470,7 +614,7 @@ impl ThreadState {
             .last()
             .map_or(0, |installed| installed.base_depth);
         if self.frames.len() > base {
-            context.path = self.path(self.frames.last().expect("nonempty frame stack").chain);
+            context.chain = self.frames.last().map(|frame| frame.chain);
         }
         for root in &self.active_roots {
             if !context
@@ -500,7 +644,7 @@ impl ThreadState {
             && self
                 .contexts
                 .last()
-                .is_none_or(|context| context.context.path.is_empty())
+                .is_none_or(|context| context.context.chain.is_none())
         {
             let rate = f64::from_bits(registry.sample_rate_bits.load(Ordering::Relaxed));
             if !self.select(rate) {
@@ -517,8 +661,7 @@ impl ThreadState {
         let parent = if self.frames.len() > base {
             self.frames.last().map(|frame| frame.chain)
         } else {
-            let path = self.contexts.last().map(|ctx| ctx.context.path.clone());
-            path.and_then(|path| self.intern_path(&path))
+            self.contexts.last().and_then(|ctx| ctx.context.chain)
         };
         let Some(chain) = self.intern_child(parent, span_id) else {
             registry.dropped.fetch_add(1, Ordering::Relaxed);
@@ -546,23 +689,11 @@ impl ThreadState {
         GuardKind::Active(frame_id)
     }
 
-    fn path(&self, chain: u32) -> Vec<u32> {
-        let mut path = Vec::new();
-        let mut current = Some(chain);
-        while let Some(index) = current {
-            let node = self.nodes[index as usize];
-            path.push(node.span);
-            current = node.parent;
-        }
-        path.reverse();
-        path
-    }
-
     fn finish(&mut self, frame_id: u64, cancelled: bool) {
         let now = Instant::now();
         let mut finished_root = false;
         let mut completed_roots = Vec::new();
-        let Some(position) = self.frames.iter().position(|frame| frame.id == frame_id) else {
+        let Some(position) = self.frames.iter().rposition(|frame| frame.id == frame_id) else {
             registry().dropped.fetch_add(1, Ordering::Relaxed);
             return;
         };
@@ -600,7 +731,7 @@ impl ThreadState {
                 let Some(index) = self
                     .active_roots
                     .iter()
-                    .position(|root| root.frame_id == frame.id)
+                    .rposition(|root| root.frame_id == frame.id)
                 else {
                     registry().dropped.fetch_add(1, Ordering::Relaxed);
                     continue;
@@ -660,41 +791,32 @@ impl ThreadState {
     }
 
     fn record_roots(&self, chain: u32, elapsed_ns: u64, self_ns: u64) {
-        if self.active_roots.is_empty()
-            && self
-                .contexts
-                .last()
-                .is_none_or(|context| context.context.roots.is_empty())
-        {
+        let inherited = self
+            .contexts
+            .last()
+            .map_or(&[][..], |context| context.context.roots.as_slice());
+        if self.active_roots.is_empty() && inherited.is_empty() {
             return;
         }
-        let path = self.path(chain);
-        let mut roots: Vec<&SharedRoot> =
-            self.active_roots.iter().map(|root| &root.shared).collect();
-        if let Some(context) = self.contexts.last() {
-            for root in &context.context.roots {
-                if !roots.iter().any(|other| Arc::ptr_eq(other, root)) {
-                    roots.push(root);
-                }
-            }
-        }
-        for shared in roots.drain(..) {
-            record_path_roots(
-                &path,
-                std::slice::from_ref(shared),
-                elapsed_ns,
-                self_ns,
-                self.slot.id,
-            );
+        let end_ns = registry().start.elapsed().as_nanos() as u64;
+        let inherited = inherited.iter().filter(|root| {
+            !self
+                .active_roots
+                .iter()
+                .any(|active| Arc::ptr_eq(&active.shared, root))
+        });
+        for root in self
+            .active_roots
+            .iter()
+            .map(|root| &root.shared)
+            .chain(inherited)
+        {
+            record_in_root(root, chain, end_ns, elapsed_ns, self_ns, self.slot.id);
         }
     }
 
     fn publish(&mut self, exited: bool) {
         let mut published = lock(&self.slot.published);
-        let first_new_node = published.nodes.len();
-        published
-            .nodes
-            .extend_from_slice(&self.nodes[first_new_node..]);
         for observation in self.batch.drain(..) {
             published
                 .stats
@@ -1114,7 +1236,6 @@ impl Drop for PollScope {
 
 struct FutureState {
     context: LogicalContext,
-    chain_path: Vec<u32>,
     root: Option<SharedRoot>,
     started: Instant,
     active_ns: u64,
@@ -1153,7 +1274,7 @@ impl<F: Future> TraceFuture<F> {
         let capture = registry();
         let started = Instant::now();
         let mut context = capture_context();
-        if context.path.is_empty() && !context.suppressed {
+        if context.chain.is_none() && !context.suppressed {
             let retained = with_state(|state| {
                 state.select(f64::from_bits(
                     registry().sample_rate_bits.load(Ordering::Relaxed),
@@ -1167,8 +1288,13 @@ impl<F: Future> TraceFuture<F> {
         }
         let mut root = None;
         if !context.suppressed {
-            if let Some(id) = self.descriptor.id(capture) {
-                context.path.push(id);
+            let span = self.descriptor.id(capture);
+            let chain = span.and_then(|id| {
+                with_state(|state| state.intern_child(context.chain, id))
+                    .unwrap_or_else(|| lock(&capture.chains).child(context.chain, id))
+            });
+            if let (Some(id), Some(_)) = (span, chain) {
+                context.chain = chain;
                 if self.is_root {
                     let thread = with_state(|state| state.slot.id).unwrap_or(UNREGISTERED);
                     root = Some(new_root(id, thread, started));
@@ -1177,14 +1303,13 @@ impl<F: Future> TraceFuture<F> {
                         .push(Arc::clone(root.as_ref().expect("just set")));
                 }
             } else {
+                capture.dropped.fetch_add(1, Ordering::Relaxed);
                 context.suppressed = true;
             }
         }
-        let chain_path = context.path.clone();
         let origin_thread = with_state(|thread| thread.slot.id).unwrap_or(UNREGISTERED);
         self.state = Some(FutureState {
             context,
-            chain_path,
             root,
             started,
             active_ns: 0,
@@ -1199,28 +1324,23 @@ impl<F: Future> TraceFuture<F> {
         let Some(state) = self.state.take() else {
             return;
         };
-        if !state.context.suppressed {
+        if let (Some(chain), false) = (state.context.chain, state.context.suppressed) {
             let duration = state.started.elapsed().as_nanos() as u64;
             let recorded = with_state(|thread| {
-                if let Some(chain) = thread.intern_path(&state.chain_path) {
-                    thread.batch.push(Observation {
-                        chain,
-                        duration_ns: duration,
-                        self_ns: state.self_ns,
-                        cancelled,
-                        active_ns: state.active_ns,
-                        polls: state.polls,
-                        memory: state.memory,
-                    });
-                    if thread.batch.len() >= BATCH_LIMIT || !state.context.roots.is_empty() {
-                        thread.publish(false);
-                    }
-                    true
-                } else {
-                    false
+                thread.batch.push(Observation {
+                    chain,
+                    duration_ns: duration,
+                    self_ns: state.self_ns,
+                    cancelled,
+                    active_ns: state.active_ns,
+                    polls: state.polls,
+                    memory: state.memory,
+                });
+                if thread.batch.len() >= BATCH_LIMIT || !state.context.roots.is_empty() {
+                    thread.publish(false);
                 }
             })
-            .unwrap_or(false);
+            .is_some();
             if !recorded {
                 registry().dropped.fetch_add(1, Ordering::Relaxed);
                 if let Some(root) = state.root {
@@ -1228,13 +1348,17 @@ impl<F: Future> TraceFuture<F> {
                 }
                 return;
             }
-            record_path_roots(
-                &state.chain_path,
-                &state.context.roots,
-                duration,
-                state.self_ns,
-                state.origin_thread,
-            );
+            let end_ns = registry().start.elapsed().as_nanos() as u64;
+            for root in &state.context.roots {
+                record_in_root(
+                    root,
+                    chain,
+                    end_ns,
+                    duration,
+                    state.self_ns,
+                    state.origin_thread,
+                );
+            }
             if let Some(root) = state.root {
                 finish_root(&root, duration, cancelled, state.memory);
             }
@@ -1510,8 +1634,8 @@ pub struct SpanSnapshot {
 /// One root-local chain's observed values.
 #[derive(Clone, Debug)]
 pub struct RootChainSnapshot {
-    /// Descriptor IDs from root to leaf.
-    pub path: Vec<u32>,
+    /// Descriptor IDs from root to leaf, shared between equal paths.
+    pub path: Arc<[u32]>,
     /// Observed calls within the root.
     pub calls: u64,
     /// Inclusive wall duration within the root.
@@ -1564,8 +1688,8 @@ pub struct RootSnapshot {
 /// One observed invocation interval within a retained root.
 #[derive(Clone, Debug)]
 pub struct InvocationSnapshot {
-    /// Logical chain path.
-    pub path: Vec<u32>,
+    /// Logical chain path, shared between equal paths.
+    pub path: Arc<[u32]>,
     /// Thread where the invocation began.
     pub thread: u32,
     /// Capture-relative start in nanoseconds.
@@ -1644,7 +1768,11 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
     let epoch = registry.next_epoch.fetch_add(1, Ordering::AcqRel) + 1;
     // Completed roots are published after their owning thread's aggregate.
     // Copy roots first so every retained root can resolve against the later slot copy.
-    let roots = lock(&registry.roots).clone();
+    let roots = lock(&registry.roots)
+        .records
+        .iter()
+        .cloned()
+        .collect::<Vec<_>>();
     let slots = lock(&registry.slots).clone();
     for slot in &slots {
         slot.requested.fetch_max(epoch, Ordering::Release);
@@ -1656,7 +1784,7 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
             }
         });
     }
-    let mut chains: BTreeMap<Vec<u32>, Stats> = BTreeMap::new();
+    let mut merged: HashMap<u32, Stats> = HashMap::new();
     let mut threads = Vec::new();
     let mut pending_threads = Vec::new();
     let mut active_threads = Vec::new();
@@ -1675,14 +1803,20 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
             active_threads.push(slot.id);
         }
         for (chain, stats) in &published.stats {
-            let path = chain_path(&published.nodes, *chain);
-            chains.entry(path).or_default().merge(stats);
+            merged.entry(*chain).or_default().merge(stats);
         }
     }
+    // Copied after every observation above, so each chain ID resolves.
+    let mut paths = ChainPaths::new(lock(&registry.chains).nodes.clone());
+    let mut chains = merged
+        .into_iter()
+        .map(|(chain, stats)| (paths.get(chain), stats))
+        .collect::<Vec<_>>();
+    chains.sort_by(|left, right| left.0.cmp(&right.0));
     let chains = chains
         .into_iter()
         .map(|(path, stats)| ChainSnapshot {
-            path,
+            path: path.to_vec(),
             count: stats.count,
             total_ns: stats.total_ns,
             self_ns: stats.self_ns,
@@ -1723,34 +1857,47 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
         .collect();
     let roots = roots
         .into_iter()
-        .map(|root| RootSnapshot {
-            uid: root.uid,
-            span: root.span,
-            thread: root.thread,
-            start_ns: root.start_ns,
-            duration_ns: root.duration_ns,
-            metrics: root.metrics,
-            attributes: root.attributes,
-            outcome: root.outcome,
-            chains: root
+        .map(|root| {
+            let mut chains = root
                 .chains
-                .into_iter()
-                .map(|(path, chain)| RootChainSnapshot {
-                    path,
-                    calls: chain.calls,
-                    total_ns: chain.total_ns,
-                    self_ns: chain.self_ns,
+                .iter()
+                .map(|(chain, values)| RootChainSnapshot {
+                    path: paths.get(*chain),
+                    calls: values.calls,
+                    total_ns: values.total_ns,
+                    self_ns: values.self_ns,
                 })
-                .collect(),
-            cancelled: root.cancelled,
-            incomplete: root.incomplete,
-            rss_entry_kb: root.rss_entry_kb,
-            rss_exit_kb: root.rss_exit_kb,
-            heap_alloc_bytes: root.memory.incl_alloc_bytes,
-            heap_freed_bytes: root.memory.incl_freed_bytes,
-            heap_peak_bytes: root.memory.peak,
-            invocations: root.invocations,
-            evidence_truncated: root.evidence_truncated,
+                .collect::<Vec<_>>();
+            chains.sort_by(|left, right| left.path.cmp(&right.path));
+            RootSnapshot {
+                uid: root.uid.clone(),
+                span: root.span,
+                thread: root.thread,
+                start_ns: root.start_ns,
+                duration_ns: root.duration_ns,
+                metrics: root.metrics.clone(),
+                attributes: root.attributes.clone(),
+                outcome: root.outcome.clone(),
+                chains,
+                cancelled: root.cancelled,
+                incomplete: root.incomplete,
+                rss_entry_kb: root.rss_entry_kb,
+                rss_exit_kb: root.rss_exit_kb,
+                heap_alloc_bytes: root.memory.incl_alloc_bytes,
+                heap_freed_bytes: root.memory.incl_freed_bytes,
+                heap_peak_bytes: root.memory.peak,
+                invocations: root
+                    .invocations
+                    .iter()
+                    .map(|interval| InvocationSnapshot {
+                        path: paths.get(interval.chain),
+                        thread: interval.thread,
+                        start_ns: interval.start_ns,
+                        end_ns: interval.end_ns,
+                    })
+                    .collect(),
+                evidence_truncated: root.evidence_truncated,
+            }
         })
         .collect();
     // Object tracking registers descriptors on entry; copy it before descriptors.
@@ -1797,16 +1944,35 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
     }
 }
 
-fn chain_path(nodes: &[ChainNode], chain: u32) -> Vec<u32> {
-    let mut path = Vec::new();
-    let mut index = Some(chain);
-    while let Some(id) = index {
-        let node = nodes[id as usize];
-        path.push(node.span);
-        index = node.parent;
+/// Resolves chain IDs to paths, building each path once.
+struct ChainPaths {
+    nodes: Vec<ChainNode>,
+    paths: HashMap<u32, Arc<[u32]>>,
+}
+
+impl ChainPaths {
+    fn new(nodes: Vec<ChainNode>) -> Self {
+        Self {
+            nodes,
+            paths: HashMap::new(),
+        }
     }
-    path.reverse();
-    path
+
+    fn get(&mut self, chain: u32) -> Arc<[u32]> {
+        let nodes = &self.nodes;
+        let path = self.paths.entry(chain).or_insert_with(|| {
+            let mut path = Vec::with_capacity(nodes[chain as usize].depth as usize);
+            let mut index = Some(chain);
+            while let Some(id) = index {
+                let node = nodes[id as usize];
+                path.push(node.span);
+                index = node.parent;
+            }
+            path.reverse();
+            path.into()
+        });
+        Arc::clone(path)
+    }
 }
 
 /// Changes the top-level subtree sampling probability for future entries.
@@ -1834,15 +2000,17 @@ mod tests {
         let first = state.enter(&A, false);
         let second = state.enter(&A, false);
         let third = state.enter(&A, false);
-        assert_eq!(state.nodes.len(), 3);
-        assert_eq!(state.path(2).len(), 3);
+        assert_eq!(state.intern.len(), 3);
+        let deepest = state.frames.last().unwrap().chain;
+        let mut paths = ChainPaths::new(lock(&registry().chains).nodes.clone());
+        assert_eq!(paths.get(deepest).len(), 3);
         for kind in [third, second, first] {
             if let GuardKind::Active(id) = kind {
                 state.finish(id, false);
             }
         }
         let again = state.enter(&A, false);
-        assert_eq!(state.nodes.len(), 3);
+        assert_eq!(state.intern.len(), 3);
         if let GuardKind::Active(id) = again {
             state.finish(id, false);
         }
@@ -1858,5 +2026,62 @@ mod tests {
         state.suppressed_depth = 1;
         assert!(matches!(state.enter(&A, false), GuardKind::Suppressed));
         assert_eq!(state.suppressed_depth, 2);
+    }
+
+    fn record(intervals: usize) -> RootRecord {
+        let interval = Interval {
+            chain: 0,
+            thread: 0,
+            start_ns: 0,
+            end_ns: 1,
+        };
+        RootRecord {
+            uid: String::new(),
+            span: 0,
+            thread: 0,
+            start_ns: 0,
+            duration_ns: 1,
+            metrics: BTreeMap::new(),
+            attributes: BTreeMap::new(),
+            outcome: None,
+            chains: HashMap::from([(0, RootChain::default())]),
+            cancelled: false,
+            incomplete: false,
+            rss_entry_kb: 0,
+            rss_exit_kb: 0,
+            memory: Memory::default(),
+            invocations: Arc::new(vec![interval; intervals]),
+            evidence_truncated: false,
+        }
+    }
+
+    #[test]
+    fn root_retention_releases_old_intervals_then_evicts_old_roots() {
+        let bare = record(0).bytes();
+        let full = record(100).bytes();
+        let budget = full * 2 + bare * 4;
+        let mut roots = RetainedRoots::default();
+        let mut evicted = 0;
+        for _ in 0..50 {
+            evicted += roots.push(record(100), 1_000, budget);
+            assert!(roots.bytes <= budget);
+            let actual = roots.records.iter().map(|root| root.bytes()).sum::<usize>();
+            assert_eq!(roots.bytes, actual);
+        }
+        assert_eq!(roots.records.len() as u64 + evicted, 50);
+        assert!(evicted > 0);
+        // The newest root is intact, and every loss is flagged.
+        assert_eq!(roots.records.back().unwrap().invocations.len(), 100);
+        assert!(roots
+            .records
+            .iter()
+            .all(|root| root.evidence_truncated == root.invocations.is_empty()));
+
+        let mut roots = RetainedRoots::default();
+        let evicted = (0..5)
+            .map(|_| roots.push(record(1), 2, budget))
+            .sum::<u64>();
+        assert_eq!((roots.records.len(), evicted), (2, 3));
+        assert_eq!(roots.push(record(1), 0, budget), 1);
     }
 }

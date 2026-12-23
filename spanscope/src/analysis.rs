@@ -244,6 +244,30 @@ pub(crate) fn analyze(
         .collect::<BTreeSet<_>>();
     memory_insights(spans, &routines, &top_level, &mut insights);
 
+    // Chains at the depth limit also hold every deeper call.
+    let limit = crate::runtime::MAX_CHAIN_DEPTH;
+    let deepest = chains
+        .iter()
+        .enumerate()
+        .filter(|(_, (path, _))| path.len() >= limit as usize)
+        .map(|(id, (path, _))| (id as u32, path[path.len() - 1]))
+        .collect::<Vec<_>>();
+    if !deepest.is_empty() {
+        let spans = deepest.iter().map(|(_, span)| *span);
+        insights.push(insight(
+            "capture.depth_limit",
+            profile::Severity::Info,
+            format!("Call chains stop at {limit} levels"),
+            format!("Recursion went at least {limit} levels deep. Deeper calls are counted at the last level, so their exact depth and nesting are not in this profile."),
+            profile::Evidence {
+                chains: deepest.iter().map(|(chain, _)| *chain).take(32).collect(),
+                roots: Vec::new(),
+                spans: spans.collect::<BTreeSet<_>>().into_iter().take(32).collect(),
+            },
+            json!({ "depth_limit": limit, "chains": deepest.len() }),
+        ));
+    }
+
     let mut fanout = BTreeMap::<u32, (BTreeSet<u32>, u64)>::new();
     for edge in &graph.edges {
         let entry = fanout.entry(edge.from).or_default();

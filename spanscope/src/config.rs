@@ -35,7 +35,7 @@ pub struct Config {
     pub format: OutputFormat,
     /// Independent probability of retaining a root.
     pub sample_rate: f64,
-    /// Number of retained completed roots.
+    /// Number of retained completed roots. A fixed byte budget can lower it.
     pub max_roots: usize,
     /// Register a best-effort normal-exit flush hook.
     pub auto_flush: bool,

@@ -254,3 +254,92 @@ fn writes_chrome_and_speedscope_exports() {
         .is_empty());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn outputs_never_replace_inputs_or_foreign_files() {
+    let dir = workdir();
+    let original = fs::read(fixture()).unwrap();
+    let mut candidate = original.clone();
+    candidate.push(b'\n');
+    let text = |path: &PathBuf| path.to_str().unwrap().to_owned();
+    let run = |args: &[String]| run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    let input = dir.join("new.json");
+    fs::write(&input, &candidate).unwrap();
+
+    // The baseline sits where the candidate's sidecar would go.
+    let report = dir.join("report");
+    fs::create_dir(&report).unwrap();
+    let baseline = report.join("profile.json");
+    fs::write(&baseline, &original).unwrap();
+    let sidecar = [
+        "-o".to_owned(),
+        text(&report),
+        "--inline-limit-mib".to_owned(),
+        "0".to_owned(),
+    ];
+    let mut args = vec![text(&input), "--baseline".to_owned(), text(&baseline)];
+    args.extend(sidecar.clone());
+    let output = run(&args);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is an input profile"));
+    assert_eq!(fs::read(&baseline).unwrap(), original);
+    assert!(!report.join("index.html").exists());
+
+    // Unrelated profile with the same name, not given as an input.
+    let mut args = vec![text(&input)];
+    args.extend(sidecar.clone());
+    assert!(!run(&args).status.success());
+    assert_eq!(fs::read(&baseline).unwrap(), original);
+
+    // The profile itself can live in the report directory: it is not a copy, so
+    // a later report of another profile still leaves it alone.
+    let mut own = vec![text(&baseline)];
+    own.extend(sidecar);
+    assert!(run(&own).status.success());
+    assert!(!run(&args).status.success());
+    assert_eq!(fs::read(&baseline).unwrap(), original);
+
+    // A copy made by an earlier report is replaced, however often it is rebuilt.
+    fs::remove_file(&baseline).unwrap();
+    assert!(run(&args).status.success());
+    assert!(run(&args).status.success());
+    assert_eq!(fs::read(&baseline).unwrap(), candidate);
+    args[0] = text(&fixture());
+    assert!(run(&args).status.success());
+    assert_eq!(fs::read(&baseline).unwrap(), original);
+
+    for option in ["--summary", "--export"] {
+        let target = |path: &PathBuf| match option {
+            "--export" => format!("chrome:{}", path.display()),
+            _ => text(path),
+        };
+        // A different spelling of the input path is still the input.
+        let alias = dir.join("report").join("..").join("new.json");
+        for path in [&input, &alias, &dir.join("page").join("index.html")] {
+            let output = run(&[
+                text(&input),
+                "--baseline".into(),
+                text(&fixture()),
+                "-o".into(),
+                text(&dir.join("page")),
+                option.into(),
+                target(path),
+            ]);
+            assert!(!output.status.success(), "{option} {}", path.display());
+            assert_eq!(fs::read(&input).unwrap(), candidate);
+            assert!(!dir.join("page").exists());
+        }
+    }
+
+    let site = dir.join("site");
+    fs::create_dir(&site).unwrap();
+    fs::write(site.join("index.html"), "<p>mine</p>").unwrap();
+    assert!(!run(&[text(&input), "-o".into(), text(&site)])
+        .status
+        .success());
+    assert_eq!(
+        fs::read_to_string(site.join("index.html")).unwrap(),
+        "<p>mine</p>"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

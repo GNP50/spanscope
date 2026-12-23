@@ -114,6 +114,35 @@ fn failed_output_preserves_existing_destination() {
     assert!(write_snapshot(&snapshot(), &config(missing, OutputFormat::Json)).is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn symbolic_links_and_devices_are_not_replaced() {
+    use std::os::unix::fs::{symlink, FileTypeExt};
+    root();
+    let target = temp_path("link-target.json");
+    let link = temp_path("link.json");
+    // The link dangles at first, then points at the profile it created.
+    symlink(target.file_name().unwrap(), &link).unwrap();
+    for _ in 0..2 {
+        write_snapshot(&snapshot(), &config(link.clone(), OutputFormat::Json)).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        let bytes = std::fs::read(&target).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap();
+    }
+    std::fs::remove_file(&link).unwrap();
+    std::fs::remove_file(&target).unwrap();
+
+    // A link to a device: a wrong implementation replaces the link, not the device.
+    symlink("/dev/null", &link).unwrap();
+    write_snapshot(&snapshot(), &config(link.clone(), OutputFormat::Gzip)).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(std::fs::metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_char_device());
+    std::fs::remove_file(link).unwrap();
+}
+
 #[test]
 fn remapped_ids_and_order_are_stable() {
     root();
@@ -124,22 +153,22 @@ fn remapped_ids_and_order_are_stable() {
     for (id, span) in shuffled.spans.iter_mut().enumerate() {
         span.id = id as u32;
     }
-    let remap = |path: &mut Vec<u32>| {
-        for id in path {
-            *id = span_count - 1 - *id;
-        }
+    let remap = |path: &[u32]| {
+        path.iter()
+            .map(|id| span_count - 1 - id)
+            .collect::<Vec<_>>()
     };
     for chain in &mut shuffled.chains {
-        remap(&mut chain.path);
+        chain.path = remap(&chain.path);
     }
     shuffled.chains.reverse();
     for root in &mut shuffled.roots {
         root.span = span_count - 1 - root.span;
         for chain in &mut root.chains {
-            remap(&mut chain.path);
+            chain.path = remap(&chain.path).into();
         }
         for invocation in &mut root.invocations {
-            remap(&mut invocation.path);
+            invocation.path = remap(&invocation.path).into();
         }
         root.chains.reverse();
         root.invocations.reverse();

@@ -74,7 +74,17 @@ over `SPANSCOPE_*` environment values over defaults. Supported keys are
 returns application arguments unchanged. Automatic flush defaults to on after
 explicit initialization and is best effort at normal process exit only. Explicit
 flush returns I/O errors and is the reliable path. Flushes replace the file
-atomically by default; `overwrite(false)` refuses an existing destination.
+atomically by default; `overwrite(false)` refuses an existing destination. A
+symbolic link is kept and its target replaced; devices, pipes, and
+`/dev/stdout` are written to directly.
+
+Memory is bounded. Completed roots share about 32 MiB beyond the `MAX_ROOTS`
+count: the oldest roots first lose their intervals, with evidence marked
+`truncated`, and are then evicted and counted in `evicted_roots`. Roots still
+running share another 32 MiB for their own evidence. Chains keep 1024 levels;
+deeper recursion is counted at the last level and reported by the
+`capture.depth_limit` insight. Beyond 262,144 distinct chains, calls on new
+chains are counted in `dropped_records`.
 
 JSON and gzip arrays are serialized incrementally through a buffered writer.
 Stable descriptor and chain IDs are assigned at export time after sorting;
@@ -90,8 +100,10 @@ The text report shows aggregate chains and capture quality.
 
 The `export_profile` example generates `viewer/fixtures/example.json`, which is
 validated against `schema/profile-v1.schema.json`. With the `viewer` feature,
-`SPANSCOPE_OPEN=1` also emits a neighboring offline HTML report and asks the
-platform opener to display it. Without that feature the flush still writes the
+`SPANSCOPE_OPEN=1` also emits a neighboring offline HTML report
+(`profile.json` gives `profile.report.html`) and asks the platform opener to
+display it. It replaces only an earlier report, and none with
+`overwrite(false)`. Without that feature the flush still writes the
 profile and prints an actionable diagnostic. Run
 `scripts/benchmark_sync.sh` to record host details and Criterion distributions.
 The measured warmed synchronous instrumentation cost is about 151 ns on the
