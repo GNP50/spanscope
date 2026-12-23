@@ -88,13 +88,7 @@ fn resolve(function: usize) -> Symbol {
     backtrace::resolve((function + 1) as *mut c_void, |symbol| {
         if let Some(found) = symbol.name() {
             file = symbol.filename().map(relative);
-            let found = format!("{found:#}");
-            // Without debug information the name comes from the symbol table,
-            // where Apple platforms put an underscore before every C name.
-            name = Some(match found.strip_prefix('_') {
-                Some(c_name) if cfg!(target_vendor = "apple") && file.is_none() => c_name.into(),
-                _ => found,
-            });
+            name = Some(c_name(format!("{found:#}"), function));
             line = symbol.lineno().unwrap_or(0);
         }
     });
@@ -115,15 +109,45 @@ fn relative(file: &Path) -> String {
         .into_owned()
 }
 
+/// What the dynamic loader knows about an address.
+#[cfg(unix)]
+fn loader_info(function: usize) -> Option<libc::Dl_info> {
+    // SAFETY: an all-zero `Dl_info` is valid; `dladdr` accepts any address.
+    unsafe {
+        let mut info: libc::Dl_info = std::mem::zeroed();
+        (libc::dladdr(function as *const c_void, &mut info) != 0).then_some(info)
+    }
+}
+
+/// Removes the underscore that Apple's symbol tables put before every C name.
+/// Debug information has the plain name, and the lookup does not tell which of
+/// the two it used, so ask the loader, which always reports the plain one.
+#[cfg(target_vendor = "apple")]
+fn c_name(found: String, function: usize) -> String {
+    let Some(plain) = found.strip_prefix('_') else {
+        return found;
+    };
+    let same = loader_info(function).is_some_and(|info| {
+        // SAFETY: a non-null name is NUL-terminated and owned by the loader.
+        !info.dli_sname.is_null()
+            && unsafe { std::ffi::CStr::from_ptr(info.dli_sname) }.to_bytes() == plain.as_bytes()
+    });
+    if same {
+        plain.into()
+    } else {
+        found
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn c_name(found: String, _function: usize) -> String {
+    found
+}
+
 /// `program+0x1234`, which does not change with the load address.
 #[cfg(unix)]
 fn unnamed(function: usize) -> String {
-    // SAFETY: an all-zero `Dl_info` is valid; `dladdr` accepts any address.
-    let info = unsafe {
-        let mut info: libc::Dl_info = std::mem::zeroed();
-        (libc::dladdr(function as *const c_void, &mut info) != 0).then_some(info)
-    };
-    match info {
+    match loader_info(function) {
         Some(info) if !info.dli_fname.is_null() => {
             // SAFETY: a non-null file name is NUL-terminated and owned by the loader.
             let file = unsafe { std::ffi::CStr::from_ptr(info.dli_fname) }.to_string_lossy();
