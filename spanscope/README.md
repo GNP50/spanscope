@@ -72,7 +72,8 @@ over `SPANSCOPE_*` environment values over defaults. Supported keys are
 `AUTO_FLUSH`, `OVERWRITE`, `PROGRAM`, `VERSION`, and `GIT_SHA`.
 `init_from_args(args)` recognizes the corresponding `--spanscope-*` flags and
 returns application arguments unchanged. Automatic flush defaults to on after
-explicit initialization and is best effort at normal process exit only. Explicit
+explicit initialization and is best effort at normal process exit only; a forked
+child does not write the profile of its parent. Explicit
 flush returns I/O errors and is the reliable path. Flushes replace the file
 atomically by default; `overwrite(false)` refuses an existing destination. A
 symbolic link is kept and its target replaced; devices, pipes, and

@@ -37,6 +37,7 @@ problems go through [private reporting](SECURITY.md), not public issues.
 | `spanscope/`        | The runtime crate: collection, export, feature flags ([guide](spanscope/README.md)).                |
 | `spanscope-macros/` | The `#[trace]` and `#[derive(Tracked)]` procedural macros.                                          |
 | `cargo-spanscope/`  | The report CLI ([guide](cargo-spanscope/README.md)).                                                |
+| `spanscope-c/`      | The C library, header and compiler hooks ([guide](spanscope-c/README.md)).                          |
 | `viewer/`           | The source of the single-file HTML report ([guide](viewer/README.md)).                              |
 | `schema/`           | The profile JSON schema (`profile-v1.schema.json`).                                                 |
 | `scripts/`          | Contract, feature, package and expansion checks run by CI, and a benchmark helper.                  |
@@ -78,7 +79,9 @@ to the production dependencies also changes
 `npm run build` refreshes.
 
 The workspace denies `missing_docs` and `unsafe_code`: every public item needs rustdoc, and
-`unsafe` is confined to a few functions with a `SAFETY` comment.
+`unsafe` is confined to a few functions with a `SAFETY` comment. `spanscope-c` is the
+exception, because every C entry point is unsafe; there each `unsafe` block needs the comment.
+Its tests compile C programs with the system compiler (`CC` and `CXX` override it).
 
 ## Pull requests
 

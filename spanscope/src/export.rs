@@ -17,13 +17,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static FLUSH_LOCK: Mutex<()> = Mutex::new(());
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 static EXIT_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Process that registered the exit hook.
+static EXIT_PROCESS: AtomicU32 = AtomicU32::new(0);
 
 /// Export failure with I/O or serialization context.
 #[derive(Debug)]
@@ -965,6 +967,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 #[cfg(any(unix, windows))]
 pub(crate) fn register_exit_hook() -> Result<(), ConfigError> {
+    EXIT_PROCESS.store(std::process::id(), Ordering::Release);
     // SAFETY: the callback has C ABI, no captures, and contains all panics.
     if unsafe { libc::atexit(exit_flush) } == 0 {
         Ok(())
@@ -982,7 +985,11 @@ pub(crate) fn register_exit_hook() -> Result<(), ConfigError> {
 
 #[cfg(any(unix, windows))]
 extern "C" fn exit_flush() {
-    if EXIT_RUNNING.swap(true, Ordering::AcqRel) {
+    // A forked child inherits this hook. It must not replace its parent's profile,
+    // and a lock held by another thread during the fork would never be released.
+    if EXIT_PROCESS.load(Ordering::Acquire) != std::process::id()
+        || EXIT_RUNNING.swap(true, Ordering::AcqRel)
+    {
         return;
     }
     let _ = std::panic::catch_unwind(|| {

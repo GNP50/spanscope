@@ -74,6 +74,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 You can also configure a program through `spanscope::config::init_from_args(std::env::args())`, which consumes `--spanscope-*` arguments and returns the remaining application arguments. Explicit builder values take precedence over `SPANSCOPE_*` environment variables, then defaults. Output formats are JSON, gzip JSON, and a text summary. Automatic flush is best effort at normal process exit; an explicit `flush()` reports errors and is the reliable choice. The [runtime guide](spanscope/README.md) lists settings and lifecycle details.
 
+## Profile C and C++
+
+[`spanscope-c`](spanscope-c/README.md) is a C library over the same runtime. Mark phases with `SPANSCOPE_SPAN("parse")` from `spanscope.h`, or compile with `-finstrument-functions` to record every function without changing the source. The profile opens in the same report.
+
 ## Track objects
 
 With the `object-tracking` feature, a function can record what it does to specific instances:
