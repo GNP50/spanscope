@@ -2,6 +2,7 @@
 
 mod compare;
 mod interop;
+mod output;
 
 use compare::{GateRule, Violation};
 use flate2::read::GzDecoder;
@@ -138,15 +139,33 @@ fn parse_args() -> Result<Option<Options>, String> {
     }))
 }
 
-fn profile_bytes(input: &Path) -> Result<(Vec<u8>, bool), Box<dyn std::error::Error>> {
-    let bytes = fs::read(input)?;
-    let compressed = bytes.starts_with(&[0x1f, 0x8b]);
-    if compressed {
-        let mut decoded = Vec::new();
-        GzDecoder::new(bytes.as_slice()).read_to_end(&mut decoded)?;
-        Ok((decoded, true))
-    } else {
-        Ok((bytes, false))
+/// A profile as read from disk, plus its JSON when the file is compressed.
+struct Input {
+    raw: Vec<u8>,
+    decoded: Option<Vec<u8>>,
+}
+
+impl Input {
+    fn read(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+        let raw = fs::read(path)?;
+        let decoded = if raw.starts_with(&[0x1f, 0x8b]) {
+            let mut decoded = Vec::new();
+            GzDecoder::new(raw.as_slice()).read_to_end(&mut decoded)?;
+            Some(decoded)
+        } else {
+            None
+        };
+        Ok(Self { raw, decoded })
+    }
+
+    fn json(&self) -> &[u8] {
+        self.decoded.as_deref().unwrap_or(&self.raw)
+    }
+
+    /// Name of the copy placed beside a report too large to embed the profile.
+    fn sidecar_name(&self, stem: &str) -> String {
+        let extension = if self.decoded.is_some() { ".gz" } else { "" };
+        format!("{stem}.json{extension}")
     }
 }
 
@@ -167,8 +186,8 @@ fn escape_embedded_json(bytes: &[u8]) -> Result<String, Box<dyn std::error::Erro
 }
 
 fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>> {
-    let (decoded, compressed) = profile_bytes(&options.input)?;
-    let profile: Profile = serde_json::from_slice(&decoded)?;
+    let input = Input::read(&options.input)?;
+    let profile: Profile = serde_json::from_slice(input.json())?;
     if profile.schema_version != 1 {
         return Err(format!(
             "unsupported schema_version {}; expected 1",
@@ -176,13 +195,13 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
         )
         .into());
     }
-    let baseline_bytes = options
+    let baseline = options
         .baseline
         .as_ref()
-        .map(|path| profile_bytes(path))
+        .map(|path| Input::read(path))
         .transpose()?;
-    let baseline_profile = if let Some((bytes, _)) = &baseline_bytes {
-        let baseline_profile: Profile = serde_json::from_slice(bytes)?;
+    let baseline_profile = if let Some(baseline) = &baseline {
+        let baseline_profile: Profile = serde_json::from_slice(baseline.json())?;
         if baseline_profile.schema_version != 1 {
             return Err(format!(
                 "unsupported baseline schema_version {}; expected 1",
@@ -194,9 +213,15 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
     } else {
         None
     };
-    fs::create_dir_all(&options.output)?;
-    let (mut bootstrap, mut extra) = if decoded.len() <= options.inline_limit {
-        let escaped = escape_embedded_json(&decoded)?;
+    // Every destination is checked before the first write.
+    let path = options.output.join("index.html");
+    let mut plan = output::Plan::new(
+        std::iter::once(options.input.as_path()).chain(options.baseline.as_deref()),
+    );
+    plan.report(&path)?;
+    let mut sidecars = Vec::new();
+    let (mut bootstrap, mut extra) = if input.json().len() <= options.inline_limit {
+        let escaped = escape_embedded_json(input.json())?;
         (
             serde_json::json!({"mode":"inline"}),
             format!(
@@ -204,41 +229,41 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
             ),
         )
     } else {
-        let name = if compressed {
-            "profile.json.gz"
-        } else {
-            "profile.json"
-        };
-        let destination = options.output.join(name);
-        if fs::canonicalize(&options.input).ok() != fs::canonicalize(&destination).ok() {
-            fs::copy(&options.input, &destination)?;
+        let name = input.sidecar_name("profile");
+        let destination = options.output.join(&name);
+        if plan.sidecar(&path, &destination, &input.raw)? {
+            sidecars.push((destination, &input.raw));
         }
         (
             serde_json::json!({"mode":"picker","suggested":name}),
             String::new(),
         )
     };
-    if let Some((baseline_bytes, baseline_compressed)) = baseline_bytes {
-        if baseline_bytes.len() <= options.inline_limit {
-            let escaped = escape_embedded_json(&baseline_bytes)?;
+    if let Some(baseline) = &baseline {
+        if baseline.json().len() <= options.inline_limit {
+            let escaped = escape_embedded_json(baseline.json())?;
             bootstrap["baseline_mode"] = "inline".into();
             extra.push_str(&format!(
                 "\n<script id=\"spanscope-baseline\" type=\"application/json\">{escaped}</script>"
             ));
         } else {
-            let name = if baseline_compressed {
-                "baseline.json.gz"
-            } else {
-                "baseline.json"
-            };
-            let destination = options.output.join(name);
-            let source = options.baseline.as_ref().expect("baseline path is present");
-            if fs::canonicalize(source).ok() != fs::canonicalize(&destination).ok() {
-                fs::copy(source, &destination)?;
+            let name = baseline.sidecar_name("baseline");
+            let destination = options.output.join(&name);
+            if plan.sidecar(&path, &destination, &baseline.raw)? {
+                sidecars.push((destination, &baseline.raw));
             }
             bootstrap["baseline_mode"] = "picker".into();
             bootstrap["baseline_suggested"] = name.into();
         }
+    }
+    if !plan.copied().is_empty() {
+        bootstrap["copied"] = plan.copied().into();
+    }
+    if let Some(summary) = &options.summary {
+        plan.output(summary)?;
+    }
+    for spec in &options.exports {
+        plan.output(&spec.path)?;
     }
     if !TEMPLATE.contains("__SPANSCOPE_BOOTSTRAP__") || !TEMPLATE.contains("</body>") {
         return Err("packaged viewer template is invalid".into());
@@ -247,8 +272,11 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
     let html = TEMPLATE
         .replace("__SPANSCOPE_BOOTSTRAP__", &safe_bootstrap)
         .replace("</body>", &format!("{extra}\n</body>"));
-    let path = options.output.join("index.html");
-    fs::write(&path, html)?;
+    fs::create_dir_all(&options.output)?;
+    for (destination, bytes) in sidecars {
+        output::write(&destination, bytes)?;
+    }
+    output::write(&path, html.as_bytes())?;
     let violations = baseline_profile
         .as_ref()
         .map(|baseline| compare::evaluate(baseline, &profile, &options.fail_if))

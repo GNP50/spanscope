@@ -149,6 +149,72 @@ test('hostile span text stays inert when embedded by the CLI', async ({ page }) 
   expect(await page.evaluate(() => (window as Window & { __pwned?: boolean }).__pwned)).toBeUndefined();
 });
 
+test('hostile names stay inert in chart tooltips', async ({ page }) => {
+  const hostile = '<img src=x onerror="window.__pwned=true">';
+  const pwned = () => page.evaluate(() => (window as Window & { __pwned?: boolean }).__pwned);
+  const dir = mkdtempSync(join(tmpdir(), 'spanscope-tooltip-'));
+  const open = async (source: string, change: (profile: any) => void) => {
+    const profile = JSON.parse(readFileSync(source, 'utf8'));
+    for (const span of profile.spans) span.name = `${hostile}${span.name}`;
+    change(profile);
+    const input = join(dir, 'hostile.json');
+    writeFileSync(input, JSON.stringify(profile));
+    await page.goto(report(input));
+    await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  };
+  // Sweeps every chart of the view and returns how many showed the hostile text.
+  const sweep = async () => {
+    const charts = page.locator('[_echarts_instance_]');
+    await expect(charts.first()).toBeVisible();
+    let shown = 0;
+    for (const chart of await charts.all()) {
+      await chart.scrollIntoViewIfNeeded();
+      const box = (await chart.boundingBox())!;
+      const tooltip = chart.locator('> div').filter({ hasText: 'onerror' });
+      let seen = false;
+      for (let row = 1; row < 16 && !seen; row++) {
+        for (let column = 1; column < 16 && !seen; column++) {
+          await page.mouse.move(box.x + (box.width * column) / 16, box.y + (box.height * row) / 16);
+          seen = (await tooltip.count()) > 0;
+        }
+      }
+      if (seen) {
+        shown += 1;
+        await expect(tooltip.locator('img')).toHaveCount(0);
+      }
+      expect(await pwned()).toBeUndefined();
+    }
+    return shown;
+  };
+  const view = (name: RegExp) => page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name }).click();
+
+  await open(memoryFixture, () => {});
+  expect(await sweep()).toBeGreaterThan(0);
+  await view(/Memory$/);
+  expect(await sweep()).toBeGreaterThan(2);
+  await open(patternsFixture, profile => {
+    for (const root of profile.roots) root.metrics = { [hostile]: root.metrics.input_size };
+  });
+  await view(/Runs & metrics$/);
+  expect(await sweep()).toBeGreaterThan(0);
+});
+
+test('the report policy blocks injected handlers and network requests', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
+  await page.goto(report(fixture));
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await page.evaluate(async () => {
+    const box = document.createElement('div');
+    box.innerHTML = '<img src="data:," onerror="window.__pwned=true"><img src="https://example.invalid/leak">';
+    document.body.append(box);
+    await fetch('https://example.invalid/leak').catch(() => {});
+    await new Promise(done => setTimeout(done, 200));
+  });
+  expect(await page.evaluate(() => (window as Window & { __pwned?: boolean }).__pwned)).toBeUndefined();
+  expect(requests).toEqual([]);
+});
+
 test('worker rejects a profile missing schema-required metadata', async ({ page }) => {
   const dir = mkdtempSync(join(tmpdir(), 'spanscope-invalid-'));
   const invalid = JSON.parse(readFileSync(fixture, 'utf8'));

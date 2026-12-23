@@ -16,6 +16,10 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 const MAX_DEPTH: u32 = 64;
 const MAX_CHILDREN: usize = 1024;
+/// Values visited for one hash tree; the rest compares as unchanged.
+const MAX_VISITS: usize = 1 << 22;
+/// Nodes kept for naming changed paths; beyond it a change is reported higher up.
+const MAX_KEPT_NODES: usize = 1 << 18;
 const MAX_EVENT_PATHS: usize = 32;
 const MAX_LINEAGE: usize = 100_000;
 
@@ -125,17 +129,73 @@ pub struct TrackNode {
 pub struct TrackContext {
     depth: u32,
     truncated: bool,
+    visits: usize,
+    kept: usize,
+    /// Shared pointees already hashed, by address and type name.
+    shared: HashMap<(usize, &'static str), SharedNode>,
+}
+
+/// Hash and identity of a pointee reachable through several `Rc` or `Arc`.
+#[derive(Debug)]
+struct SharedNode {
+    hash: u64,
+    type_name: Option<&'static str>,
+    instance: Option<InstanceKey>,
+    depth: u32,
+    truncated: bool,
 }
 
 impl TrackContext {
     fn child<T: Track + ?Sized>(&mut self, value: &T) -> TrackNode {
-        if self.depth >= MAX_DEPTH {
+        if self.depth >= MAX_DEPTH || self.visits >= MAX_VISITS {
             self.truncated = true;
             return TrackNode::leaf(0);
         }
+        self.visits += 1;
         self.depth += 1;
-        let node = value.track(self);
+        let mut node = value.track(self);
         self.depth -= 1;
+        self.kept += 1;
+        if self.kept > MAX_KEPT_NODES {
+            self.truncated = true;
+            node.children = Vec::new();
+        }
+        node
+    }
+
+    /// Hashes the pointee of a shared pointer once, however many paths reach it.
+    /// Its fields are named below the first path; other paths report themselves.
+    fn shared<T: Track + ?Sized>(&mut self, value: &T) -> TrackNode {
+        let key = (
+            std::ptr::from_ref(value) as *const () as usize,
+            std::any::type_name::<T>(),
+        );
+        if let Some(seen) = self.shared.get(&key) {
+            // A visit cut short by the depth limit is repeated from a higher level.
+            if !seen.truncated || seen.depth <= self.depth {
+                self.truncated |= seen.truncated;
+                return TrackNode {
+                    hash: seen.hash,
+                    type_name: seen.type_name,
+                    instance: seen.instance.clone(),
+                    children: Vec::new(),
+                };
+            }
+        }
+        let outer = std::mem::replace(&mut self.truncated, false);
+        let node = value.track(self);
+        let truncated = std::mem::replace(&mut self.truncated, outer);
+        self.truncated |= truncated;
+        self.shared.insert(
+            key,
+            SharedNode {
+                hash: node.hash,
+                type_name: node.type_name,
+                instance: node.instance.clone(),
+                depth: self.depth,
+                truncated,
+            },
+        );
         node
     }
 }
@@ -371,7 +431,29 @@ macro_rules! delegating {
 
 use std::rc::Rc;
 use std::sync::Arc;
-delegating!(Box, Rc, Arc);
+delegating!(Box);
+
+macro_rules! shared_pointers {
+    ($($ty:ident),*) => {$(
+        impl<T: Track + ?Sized> Track for $ty<T> {
+            fn track(&self, ctx: &mut TrackContext) -> TrackNode {
+                // A pointer with one owner can be a temporary whose address is
+                // reused during this traversal, so only shared ones are remembered.
+                if $ty::strong_count(self) > 1 {
+                    ctx.shared(&**self)
+                } else {
+                    (**self).track(ctx)
+                }
+            }
+
+            fn __spanscope_address(&self) -> usize {
+                (**self).__spanscope_address()
+            }
+        }
+    )*};
+}
+
+shared_pointers!(Rc, Arc);
 
 impl<T: Track> Track for Option<T> {
     fn track(&self, ctx: &mut TrackContext) -> TrackNode {

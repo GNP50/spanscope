@@ -54,8 +54,10 @@ validates schema version 1, detects gzip from its magic bytes, and writes
 embedded in the HTML by default. Set `--inline-limit-mib N` to change that
 threshold. Larger profiles produce a sidecar and a report that asks the user
 to choose or drop the profile; browser `file://` rules do not permit automatic
-fetching of the neighboring file. The report needs no server, CDN, or npm at
-runtime.
+fetching of the neighboring file. The CLI refuses to run when an output would
+replace an input profile, another output, an `index.html` that is not a
+spanscope report, or a profile that an earlier report did not copy there. The
+report needs no server, CDN, or npm at runtime.
 
 Embedded JSON escapes HTML script terminators, and the browser worker validates
 against schema v1 before indexing. Integer counters above JavaScript's safe

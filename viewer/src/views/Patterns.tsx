@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { asNumber, formatInteger, formatNs, spanName, type ProfileIndex } from '../model';
 import { fittedCurve, parsePatterns, type GrowthFit, type Patterns as PatternData, type SectionInfo } from '../model/patterns';
+import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
 import { Empty, EntityLink, Note, Panel, StatCard } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
@@ -50,7 +51,7 @@ function RunMap({ index, patterns }: { index: ProfileIndex; patterns: PatternDat
       tooltip: {
         trigger: 'item',
         formatter: (params: { data: { value: [number, number]; uid: string }; seriesName: string }) =>
-          `Run ${params.data.value[0]} · ${params.seriesName}<br/>${params.data.value[1].toFixed(2)} ms<br/><small>${params.data.uid}</small>`,
+          `Run ${params.data.value[0]} · ${escapeHtml(params.seriesName)}<br/>${params.data.value[1].toFixed(2)} ms<br/><small>${escapeHtml(params.data.uid)}</small>`,
       },
       xAxis: { type: 'value', name: 'run (start order)', nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: colors.muted }, axisLabel: { color: colors.muted }, splitLine: { show: false } },
       yAxis: { type: 'log', name: 'ms', nameTextStyle: { color: colors.muted }, axisLabel: { color: colors.muted }, splitLine: { lineStyle: { color: colors.line } } },
@@ -101,7 +102,7 @@ function GrowthChart({ index, fit }: { index: ProfileIndex; fit: GrowthFit }) {
           symbolSize: 7,
           itemStyle: { color: colors.accent },
           data: fit.points.map(([x, y, uid]) => ({ value: [x, y], uid })),
-          tooltip: { formatter: (params: { data: { value: [number, number] } }) => `${fit.metric} ${params.data.value[0]}<br/>${formatNs(params.data.value[1])}` },
+          tooltip: { formatter: (params: { data: { value: [number, number] } }) => `${escapeHtml(fit.metric)} ${params.data.value[0]}<br/>${formatNs(params.data.value[1])}` },
         },
         ...(curve.length ? [{ type: 'line', showSymbol: false, data: curve, lineStyle: { color: colors.highlight, width: 2 }, tooltip: { show: false } }] : []),
       ],

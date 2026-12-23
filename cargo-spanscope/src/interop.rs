@@ -140,7 +140,7 @@ pub(crate) fn write(
     };
     let mut bytes = serde_json::to_vec(&value)?;
     bytes.push(b'\n');
-    fs::write(&spec.path, bytes)?;
+    crate::output::write(&spec.path, &bytes)?;
     Ok(())
 }
 

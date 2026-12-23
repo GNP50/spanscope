@@ -13,7 +13,7 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde::ser::{SerializeSeq, SerializeStruct};
 use serde::{Serialize, Serializer};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -61,7 +61,8 @@ impl From<serde_json::Error> for ExportError {
 }
 
 /// Snapshots and writes the configured destination. Repeated calls replace the
-/// prior file atomically and contain all observations published so far.
+/// prior file atomically and contain all observations published so far. See
+/// [`write_snapshot`] for symbolic links, devices, and pipes.
 pub fn flush() -> Result<PathBuf, ExportError> {
     flush_inner(false)
 }
@@ -79,7 +80,7 @@ fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
     let output = write_snapshot(&snapshot, config)?;
     if std::env::var("SPANSCOPE_OPEN").is_ok_and(|value| value == "1") {
         #[cfg(feature = "viewer")]
-        match crate::host_viewer::emit_viewer(&output, config.format) {
+        match crate::host_viewer::emit_viewer(&output, config.format, config.overwrite) {
             Ok(report) => crate::host_viewer::open_browser(&report),
             Err(error) => eprintln!("spanscope: could not create viewer: {error}"),
         }
@@ -93,46 +94,108 @@ fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
 }
 
 /// Writes one already-published snapshot with the supplied configuration.
+///
 /// The destination's previous contents survive serialization and I/O failures.
+/// A symbolic link keeps pointing at its target, which receives the profile.
+/// Destinations that are not regular files, such as `/dev/stdout` or a named
+/// pipe, are written to directly.
 pub fn write_snapshot(snapshot: &Snapshot, config: &Config) -> Result<PathBuf, ExportError> {
-    let (temporary, file) = temporary_file(&config.output)?;
-    let result = (|| {
-        match config.format {
-            OutputFormat::Json => {
-                let mut writer = BufWriter::new(file);
-                serde_json::to_writer(&mut writer, &ExportView::new(snapshot, config))?;
-                writer.write_all(b"\n")?;
-                let file = writer
-                    .into_inner()
-                    .map_err(io::IntoInnerError::into_error)?;
-                file.sync_all()?;
-            }
-            OutputFormat::Gzip => {
-                let encoder = GzEncoder::new(file, Compression::default());
-                let mut writer = BufWriter::new(encoder);
-                serde_json::to_writer(&mut writer, &ExportView::new(snapshot, config))?;
-                writer.write_all(b"\n")?;
-                let encoder = writer
-                    .into_inner()
-                    .map_err(io::IntoInnerError::into_error)?;
-                encoder.finish()?.sync_all()?;
-            }
-            OutputFormat::Text => {
-                let mut writer = BufWriter::new(file);
-                write_text(&mut writer, &ExportView::new(snapshot, config))?;
-                let file = writer
-                    .into_inner()
-                    .map_err(io::IntoInnerError::into_error)?;
-                file.sync_all()?;
-            }
+    let view = ExportView::new(snapshot, config);
+    match destination(&config.output)? {
+        Destination::File(path) => write_atomically(&path, config.overwrite, |file| {
+            serialize(file, &view, config.format)
+        })?,
+        Destination::Stream => {
+            // Appending keeps what the program already printed when its standard
+            // output is redirected to a regular file.
+            let stream = OpenOptions::new().append(true).open(&config.output)?;
+            serialize(&stream, &view, config.format)?;
         }
-        if config.overwrite {
-            fs::rename(&temporary, &config.output)?;
+    }
+    Ok(config.output.clone())
+}
+
+fn serialize(file: &File, view: &ExportView<'_>, format: OutputFormat) -> Result<(), ExportError> {
+    let mut writer = BufWriter::new(file);
+    match format {
+        OutputFormat::Json => {
+            serde_json::to_writer(&mut writer, view)?;
+            writer.write_all(b"\n")?;
+        }
+        OutputFormat::Gzip => {
+            let mut encoder = BufWriter::new(GzEncoder::new(writer, Compression::default()));
+            serde_json::to_writer(&mut encoder, view)?;
+            encoder.write_all(b"\n")?;
+            writer = encoder
+                .into_inner()
+                .map_err(io::IntoInnerError::into_error)?
+                .finish()?;
+        }
+        OutputFormat::Text => write_text(&mut writer, view)?,
+    }
+    writer.flush()?;
+    Ok(())
+}
+
+/// Where a configured output path leads.
+pub(crate) enum Destination {
+    /// A regular file, or a path where one can be created.
+    File(PathBuf),
+    /// A device, pipe, or inherited descriptor that must not be replaced.
+    Stream,
+}
+
+/// Follows symbolic links, so that writing never replaces the link itself.
+pub(crate) fn destination(output: &Path) -> io::Result<Destination> {
+    const MAX_LINKS: usize = 40;
+    let mut path = output.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        // These name an open descriptor of this process, whatever its type.
+        let descriptor = ["/proc", "/dev/fd", "/dev/stdout", "/dev/stderr"];
+        if cfg!(unix) && descriptor.iter().any(|prefix| path.starts_with(prefix)) {
+            return Ok(Destination::Stream);
+        }
+        let kind = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata.file_type(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(Destination::File(path));
+            }
+            Err(error) => return Err(error),
+        };
+        if !kind.is_symlink() {
+            return Ok(if kind.is_file() || kind.is_dir() {
+                Destination::File(path)
+            } else {
+                Destination::Stream
+            });
+        }
+        let target = fs::read_link(&path)?;
+        path = path.parent().unwrap_or(Path::new("")).join(target);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "too many symbolic links in the output path",
+    ))
+}
+
+/// Writes a neighboring temporary file, then moves it to `path` in one step.
+pub(crate) fn write_atomically(
+    path: &Path,
+    overwrite: bool,
+    write: impl FnOnce(&File) -> Result<(), ExportError>,
+) -> Result<(), ExportError> {
+    let (temporary, file) = temporary_file(path)?;
+    let result = (|| {
+        write(&file)?;
+        file.sync_all()?;
+        drop(file);
+        if overwrite {
+            fs::rename(&temporary, path)?;
         } else {
-            fs::hard_link(&temporary, &config.output)?;
+            fs::hard_link(&temporary, path)?;
             fs::remove_file(&temporary)?;
         }
-        Ok(config.output.clone())
+        Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
@@ -348,8 +411,15 @@ impl<'a> ExportView<'a> {
     fn root(&self, index: usize) -> profile::Root {
         let root = &self.snapshot.roots[index];
         let mut local = BTreeMap::<u32, (u64, u64, u64)>::new();
+        // Equal paths share one allocation, so each is resolved once per root.
+        let mut resolved = HashMap::<*const u32, Option<u32>>::new();
+        let mut resolve = |path: &std::sync::Arc<[u32]>| {
+            *resolved
+                .entry(path.as_ptr())
+                .or_insert_with(|| self.chain_ids.get(&remap(path, &self.old_to_new)).copied())
+        };
         for entry in &root.chains {
-            if let Some(&id) = self.chain_ids.get(&remap(&entry.path, &self.old_to_new)) {
+            if let Some(id) = resolve(&entry.path) {
                 let values = local.entry(id).or_default();
                 values.0 = values.0.saturating_add(entry.calls);
                 values.1 = values.1.saturating_add(entry.total_ns);
@@ -370,10 +440,7 @@ impl<'a> ExportView<'a> {
             .invocations
             .iter()
             .filter_map(|invocation| {
-                let chain = self
-                    .chain_ids
-                    .get(&remap(&invocation.path, &self.old_to_new))
-                    .copied()?;
+                let chain = resolve(&invocation.path)?;
                 let begin = invocation.start_ns.clamp(start, end);
                 let finish = invocation.end_ns.clamp(begin, end);
                 Some(profile::Invocation {

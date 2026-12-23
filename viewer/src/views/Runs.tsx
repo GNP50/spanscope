@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { asNumber, chainName, formatInteger, formatNs, rootName, spanName, type ExactRoot, type ProfileIndex } from '../model';
 import { metricNames, summarizeRoutines } from '../model/routines';
+import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
 import { Empty, EntityLink, Note, Panel, RunPicker, WeightBar } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
@@ -25,7 +26,7 @@ function MetricsChart({ index, metric, selectedRoot }: { index: ProfileIndex; me
       yAxis: { type: 'value', axisLabel: { color: colors.muted }, splitLine: { lineStyle: { color: colors.line } } },
       tooltip: {
         trigger: 'item',
-        formatter: (params: { dataIndex: number }) => `${roots[params.dataIndex]?.uid}<br/>${metric}: ${roots[params.dataIndex]?.metrics[metric]}`,
+        formatter: (params: { dataIndex: number }) => `${escapeHtml(roots[params.dataIndex]?.uid ?? '')}<br/>${escapeHtml(metric)}: ${roots[params.dataIndex]?.metrics[metric]}`,
       },
       series: [
         {

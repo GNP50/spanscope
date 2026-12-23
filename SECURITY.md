@@ -28,7 +28,8 @@ The parts worth scrutiny are:
 - `cargo-spanscope` — report generation, which writes HTML to a directory you
   pass and may invoke the platform file opener on it.
 - `assets/viewer.html` — the offline report. It parses a profile as data; it
-  does not execute it, and it makes no network requests.
+  does not execute it, and it makes no network requests. A content security
+  policy in the page allows only the report's own script and no connections.
 
 Reports about a profile parsed from an untrusted source causing the viewer or
 the CLI to misbehave are in scope and welcome.
