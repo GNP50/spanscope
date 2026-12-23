@@ -4,20 +4,40 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 fn compiler() -> String {
     std::env::var("CC").unwrap_or_else(|_| "cc".into())
 }
 
-/// The static library that Cargo built next to this test.
-fn library() -> PathBuf {
-    let test = std::env::current_exe().unwrap();
-    test.ancestors()
-        .skip(1)
-        .take(2)
-        .map(|directory| directory.join("libspanscope_c.a"))
-        .find(|path| path.exists())
-        .expect("libspanscope_c.a next to the test")
+/// Builds the static library as a user would. Cargo reports where it is, because
+/// the layout of its build directory changes between versions.
+fn library() -> &'static Path {
+    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
+    LIBRARY.get_or_init(|| {
+        let output = Command::new(env!("CARGO"))
+            .args(["build", "--locked", "--lib", "--message-format=json"])
+            .arg("--manifest-path")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(Path::new(env!("CARGO_TARGET_TMPDIR")).join("library"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter_map(|message| message["filenames"].as_array().cloned())
+            .flatten()
+            .filter_map(|file| file.as_str().map(PathBuf::from))
+            .find(|file| file.ends_with("libspanscope_c.a"))
+            .expect("Cargo reports libspanscope_c.a")
+    })
 }
 
 struct Program {
