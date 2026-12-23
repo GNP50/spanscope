@@ -8,13 +8,15 @@ fn work(input: u64) -> u64 {
 #[spanscope::trace(root, name = "parallel_sum")]
 fn parallel_sum() -> u64 {
     let parent = spanscope::context::propagate();
-    (0..100_u64)
+    let sum = (0..100_u64)
         .into_par_iter()
         .map(|value| {
             let _attached = parent.attach();
             work(value)
         })
-        .sum()
+        .sum();
+    parent.join_point();
+    sum
 }
 
 use rayon::prelude::*;

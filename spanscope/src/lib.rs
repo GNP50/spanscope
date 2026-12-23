@@ -55,6 +55,8 @@ mod analysis;
 #[cfg(feature = "enabled")]
 pub mod config;
 #[cfg(feature = "enabled")]
+mod evidence;
+#[cfg(feature = "enabled")]
 pub mod export;
 #[cfg(feature = "viewer")]
 mod host_viewer;
@@ -112,6 +114,9 @@ pub mod context {
         pub fn attach(&self) -> AttachGuard {
             AttachGuard
         }
+
+        /// Records nothing.
+        pub fn join_point(&self) {}
 
         /// Returns the original future unchanged.
         pub fn wrap<F: Future>(&self, future: F) -> F {

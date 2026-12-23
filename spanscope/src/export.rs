@@ -6,6 +6,7 @@
 //! aborts, signals, and forced termination cannot promise a report.
 
 use crate::config::{Config, ConfigError, OutputFormat};
+use crate::evidence::Causality;
 use crate::profile;
 use crate::runtime::{self, ChainSnapshot, Snapshot};
 use crate::stats::{MemoryStats, Stats};
@@ -436,34 +437,80 @@ impl<'a> ExportView<'a> {
             .collect();
         let start = root.start_ns;
         let end = start.saturating_add(root.duration_ns);
-        let mut invocations: Vec<profile::Invocation> = root
+        let mut causality = Causality::of(root);
+        let chains_of = root
             .invocations
             .iter()
-            .filter_map(|invocation| {
-                let chain = resolve(&invocation.path)?;
-                let begin = invocation.start_ns.clamp(start, end);
-                let finish = invocation.end_ns.clamp(begin, end);
-                Some(profile::Invocation {
-                    id: 0,
-                    parent: None,
-                    chain,
-                    thread: invocation.thread,
-                    t_start_ns: begin,
-                    t_end_ns: finish,
-                })
-            })
-            .collect();
-        invocations.sort_by_key(|invocation| {
+            .map(|invocation| resolve(&invocation.path))
+            .collect::<Vec<_>>();
+        if chains_of.iter().any(Option::is_none)
+            && causality.status == profile::EvidenceStatus::Complete
+        {
+            causality.status = profile::EvidenceStatus::Partial;
+        }
+        let mut order = (0..root.invocations.len())
+            .filter(|index| chains_of[*index].is_some())
+            .collect::<Vec<_>>();
+        order.sort_by_key(|&index| {
+            let invocation = &root.invocations[index];
             (
-                invocation.t_start_ns,
-                invocation.t_end_ns,
+                invocation.start_ns.clamp(start, end),
+                invocation.end_ns.clamp(start, end),
                 invocation.thread,
-                invocation.chain,
+                chains_of[index],
+                invocation.id,
             )
         });
-        for (index, invocation) in invocations.iter_mut().enumerate() {
-            invocation.id = index as u64;
+        let mut ids = vec![None; root.invocations.len()];
+        let mut by_identity = HashMap::new();
+        for (id, &index) in order.iter().enumerate() {
+            ids[index] = Some(id as u64);
+            by_identity.insert(root.invocations[index].id, id as u64);
         }
+        let invocations = order
+            .iter()
+            .filter_map(|&index| {
+                let invocation = &root.invocations[index];
+                let begin = invocation.start_ns.clamp(start, end);
+                Some(profile::Invocation {
+                    id: ids[index]?,
+                    parent: invocation
+                        .parent
+                        .and_then(|parent| by_identity.get(&parent).copied()),
+                    chain: chains_of[index]?,
+                    thread: invocation.thread,
+                    t_start_ns: begin,
+                    t_end_ns: invocation.end_ns.clamp(begin, end),
+                })
+            })
+            .collect::<Vec<_>>();
+        // A segment ID is its position in time order; gaps are possible.
+        let segments = causality
+            .segments
+            .iter()
+            .enumerate()
+            .filter_map(|(id, segment)| {
+                let begin = segment.start_ns.clamp(start, end);
+                Some(profile::ExecutionSegment {
+                    id: id as u64,
+                    invocation: ids[segment.invocation]?,
+                    thread: segment.thread,
+                    t_start_ns: begin,
+                    t_end_ns: segment.end_ns.clamp(begin, end),
+                })
+            })
+            .collect::<Vec<_>>();
+        let known = |segment: usize| ids[causality.segments[segment].invocation].is_some();
+        let dependencies = causality
+            .dependencies
+            .iter()
+            .filter(|(from, to, _)| known(*from) && known(*to))
+            .map(|(from, to, kind)| profile::Dependency {
+                from: *from as u64,
+                to: *to as u64,
+                kind: *kind,
+            })
+            .collect();
         profile::Root {
             uid: root.uid.clone(),
             span: self.old_to_new[root.span as usize],
@@ -490,14 +537,10 @@ impl<'a> ExportView<'a> {
                 profile::Completion::Complete
             },
             execution: profile::ExecutionEvidence {
-                status: if root.evidence_truncated {
-                    profile::EvidenceStatus::Truncated
-                } else {
-                    profile::EvidenceStatus::Partial
-                },
+                status: causality.status,
                 invocations,
-                segments: Vec::new(),
-                dependencies: Vec::new(),
+                segments,
+                dependencies,
             },
         }
     }

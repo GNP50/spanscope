@@ -54,5 +54,6 @@ fn disabled_propagation_preserves_future_type() {
     let future = async { 42u32 };
     let original_size = std::mem::size_of_val(&future);
     let wrapped = parent.wrap(future);
+    parent.join_point();
     assert_eq!(original_size, std::mem::size_of_val(&wrapped));
 }

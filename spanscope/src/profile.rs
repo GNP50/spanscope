@@ -430,15 +430,16 @@ pub struct Dependency {
 }
 
 /// Meaning of an invocation dependency.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum DependencyKind {
-    /// Parent initiated a child; this alone does not imply a later join.
+    /// Parent initiated concurrent work; this alone does not imply a later join.
     Spawn,
     /// Source completed before destination could resume.
     Join,
-    /// Sequential execution with an observed happens-before relationship.
+    /// Sequential execution with an observed happens-before relationship:
+    /// consecutive segments of an invocation, calls, and returns.
     Sequential,
 }
 

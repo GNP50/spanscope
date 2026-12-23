@@ -15,7 +15,9 @@ outcome to 128 bytes. Repeated keys keep their last value.
 `spanscope::context::propagate()` captures logical ancestry and root identity.
 Use `handle.attach()` in a synchronous worker scope or `handle.wrap(future)`
 for a spawned future. A root retained while a propagation handle or attached
-child remains outstanding is marked incomplete. `snapshot()` shows completed
+child remains outstanding is marked incomplete. Call `handle.join_point()` in the
+parent right after it waited for the attached work: that records the join, which is
+never inferred. `snapshot()` shows completed
 published observations; sleeping threads may appear in `pending_threads`.
 
 With `memory`, Linux roots sample process RSS at entry and exit. With
@@ -89,11 +91,23 @@ chains are counted in `dropped_records`.
 JSON and gzip arrays are serialized incrementally through a buffered writer.
 Stable descriptor and chain IDs are assigned at export time after sorting;
 root UUIDs and timings remain specific to each run. `snapshot_complete` reports
-thread acknowledgement, while active invocations are still excluded. Root
-interval evidence is `partial` or `truncated`: dependency edges are not yet
-captured by this runtime, so exact concurrent critical paths cannot be inferred
-from a native capture. The viewer computes a bounded longest path when an
-imported schema-v1 profile contains explicit segments and dependencies. Export computes
+thread acknowledgement, while active invocations are still excluded.
+
+Each retained root divides its invocations into exclusive active segments, cut at
+calls, `propagate()`, `join_point()`, and suspensions, and lists what ordered them:
+
+- `sequential`: consecutive segments of one invocation, a call, or a return;
+- `spawn`: from the segment that ended at `propagate()` to the first span of the
+  worker that called `attach()` (or of the wrapped future);
+- `join`: from the last attached span to the segment that starts at `join_point()`.
+
+The evidence is `complete` only when no invocation was lost, no attached work was
+still running, and every attachment that ran a span has a declared join. Otherwise it
+is `partial`, or `truncated` past 4,096 invocations or 16,384 events per root; a
+truncated root has no segments, because time of the lost calls would be charged to
+their callers. Work started without a propagation handle is not visible at all.
+
+Export computes
 bounded deterministic diagnostics for self-time hotspots, long tails, high
 variance, cancellations, allocation concentration, and high call-graph fanout.
 The text report shows aggregate chains and capture quality.
@@ -111,7 +125,6 @@ development i7-7700, above the <50 ns goal; optimization remains open.
 
 Version 0.1.0 is an early release. Add
 `spanscope = { version = "0.1.0", features = ["enabled"] }` to instrument an
-application. Requires Rust 1.85 or later. Runtime causal-edge capture and ML
-analysis are not yet implemented; the `ml` feature is reserved for future work.
+application. Requires Rust 1.85 or later.
 
 Licensed under MIT OR Apache-2.0; both license texts are included in this package.

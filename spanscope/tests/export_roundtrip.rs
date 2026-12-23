@@ -52,7 +52,7 @@ fn json_gzip_text_roundtrip_and_repeat() {
     assert!(first_profile
         .roots
         .iter()
-        .all(|root| root.execution.status != EvidenceStatus::Complete));
+        .all(|root| root.execution.status == EvidenceStatus::Complete));
     assert_eq!(first_profile.analysis.status, AnalysisStatus::Complete);
     assert!(!first_profile.analysis.insights.is_empty());
     assert!(first_profile.analysis.insights.iter().all(|insight| {

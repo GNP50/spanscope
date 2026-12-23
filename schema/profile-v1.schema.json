@@ -652,7 +652,7 @@
       "description": "Meaning of an invocation dependency.",
       "oneOf": [
         {
-          "description": "Parent initiated a child; this alone does not imply a later join.",
+          "description": "Parent initiated concurrent work; this alone does not imply a later join.",
           "type": "string",
           "enum": [
             "spawn"
@@ -666,7 +666,7 @@
           ]
         },
         {
-          "description": "Sequential execution with an observed happens-before relationship.",
+          "description": "Sequential execution with an observed happens-before relationship: consecutive segments of an invocation, calls, and returns.",
           "type": "string",
           "enum": [
             "sequential"
