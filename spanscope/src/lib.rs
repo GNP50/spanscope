@@ -225,6 +225,6 @@ pub mod __private {
     pub use crate::objects::{observe, Access, FieldSite, Observed, TrackCall};
     pub use crate::probe::{memo_fingerprint, probe_record, MemoProbe};
     pub use crate::runtime::{
-        attribute, enter, metric, outcome, trace_future, SpanDescriptor, SpanGuard,
+        attribute, enter, metric, outcome, trace_future, SpanDescriptor, SpanGuard, Symbol,
     };
 }

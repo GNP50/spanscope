@@ -1,0 +1,42 @@
+[package]
+name = "spanscope-c"
+description = "C interface and -finstrument-functions support for the spanscope profiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["src/**", "include/**", "examples/**", "tests/**", "Cargo.toml", "README.md", "LICENSE-*"]
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+# Statistical patterns across root invocations.
+ml = ["spanscope/ml"]
+# Lets SPANSCOPE_OPEN=1 write and open the HTML report at exit.
+viewer = ["spanscope/viewer"]
+
+[dependencies]
+spanscope = { path = "../spanscope", version = "=0.1.0", features = ["enabled"] }
+# 0.3.77 needs a newer compiler than the MSRV.
+backtrace = ">=0.3.75, <0.3.77"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.189"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+# An FFI crate cannot deny unsafe code; every use states its contract instead.
+[lints.rust]
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

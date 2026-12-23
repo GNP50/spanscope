@@ -43,6 +43,24 @@ pub struct SpanDescriptor {
     /// Static tags.
     pub tags: &'static [&'static str],
     id: AtomicU32,
+    symbol: Option<LazySymbol>,
+}
+
+/// Name and location of a call site known only by its code address.
+#[derive(Clone, Copy, Debug)]
+pub struct Symbol {
+    /// Display name.
+    pub name: &'static str,
+    /// Source file, empty when unknown.
+    pub file: &'static str,
+    /// Source line, zero when unknown.
+    pub line: u32,
+}
+
+struct LazySymbol {
+    address: usize,
+    resolve: fn(usize) -> Symbol,
+    resolved: OnceLock<Symbol>,
 }
 
 impl SpanDescriptor {
@@ -59,6 +77,31 @@ impl SpanDescriptor {
             line,
             tags,
             id: AtomicU32::new(UNREGISTERED),
+            symbol: None,
+        }
+    }
+
+    /// Creates a descriptor for the function at `address`. `resolve` runs at the
+    /// first snapshot, so reading debug information is not charged to a span.
+    pub fn for_address(address: usize, resolve: fn(usize) -> Symbol) -> Self {
+        Self {
+            symbol: Some(LazySymbol {
+                address,
+                resolve,
+                resolved: OnceLock::new(),
+            }),
+            ..Self::new("", "", 0, &[])
+        }
+    }
+
+    fn symbol(&self) -> Symbol {
+        match &self.symbol {
+            Some(lazy) => *lazy.resolved.get_or_init(|| (lazy.resolve)(lazy.address)),
+            None => Symbol {
+                name: self.name,
+                file: self.file,
+                line: self.line,
+            },
         }
     }
 
@@ -1051,7 +1094,7 @@ impl ThreadState {
         published.has_active = !self.frames.is_empty();
     }
 
-    fn metric(&mut self, name: &'static str, value: f64) {
+    fn metric(&mut self, name: &str, value: f64) {
         if !value.is_finite() {
             registry().dropped.fetch_add(1, Ordering::Relaxed);
             return;
@@ -1074,7 +1117,7 @@ impl ThreadState {
         }
     }
 
-    fn attribute(&mut self, name: &'static str, value: String) {
+    fn attribute(&mut self, name: &str, value: String) {
         const MAX_ATTRIBUTES: usize = 64;
         let context_roots = self
             .contexts
@@ -1794,6 +1837,7 @@ enum GuardKind {
 /// Guard that records one synchronous invocation when dropped.
 pub struct SpanGuard {
     kind: GuardKind,
+    cancelled: bool,
     _thread_bound: PhantomData<Rc<()>>,
 }
 
@@ -1809,7 +1853,9 @@ impl Drop for SpanGuard {
                         return;
                     };
                     match self.kind {
-                        GuardKind::Active(id) => state.finish(id, std::thread::panicking()),
+                        GuardKind::Active(id) => {
+                            state.finish(id, self.cancelled || std::thread::panicking())
+                        }
                         GuardKind::Suppressed => {
                             state.suppressed_depth = state.suppressed_depth.saturating_sub(1)
                         }
@@ -1832,6 +1878,11 @@ impl Drop for SpanGuard {
 }
 
 impl SpanGuard {
+    /// Ends the invocation as one that never returned normally.
+    pub fn cancel(mut self) {
+        self.cancelled = true;
+    }
+
     /// Inclusive and exclusive nanoseconds of this still-open invocation, when it
     /// is collected (not sampled out or suppressed). Children must have exited.
     pub(crate) fn elapsed(&self) -> Option<(u64, u64)> {
@@ -1876,6 +1927,7 @@ pub fn enter(descriptor: &'static SpanDescriptor, root: bool) -> SpanGuard {
     });
     SpanGuard {
         kind,
+        cancelled: false,
         _thread_bound: PhantomData,
     }
 }
@@ -1893,7 +1945,7 @@ fn truncate_utf8(mut value: String, limit: usize) -> String {
 }
 
 /// Records a bounded string attribute on every active root invocation.
-pub fn attribute(name: &'static str, value: String) {
+pub fn attribute(name: &str, value: String) {
     let _ = with_state(|state| state.attribute(name, value));
 }
 
@@ -1903,7 +1955,7 @@ pub fn outcome(value: String) {
 }
 
 /// Attaches one finite metric to active root calls on this thread.
-pub fn metric(name: &'static str, value: f64) {
+pub fn metric(name: &str, value: f64) {
     #[cfg(feature = "alloc-tracker")]
     let _pause = crate::allocation::Pause::new();
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -2294,12 +2346,15 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
         spans: descriptors
             .into_iter()
             .enumerate()
-            .map(|(id, descriptor)| SpanSnapshot {
-                id: id as u32,
-                name: descriptor.name,
-                file: descriptor.file,
-                line: descriptor.line,
-                tags: descriptor.tags,
+            .map(|(id, descriptor)| {
+                let symbol = descriptor.symbol();
+                SpanSnapshot {
+                    id: id as u32,
+                    name: symbol.name,
+                    file: symbol.file,
+                    line: symbol.line,
+                    tags: descriptor.tags,
+                }
             })
             .collect(),
         chains,
