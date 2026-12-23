@@ -8,6 +8,7 @@ export const VIEWS = [
   { id: 'routines', label: 'Routines', icon: '◉', filters: true },
   { id: 'runs', label: 'Runs & metrics', icon: '▦', filters: true },
   { id: 'dependencies', label: 'Dependencies', icon: '⌁', filters: true },
+  { id: 'parallelism', label: 'Parallelism', icon: '⇉', filters: false },
   { id: 'memory', label: 'Memory', icon: '▤', filters: false },
   { id: 'objects', label: 'Objects', icon: '◈', filters: false },
   { id: 'flame', label: 'Flame graph', icon: '▥', filters: true },

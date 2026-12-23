@@ -3,18 +3,23 @@ import { asNumber, buildCriticalPath, chainName, formatInteger, formatNs, type E
 import { useProfile } from '../store';
 import { Empty, Note, Panel, RunPicker, StatCard } from '../ui/components';
 
+/** Path segments rendered in the list below the lanes. */
+const LIST_LIMIT = 500;
+
 export function Timeline({ index }: { index: ProfileIndex }) {
   const rootUid = useProfile(state => state.rootUid);
   const chainId = useProfile(state => state.chainId);
   const navigate = useProfile(state => state.navigate);
   const root: ExactRoot | null = (rootUid ? index.roots.get(rootUid) : null) ?? index.profile.roots[index.profile.roots.length - 1] ?? null;
   const critical = useMemo(() => (root ? buildCriticalPath(root) : null), [root]);
+  const segments = useMemo(() => new Map(root?.execution.segments.map(item => [asNumber(item.id), item]) ?? []), [root]);
   const invocations = useMemo(() => new Map(root?.execution.invocations.map(item => [asNumber(item.id), item]) ?? []), [root]);
   if (!root) return <Empty>No retained root runs are available for a timeline.</Empty>;
   const rootStart = asNumber(root.t_start_ns);
   const duration = Math.max(1, asNumber(root.duration_ns));
   const threads = [...new Set(root.execution.invocations.map(item => asNumber(item.thread)))].sort((a, b) => a - b);
-  const criticalSegments = new Set(critical?.segmentIds ?? []);
+  // Partial evidence can miss the longest path, so only complete evidence is highlighted.
+  const highlighted = critical?.complete ? critical.segmentIds.map(id => segments.get(id)!) : [];
   const segmentChain = (invocation: number | bigint) => invocations.get(asNumber(invocation))?.chain;
   const routine = (invocation: number | bigint) => {
     const chain = segmentChain(invocation);
@@ -32,10 +37,14 @@ export function Timeline({ index }: { index: ProfileIndex }) {
         <StatCard
           label="Observed critical path"
           value={critical ? formatNs(critical.durationNs) : 'Unavailable'}
-          detail={critical ? `${critical.segmentIds.length} causal segments` : 'Requires explicit segment dependencies'}
+          detail={
+            critical
+              ? `${critical.segmentIds.length} causal segments${critical.complete ? '' : ' · a lower bound, evidence is not complete'}`
+              : 'Requires explicit segment dependencies'
+          }
         />
       </div>
-      <Panel eyebrow="THREAD SWIMLANES" title="Invocation timeline" aside="Click an interval to select its chain · critical segments are highlighted" className="timeline-panel">
+      <Panel eyebrow="THREAD SWIMLANES" title="Invocation timeline" aside={`Click an interval to select its chain${critical?.complete ? ' · the critical path is highlighted' : ''}`} className="timeline-panel">
         <div className="timeline-axis">
           <span>0</span>
           <span>{formatNs(duration / 2)}</span>
@@ -65,8 +74,8 @@ export function Timeline({ index }: { index: ProfileIndex }) {
                       </button>
                     );
                   })}
-                {root.execution.segments
-                  .filter(item => asNumber(item.thread) === thread && criticalSegments.has(asNumber(item.id)))
+                {highlighted
+                  .filter(item => asNumber(item.thread) === thread)
                   .map(segment => (
                     <i
                       key={asNumber(segment.id)}
@@ -95,14 +104,14 @@ export function Timeline({ index }: { index: ProfileIndex }) {
         )}
         <Note>
           Nested invocation bars can overlap by design. The critical path is computed only from captured exclusive segments and explicit causal
-          dependencies; incomplete evidence is never promoted to an exact claim.
+          dependencies, and it is highlighted here only when that evidence is complete.
         </Note>
       </Panel>
       <Panel eyebrow="CAUSAL PATH" title="Longest observed dependency path" aside={`${root.execution.dependencies.length} dependencies`}>
         {critical ? (
           <div className="critical-list">
-            {critical.segmentIds.map((id, position) => {
-              const segment = root.execution.segments.find(item => asNumber(item.id) === id)!;
+            {critical.segmentIds.slice(0, LIST_LIMIT).map((id, position) => {
+              const segment = segments.get(id)!;
               const chain = segmentChain(segment.invocation);
               return (
                 <div key={id}>
@@ -120,6 +129,7 @@ export function Timeline({ index }: { index: ProfileIndex }) {
                 </div>
               );
             })}
+            {critical.segmentIds.length > LIST_LIMIT && <Note>{critical.segmentIds.length - LIST_LIMIT} more segments are not listed.</Note>}
           </div>
         ) : (
           <Empty>

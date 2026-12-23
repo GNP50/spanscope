@@ -1,12 +1,9 @@
-import { asNumber } from './format';
+import { list, num, object, str, type Json, type SectionInfo } from './json';
 import type { ProfileIndex } from './types';
 
-/** Typed, defensive views of the `ml` analysis sections; section data is draft JSON. */
+export type { SectionInfo };
 
-export interface SectionInfo {
-  status: string;
-  explanation: string;
-}
+/** Typed, defensive views of the `ml` analysis sections; section data is draft JSON. */
 
 export interface Cluster {
   id: number;
@@ -57,12 +54,6 @@ export interface Patterns {
   complexity: (SectionInfo & { fits: GrowthFit[] }) | null;
   churn: (SectionInfo & { instances: Churn[] }) | null;
 }
-
-type Json = Record<string, unknown>;
-const object = (value: unknown): Json => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {});
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const num = (value: unknown): number => (typeof value === 'number' || typeof value === 'bigint' ? asNumber(value) : 0);
-const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 export function parsePatterns(index: ProfileIndex): Patterns | null {
   const sections = index.profile.analysis.sections;

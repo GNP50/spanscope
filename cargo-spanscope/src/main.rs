@@ -1,5 +1,6 @@
 //! Cargo subcommand that turns a spanscope profile into a single-file offline report.
 
+mod candidates;
 mod compare;
 mod interop;
 mod output;
@@ -34,7 +35,7 @@ struct ReportOutcome {
 }
 
 fn usage() -> &'static str {
-    "cargo spanscope <candidate.json|candidate.json.gz> [--baseline PROFILE] [--fail-if METRIC:+PERCENT%] [--summary FILE] [--export FORMAT:FILE] [--output DIR] [--open] [--inline-limit-mib N]\n\nCreates DIR/index.html. --baseline embeds an earlier profile for comparison. Repeat --fail-if with self, p99, calls, or alloc to fail a regression gate. Repeat --export with chrome, perfetto, or speedscope for interoperable traces."
+    "cargo spanscope <candidate.json|candidate.json.gz> [--baseline PROFILE] [--fail-if METRIC:+PERCENT%] [--summary FILE] [--export FORMAT:FILE] [--output DIR] [--open] [--inline-limit-mib N]\n\nCreates DIR/index.html. --baseline embeds an earlier profile for comparison. Repeat --fail-if with self, p99, calls, or alloc to fail a regression gate. --summary writes Markdown: the comparison, if any, and the leading groups of calls without an observed data conflict. Repeat --export with chrome, perfetto, or speedscope for interoperable traces."
 }
 
 fn parse_args() -> Result<Option<Options>, String> {
@@ -118,8 +119,8 @@ fn parse_args() -> Result<Option<Options>, String> {
         position += 1;
     }
     let input: PathBuf = input.ok_or("provide a profile path")?;
-    if baseline.is_none() && (!fail_if.is_empty() || summary.is_some()) {
-        return Err("--fail-if and --summary require --baseline".into());
+    if baseline.is_none() && !fail_if.is_empty() {
+        return Err("--fail-if requires --baseline".into());
     }
     let output = output.unwrap_or_else(|| {
         input
@@ -281,14 +282,8 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
         .as_ref()
         .map(|baseline| compare::evaluate(baseline, &profile, &options.fail_if))
         .unwrap_or_default();
-    if let (Some(summary), Some(baseline)) = (&options.summary, &options.baseline) {
-        let contents = compare::markdown(
-            &baseline.to_string_lossy(),
-            &options.input.to_string_lossy(),
-            &options.fail_if,
-            &violations,
-        );
-        fs::write(summary, contents)?;
+    if let Some(summary) = &options.summary {
+        fs::write(summary, summarize(options, &profile, &violations))?;
     }
     for spec in &options.exports {
         interop::write(&profile, spec)?;
@@ -297,6 +292,31 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
         open_browser(&path)?;
     }
     Ok(ReportOutcome { path, violations })
+}
+
+/// Comparison with the baseline, if there is one, then the candidate calls.
+fn summarize(options: &Options, profile: &Profile, violations: &[Violation]) -> String {
+    let input = options.input.to_string_lossy();
+    let mut contents = match &options.baseline {
+        Some(baseline) => compare::markdown(
+            &baseline.to_string_lossy(),
+            &input,
+            &options.fail_if,
+            violations,
+        ),
+        None => format!(
+            "# SpanScope summary\n\nProfile: `{}`\n",
+            compare::markdown_text(&input)
+        ),
+    };
+    match candidates::markdown(profile) {
+        Some(candidates) => contents.push_str(&format!("\n{candidates}")),
+        None if options.baseline.is_none() => contents.push_str(
+            "\nThe profile has no parallelism analysis; record it with the `dataflow` feature.\n",
+        ),
+        None => {}
+    }
+    contents
 }
 
 fn open_browser(path: &Path) -> Result<(), Box<dyn std::error::Error>> {

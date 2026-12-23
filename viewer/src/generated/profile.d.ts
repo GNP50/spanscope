@@ -27,9 +27,21 @@ export type Completion = "complete" | "cancelled" | "incomplete";
  */
 export type DependencyKind = "spawn" | "join" | "sequential";
 /**
+ * Direction of a data access.
+ */
+export type AccessMode = "read" | "write";
+/**
+ * Meaning of a data dependency.
+ */
+export type DataDependencyKind = "read_after_write" | "write_after_read" | "write_after_write";
+/**
  * Availability of optional causal evidence.
  */
 export type EvidenceStatus = "not_captured" | "complete" | "partial" | "truncated";
+/**
+ * Evidence that names a datum.
+ */
+export type ValueIdentity = "object" | "fingerprint" | "address" | "unidentified";
 
 /**
  * A complete serialized profile; vectors are streamed by the future writer.
@@ -936,6 +948,10 @@ export interface ExecutionEvidence {
    */
   dependencies: Dependency[];
   /**
+   * Declared data accesses; absent unless the `dataflow` feature recorded some.
+   */
+  flow?: DataFlow | null;
+  /**
    * Recorded invocation intervals; IDs are local to this root.
    */
   invocations: Invocation[];
@@ -968,6 +984,116 @@ export interface Dependency {
   [k: string]: unknown;
 }
 /**
+ * Data that the invocations of one root declared with `#[trace(flow)]`.
+ *
+ * Globals, thread-local state, interior mutability, I/O, and code without a declaration are invisible here: a missing edge is not proof of independence.
+ */
+export interface DataFlow {
+  /**
+   * Declared reads on entry and writes on exit, in recorded order.
+   */
+  accesses: DataAccess[];
+  /**
+   * Order between invocations that touched the same datum. The most recent producer of equal content is the source of a read.
+   */
+  dependencies: DataDependency[];
+  /**
+   * `complete` only if every invocation below the root declared its data and all of it could be identified.
+   */
+  status: EvidenceStatus;
+  /**
+   * Data named by the accesses.
+   */
+  values: DataValue[];
+  [k: string]: unknown;
+}
+/**
+ * One declared access of an invocation.
+ */
+export interface DataAccess {
+  /**
+   * Invocation ID.
+   */
+  invocation: number;
+  /**
+   * Whether the datum was read or written.
+   */
+  mode: AccessMode;
+  /**
+   * Argument or field as written in the source, or `result`.
+   */
+  name: string;
+  /**
+   * The content came from outside the recorded accesses, for example from code of the caller that has no declaration, or an object changed without one.
+   */
+  untraced?: boolean;
+  /**
+   * Value ID.
+   */
+  value: number;
+  /**
+   * Version of an object: how many different states were seen before.
+   */
+  version?: number | null;
+  [k: string]: unknown;
+}
+/**
+ * Order between two invocations, neither of which contains the other.
+ */
+export interface DataDependency {
+  /**
+   * Only a memory address links the accesses, and it may have been reused.
+   */
+  approximate?: boolean;
+  /**
+   * Invocation that touched the datum first.
+   */
+  from: number;
+  /**
+   * Relationship between the two accesses.
+   */
+  kind: DataDependencyKind;
+  /**
+   * Invocation that touched it afterwards.
+   */
+  to: number;
+  /**
+   * Value ID.
+   */
+  value: number;
+  /**
+   * The value is weak, so the two accesses may be unrelated.
+   */
+  weak?: boolean;
+  [k: string]: unknown;
+}
+/**
+ * One datum of a root.
+ */
+export interface DataValue {
+  /**
+   * Bytes that were fingerprinted, if any.
+   */
+  bytes?: number | null;
+  /**
+   * Root-local value ID, equal to its position.
+   */
+  id: number;
+  /**
+   * How the datum was recognized.
+   */
+  identity: ValueIdentity;
+  /**
+   * Type name, followed by the instance key for an object.
+   */
+  label: string;
+  /**
+   * Too small or uniform for equal content to prove a common origin.
+   */
+  weak?: boolean;
+  [k: string]: unknown;
+}
+/**
  * Observed invocation interval within a root.
  */
 export interface Invocation {
@@ -975,6 +1101,10 @@ export interface Invocation {
    * Profile chain ID.
    */
   chain: number;
+  /**
+   * Whether `#[trace(flow)]` declared and identified all data of this call; absent for a function without it.
+   */
+  flow_complete?: boolean | null;
   /**
    * Root-local invocation ID.
    */
