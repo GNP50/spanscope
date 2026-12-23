@@ -65,6 +65,9 @@ pub(crate) enum Container {
 /// Fields are segment indexes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Call {
+    /// Index into the root's invocations.
+    #[cfg_attr(not(feature = "dataflow"), allow(dead_code))]
+    pub(crate) invocation: usize,
     pub(crate) container: Container,
     pub(crate) before: Option<usize>,
     pub(crate) first: usize,
@@ -379,8 +382,11 @@ impl Causality {
                     Owner::Attachment(id) => Container::Attachment(id),
                     Owner::Nobody => continue,
                 };
-                if let (Owner::Invocation(_), Some(last)) = (input.windows[open.window], closed) {
+                if let (Owner::Invocation(invocation), Some(last)) =
+                    (input.windows[open.window], closed)
+                {
                     self.calls.push(Call {
+                        invocation,
                         container,
                         before: open.before,
                         first: open.first,

@@ -116,7 +116,11 @@ calls that do not contain each other. Small or uniform values are `weak`
 (`SPANSCOPE_FLOW_MIN_BYTES`, default 16) and links through addresses alone are
 `approximate`. `SPANSCOPE_FLOW_LIMIT` (default 16,384) bounds the accesses of a root;
 beyond it the status is `truncated`. A call is complete only if all its data could be
-identified. Outside a root nothing is hashed. Without the feature, the option is
+identified. Export adds `analysis.sections["parallelism"]`: pairs of sibling calls
+classified as `independent_observed`, `conflict`, or `unknown`, optimistic T1, T∞, and
+per-core estimates for each root, and groups of calls without a conflict, from which
+come the `parallel.candidate` insights. None of this proves that code is safe to run at
+the same time. Outside a root nothing is hashed. Without the feature, the option is
 checked and expands to nothing. The top-level README lists what it cannot see.
 
 Export computes

@@ -78,6 +78,10 @@ required-features = ["ml", "object-tracking"]
 name = "object_tracking"
 required-features = ["object-tracking"]
 
+[[example]]
+name = "independent_branches"
+required-features = ["dataflow", "object-tracking"]
+
 [[test]]
 name = "profile_contract"
 required-features = ["serialization"]

@@ -438,8 +438,8 @@ pub struct DataAccess {
     /// Version of an object: how many different states were seen before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u64>,
-    /// The datum came from outside the recorded accesses, for example from
-    /// code of the caller that has no declaration.
+    /// The content came from outside the recorded accesses, for example from code
+    /// of the caller that has no declaration, or an object changed without one.
     #[serde(default, skip_serializing_if = "is_false")]
     pub untraced: bool,
 }

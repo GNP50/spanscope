@@ -64,6 +64,8 @@ pub mod export;
 mod host_viewer;
 #[cfg(feature = "ml")]
 mod ml;
+#[cfg(feature = "dataflow")]
+mod parallelism;
 #[cfg(feature = "enabled")]
 mod probe;
 #[cfg(feature = "enabled")]

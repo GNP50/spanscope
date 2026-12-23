@@ -13,10 +13,21 @@ const MAX_EDGES: usize = 65_536;
 #[derive(Clone, Debug)]
 pub(crate) struct Value {
     pub(crate) identity: ValueIdentity,
-    pub(crate) label: String,
+    pub(crate) type_name: &'static str,
+    /// Instance key of an object.
+    pub(crate) key: Option<String>,
     pub(crate) bytes: Option<u64>,
     /// Too small or uniform for equal content to prove a common origin.
     pub(crate) weak: bool,
+}
+
+impl Value {
+    pub(crate) fn label(&self) -> String {
+        match &self.key {
+            Some(key) => format!("{} {key}", self.type_name),
+            None => self.type_name.to_owned(),
+        }
+    }
 }
 
 /// One access, by index into the root's invocations and the graph's values.
@@ -27,7 +38,8 @@ pub(crate) struct ValueAccess {
     pub(crate) mode: AccessMode,
     pub(crate) value: usize,
     pub(crate) version: Option<u64>,
-    /// Read before any recorded access could have produced it.
+    /// Content that no recorded access had produced, or an object that changed
+    /// without a declared write.
     pub(crate) untraced: bool,
 }
 
@@ -405,14 +417,15 @@ impl<'a> Builder<'a> {
     /// Finds or adds the value of an access without an instance ID, and
     /// returns whether its type gave it an identity.
     fn untracked(&mut self, access: &Access) -> (usize, bool) {
-        let label = access.identity.type_name;
+        let type_name = access.identity.type_name;
         if let Some(content) = &access.identity.content {
             if let Some(state) = self.contents.get(&content.hash) {
                 return (state.value, true);
             }
             let value = self.value(Value {
                 identity: ValueIdentity::Fingerprint,
-                label: label.to_owned(),
+                type_name,
+                key: None,
                 bytes: Some(content.bytes),
                 weak: is_weak(content),
             });
@@ -421,7 +434,8 @@ impl<'a> Builder<'a> {
         let address = access.region[0].0;
         let mut value = Value {
             identity: ValueIdentity::Address,
-            label: label.to_owned(),
+            type_name,
+            key: None,
             bytes: None,
             weak: true,
         };
@@ -429,11 +443,11 @@ impl<'a> Builder<'a> {
             value.identity = ValueIdentity::Unidentified;
             return (self.value(value), false);
         }
-        if let Some(&known) = self.opaque.get(&(label, address)) {
+        if let Some(&known) = self.opaque.get(&(type_name, address)) {
             return (known, false);
         }
         let value = self.value(value);
-        self.opaque.insert((label, address), value);
+        self.opaque.insert((type_name, address), value);
         (value, false)
     }
 
@@ -443,7 +457,8 @@ impl<'a> Builder<'a> {
         if first {
             let value = self.value(Value {
                 identity: ValueIdentity::Object,
-                label: format!("{} {}", object.type_name, object.key),
+                type_name: object.type_name,
+                key: Some(object.key.clone()),
                 bytes: None,
                 weak: false,
             });
@@ -479,8 +494,7 @@ impl<'a> Builder<'a> {
             .map(|state| state.changed_at)
             .max()
             .unwrap_or(0);
-        let own = Some(invocation) == self.root;
-        let (state, first) = self.object(time, object);
+        let (state, _) = self.object(time, object);
         let mut explained = true;
         if state.state != object.state {
             state.state = object.state;
@@ -494,7 +508,7 @@ impl<'a> Builder<'a> {
         self.access(invocation, access, AccessMode::Read, value);
         let last = self.accesses.last_mut().expect("just added");
         last.version = Some(version);
-        last.untraced = (first && !own) || !explained;
+        last.untraced = !explained;
         if let Some(writer) = writer {
             self.edge(
                 writer,

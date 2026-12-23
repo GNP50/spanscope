@@ -731,7 +731,7 @@ fn data_flow(graph: crate::dataflow::Graph, ids: &[Option<u64>]) -> profile::Dat
             .map(|(id, value)| profile::DataValue {
                 id: id as u64,
                 identity: value.identity,
-                label: value.label,
+                label: value.label(),
                 bytes: value.bytes,
                 weak: value.weak,
             })
@@ -914,6 +914,16 @@ impl Serialize for ExportView<'_> {
                 self.snapshot.duration_ns,
             ));
         }
+        #[cfg(feature = "dataflow")]
+        crate::parallelism::extend(
+            &mut analysis,
+            &self.spans,
+            &self.chains,
+            self.root_order
+                .iter()
+                .map(|&root| &self.snapshot.roots[root]),
+            |path| self.chain_ids.get(&remap(path, &self.old_to_new)).copied(),
+        );
         output.serialize_field("analysis", &analysis)?;
         if let Some(objects) = &objects {
             output.serialize_field("objects", objects)?;

@@ -6,7 +6,7 @@
 mod graph;
 mod identity;
 
-pub(crate) use graph::Graph;
+pub(crate) use graph::{depths, Graph};
 pub use identity::{levels, Identify, Identity, Place, Region, NOWHERE};
 
 use std::sync::{Arc, OnceLock};

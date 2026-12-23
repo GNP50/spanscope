@@ -665,7 +665,7 @@
           "type": "string"
         },
         "untraced": {
-          "description": "The datum came from outside the recorded accesses, for example from code of the caller that has no declaration.",
+          "description": "The content came from outside the recorded accesses, for example from code of the caller that has no declaration, or an object changed without one.",
           "type": "boolean"
         },
         "value": {
