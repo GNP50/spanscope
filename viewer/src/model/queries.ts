@@ -110,6 +110,12 @@ export interface CriticalPath {
   complete: boolean;
 }
 
+function append(lists: Map<number, number[]>, key: number, value: number) {
+  const list = lists.get(key);
+  if (list) list.push(value);
+  else lists.set(key, [value]);
+}
+
 /** Longest weighted path through explicitly captured causal segment edges. */
 export function buildCriticalPath(root: ExactRoot): CriticalPath | null {
   if (root.execution.segments.length === 0) return null;
@@ -122,16 +128,15 @@ export function buildCriticalPath(root: ExactRoot): CriticalPath | null {
     const from = asNumber(edge.from);
     const to = asNumber(edge.to);
     if (!segments.has(from) || !segments.has(to)) continue;
-    incoming.set(to, [...(incoming.get(to) ?? []), from]);
-    outgoing.set(from, [...(outgoing.get(from) ?? []), to]);
+    append(incoming, to, from);
+    append(outgoing, from, to);
     degree.set(to, (degree.get(to) ?? 0) + 1);
   }
-  const ready = [...degree].filter(([, value]) => value === 0).map(([id]) => id).sort((a, b) => a - b);
+  // The result does not depend on the order in which ready segments are taken.
+  const ready = [...degree].filter(([, value]) => value === 0).map(([id]) => id);
   const best = new Map<number, { duration: bigint; previous: number | null }>();
-  let visited = 0;
-  while (ready.length) {
-    const id = ready.shift()!;
-    visited += 1;
+  // `ready` grows while it is walked, so it ends up holding every visited segment.
+  for (const id of ready) {
     const segment = segments.get(id)!;
     const weight = asBigInt(segment.t_end_ns) - asBigInt(segment.t_start_ns);
     let prior: { duration: bigint; previous: number | null } = { duration: 0n, previous: null };
@@ -146,13 +151,10 @@ export function buildCriticalPath(root: ExactRoot): CriticalPath | null {
     best.set(id, { duration: prior.duration + weight, previous: prior.previous });
     for (const child of outgoing.get(id) ?? []) {
       degree.set(child, (degree.get(child) ?? 1) - 1);
-      if (degree.get(child) === 0) {
-        ready.push(child);
-        ready.sort((a, b) => a - b);
-      }
+      if (degree.get(child) === 0) ready.push(child);
     }
   }
-  if (visited !== segments.size) return null;
+  if (ready.length !== segments.size) return null;
   const end = [...best].sort((left, right) =>
     right[1].duration > left[1].duration ? 1 : right[1].duration < left[1].duration ? -1 : left[0] - right[0],
   )[0];

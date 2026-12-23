@@ -1,5 +1,6 @@
 //! Thread-local collector with poll-scoped async context.
 
+use crate::evidence::Event;
 use crate::stats::{Memory, Stats};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -16,6 +17,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const UNREGISTERED: u32 = u32::MAX;
 const BATCH_LIMIT: usize = 1024;
 const ROOT_EVIDENCE_LIMIT: usize = 4096;
+/// Spawns, joins, attachments, and polls kept for one root.
+const ROOT_EVENT_LIMIT: usize = 4 * ROOT_EVIDENCE_LIMIT;
 /// Longest distinguished chain. Deeper calls are counted at this depth.
 pub(crate) const MAX_CHAIN_DEPTH: u32 = 1024;
 /// Distinct chains of one process. Calls on further chains are dropped.
@@ -162,6 +165,8 @@ struct Registry {
     open_root_bytes: AtomicUsize,
     next_epoch: AtomicU64,
     next_root: AtomicU64,
+    /// Identifies propagation handles and attachments.
+    next_link: AtomicU64,
     sampled_out: AtomicU64,
     evicted_roots: AtomicU64,
     dropped: AtomicU64,
@@ -210,6 +215,7 @@ fn registry() -> &'static Registry {
             open_root_bytes: AtomicUsize::new(0),
             next_epoch: AtomicU64::new(0),
             next_root: AtomicU64::new(1),
+            next_link: AtomicU64::new(1),
             sampled_out: AtomicU64::new(0),
             evicted_roots: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
@@ -256,13 +262,33 @@ struct RootRecord {
     rss_entry_kb: u64,
     rss_exit_kb: u64,
     memory: Memory,
+    /// The root's own invocation.
+    invocation: u64,
     invocations: Arc<Vec<Interval>>,
+    events: Arc<Vec<Event>>,
+    evidence_lost: bool,
     evidence_truncated: bool,
+    #[cfg(feature = "dataflow")]
+    flow: Arc<crate::dataflow::Log>,
 }
 
 impl RootRecord {
-    fn interval_bytes(&self) -> usize {
+    fn evidence_bytes(&self) -> usize {
+        #[cfg(feature = "dataflow")]
+        let flow = self.flow.bytes;
+        #[cfg(not(feature = "dataflow"))]
+        let flow = 0;
         self.invocations.len() * size_of::<Interval>()
+            + self.events.len() * size_of::<Event>()
+            + flow
+    }
+
+    fn release_evidence(&mut self) {
+        self.invocations = Arc::default();
+        self.events = Arc::default();
+        #[cfg(feature = "dataflow")]
+        Arc::make_mut(&mut self.flow).release();
+        self.evidence_truncated = true;
     }
 
     fn bytes(&self) -> usize {
@@ -272,7 +298,7 @@ impl RootRecord {
                 .sum::<usize>()
         };
         size_of::<Self>()
-            + self.interval_bytes()
+            + self.evidence_bytes()
             + self.chains.len() * ROOT_CHAIN_BYTES
             + self.metrics.len() * (size_of::<String>() + size_of::<f64>())
             + text(&self.attributes)
@@ -284,12 +310,12 @@ impl RootRecord {
 struct RetainedRoots {
     records: VecDeque<Arc<RootRecord>>,
     bytes: usize,
-    /// Leading records whose intervals were already released.
+    /// Leading records whose evidence was already released.
     released: usize,
 }
 
 impl RetainedRoots {
-    /// Adds a root and returns how many had to be evicted. Old intervals go
+    /// Adds a root and returns how many had to be evicted. Old evidence goes
     /// first, then whole old roots; both losses are visible in the profile.
     fn push(&mut self, record: RootRecord, max_roots: usize, max_bytes: usize) -> u64 {
         if max_roots == 0 {
@@ -305,10 +331,8 @@ impl RetainedRoots {
         while self.bytes > max_bytes && self.released + 1 < self.records.len() {
             let record = &mut self.records[self.released];
             if !record.invocations.is_empty() {
-                self.bytes -= record.interval_bytes();
-                let record = Arc::make_mut(record);
-                record.invocations = Arc::default();
-                record.evidence_truncated = true;
+                self.bytes -= record.evidence_bytes();
+                Arc::make_mut(record).release_evidence();
             }
             self.released += 1;
         }
@@ -337,6 +361,8 @@ struct RootChain {
 /// One invocation interval, with its path as a chain ID.
 #[derive(Clone, Copy)]
 struct Interval {
+    id: u64,
+    parent: Option<u64>,
     chain: u32,
     thread: u32,
     start_ns: u64,
@@ -358,8 +384,14 @@ struct RootState {
     attachments: u64,
     handles: u64,
     closed: bool,
+    invocation: u64,
     invocations: Vec<Interval>,
+    events: Vec<Event>,
+    /// An invocation or its nesting could not be recorded.
+    evidence_lost: bool,
     evidence_truncated: bool,
+    #[cfg(feature = "dataflow")]
+    flow: crate::dataflow::Log,
     /// This root's share of `Registry::open_root_bytes`.
     open_bytes: usize,
 }
@@ -368,7 +400,7 @@ impl RootState {
     /// Reserves space for one more entry, unless open roots are over budget.
     fn reserve(&mut self, bytes: usize) -> bool {
         let open = &registry().open_root_bytes;
-        if open.load(Ordering::Relaxed) >= ROOT_BYTES_LIMIT {
+        if open.load(Ordering::Relaxed).saturating_add(bytes) > ROOT_BYTES_LIMIT {
             self.evidence_truncated = true;
             return false;
         }
@@ -391,6 +423,67 @@ impl RootState {
             self.invocations.push(interval);
         }
     }
+
+    fn event(&mut self, event: Event) {
+        if self.closed {
+            return;
+        }
+        if self.events.len() >= ROOT_EVENT_LIMIT {
+            self.evidence_truncated = true;
+        } else if self.reserve(size_of::<Event>()) {
+            self.events.push(event);
+        }
+    }
+}
+
+/// Innermost invocation of this thread, if a root observes it.
+#[cfg(feature = "dataflow")]
+pub(crate) fn observed_invocation() -> Option<u64> {
+    with_state(|state| {
+        let context = state.contexts.last();
+        if state.suppressed_depth != 0 || context.is_some_and(|ctx| ctx.context.suppressed) {
+            return None;
+        }
+        state.current_roots().next()?;
+        let base = context.map_or(0, |ctx| ctx.base_depth);
+        if state.frames.len() > base {
+            state.frames.last().map(|frame| frame.id)
+        } else {
+            context.and_then(|ctx| ctx.context.invocation)
+        }
+    })
+    .flatten()
+}
+
+/// Thread and evidence time of a recording that starts now.
+#[cfg(feature = "dataflow")]
+pub(crate) fn evidence_now() -> Option<(u32, u64)> {
+    with_state(|state| (state.slot.id, state.tick(Instant::now())))
+}
+
+/// Ends a recording and hands it to every root that observes this thread.
+#[cfg(feature = "dataflow")]
+pub(crate) fn record_flow(mut record: crate::dataflow::Record) {
+    record.accesses.shrink_to_fit();
+    let bytes = record.bytes();
+    let _ = with_state(|state| {
+        record.end_ns = state.tick(Instant::now());
+        // Recording is not work of the traced function.
+        state.absorb_time(record.end_ns - record.start_ns);
+        let record = Arc::new(record);
+        for root in state.current_roots() {
+            let mut root = lock(root);
+            if !root.closed && root.flow.admits(&record) && root.reserve(bytes) {
+                root.flow.push(&record);
+            }
+        }
+    });
+}
+
+fn record_event<'a>(roots: impl IntoIterator<Item = &'a SharedRoot>, event: Event) {
+    for root in roots {
+        lock(root).event(event);
+    }
 }
 
 impl Drop for RootState {
@@ -401,7 +494,7 @@ impl Drop for RootState {
     }
 }
 
-fn new_root(span: u32, thread: u32, started: Instant) -> SharedRoot {
+fn new_root(span: u32, thread: u32, start_ns: u64, invocation: u64) -> SharedRoot {
     let registry = registry();
     let sequence = registry.next_root.fetch_add(1, Ordering::Relaxed);
     Arc::new(Mutex::new(RootState {
@@ -413,7 +506,7 @@ fn new_root(span: u32, thread: u32, started: Instant) -> SharedRoot {
         ),
         span,
         thread,
-        start_ns: started.duration_since(registry.start).as_nanos() as u64,
+        start_ns,
         rss_entry_kb: rss_kb(),
         metrics: BTreeMap::new(),
         attributes: BTreeMap::new(),
@@ -422,8 +515,13 @@ fn new_root(span: u32, thread: u32, started: Instant) -> SharedRoot {
         attachments: 0,
         handles: 0,
         closed: false,
+        invocation,
         invocations: Vec::new(),
+        events: Vec::new(),
+        evidence_lost: false,
         evidence_truncated: false,
+        #[cfg(feature = "dataflow")]
+        flow: crate::dataflow::Log::default(),
         open_bytes: 0,
     }))
 }
@@ -436,6 +534,8 @@ fn finish_root(shared: &SharedRoot, duration_ns: u64, cancelled: bool, memory: M
     root.closed = true;
     let mut invocations = std::mem::take(&mut root.invocations);
     invocations.shrink_to_fit();
+    let mut events = std::mem::take(&mut root.events);
+    events.shrink_to_fit();
     let record = RootRecord {
         uid: std::mem::take(&mut root.uid),
         span: root.span,
@@ -451,8 +551,13 @@ fn finish_root(shared: &SharedRoot, duration_ns: u64, cancelled: bool, memory: M
         rss_entry_kb: root.rss_entry_kb,
         rss_exit_kb: rss_kb(),
         memory,
+        invocation: root.invocation,
         invocations: Arc::new(invocations),
+        events: Arc::new(events),
+        evidence_lost: root.evidence_lost,
         evidence_truncated: root.evidence_truncated,
+        #[cfg(feature = "dataflow")]
+        flow: Arc::new(std::mem::take(&mut root.flow)),
     };
     let registry = registry();
     registry
@@ -463,22 +568,9 @@ fn finish_root(shared: &SharedRoot, duration_ns: u64, cancelled: bool, memory: M
     registry.evicted_roots.fetch_add(evicted, Ordering::Relaxed);
 }
 
-fn record_in_root(
-    shared: &SharedRoot,
-    chain: u32,
-    end_ns: u64,
-    duration_ns: u64,
-    self_ns: u64,
-    thread: u32,
-) {
+fn record_in_root(shared: &SharedRoot, interval: Interval, duration_ns: u64, self_ns: u64) {
     let mut root = lock(shared);
     if !root.closed {
-        let interval = Interval {
-            chain,
-            thread,
-            start_ns: end_ns.saturating_sub(duration_ns),
-            end_ns,
-        };
         root.record(interval, duration_ns, self_ns);
     }
 }
@@ -514,6 +606,8 @@ struct ActiveRoot {
 #[derive(Clone, Default)]
 struct LogicalContext {
     chain: Option<u32>,
+    /// Innermost open invocation, the parent of work done in this context.
+    invocation: Option<u64>,
     roots: Vec<SharedRoot>,
     suppressed: bool,
 }
@@ -524,6 +618,17 @@ struct InstalledContext {
     child_ns: u64,
     memory: Memory,
     timed: bool,
+    start_tick: u64,
+    scope: Scope,
+}
+
+/// What an installed context stands for in the causal evidence.
+#[derive(Clone, Copy)]
+enum Scope {
+    /// One poll of a traced future.
+    Poll { invocation: u64 },
+    /// Work attached to a propagation handle.
+    Attachment { id: u64, spawn: u64 },
 }
 
 struct Frame {
@@ -535,6 +640,10 @@ struct Frame {
     closed_cancelled: bool,
     root: bool,
     memory: Memory,
+    parent: Option<u64>,
+    /// Bounds on the evidence clock; zero outside any root.
+    start_tick: u64,
+    end_tick: u64,
 }
 
 struct ThreadState {
@@ -550,6 +659,8 @@ struct ThreadState {
     random: u64,
     busy_delta_ns: u64,
     last_epoch: u64,
+    /// Last evidence time handed out; see [`ThreadState::tick`].
+    clock: u64,
 }
 
 impl ThreadState {
@@ -571,12 +682,102 @@ impl ThreadState {
             active_roots: Vec::new(),
             contexts: Vec::new(),
             batch: Vec::with_capacity(BATCH_LIMIT),
-            next_frame: 0,
+            // Invocation IDs are unique in the process without a shared counter.
+            next_frame: u64::from(id) << 40,
             suppressed_depth: 0,
             random: registry.run_id ^ (u64::from(id) << 32) ^ 0xa076_1d64_78bd_642f,
             busy_delta_ns: 0,
             last_epoch: 0,
+            clock: 0,
         }
+    }
+
+    /// Capture-relative time that never repeats on one thread, so that evidence
+    /// keeps its order even where the system clock is coarse.
+    fn tick(&mut self, now: Instant) -> u64 {
+        let elapsed = now.duration_since(registry().start).as_nanos() as u64;
+        self.clock = elapsed.max(self.clock + 1);
+        self.clock
+    }
+
+    /// Makes later ticks follow an event of another thread that happened before.
+    fn follow(&mut self, tick: u64) {
+        self.clock = self.clock.max(tick);
+    }
+
+    fn next_invocation(&mut self) -> u64 {
+        self.next_frame = self.next_frame.saturating_add(1);
+        self.next_frame
+    }
+
+    /// Roots that observe what runs on this thread now.
+    fn current_roots(&self) -> impl Iterator<Item = &SharedRoot> {
+        let inherited = self
+            .contexts
+            .last()
+            .map_or(&[][..], |context| context.context.roots.as_slice());
+        let inherited = inherited.iter().filter(|root| {
+            !self
+                .active_roots
+                .iter()
+                .any(|active| Arc::ptr_eq(&active.shared, root))
+        });
+        self.active_roots
+            .iter()
+            .map(|root| &root.shared)
+            .chain(inherited)
+    }
+
+    fn lose_evidence(&self) {
+        for root in self.current_roots() {
+            lock(root).evidence_lost = true;
+        }
+    }
+
+    /// Removes the innermost context and records when it was installed.
+    fn uninstall(&mut self, last: bool) -> Option<InstalledContext> {
+        let installed = self.contexts.pop()?;
+        if installed.context.roots.is_empty() && self.current_roots().next().is_none() {
+            return Some(installed);
+        }
+        let start_ns = installed.start_tick;
+        let end_ns = self.tick(Instant::now());
+        let thread = self.slot.id;
+        let event = match installed.scope {
+            Scope::Poll { invocation } => Event::Poll {
+                invocation,
+                thread,
+                start_ns,
+                end_ns,
+            },
+            Scope::Attachment { id, spawn } => Event::Attached {
+                attachment: id,
+                spawn,
+                thread,
+                start_ns,
+                end_ns,
+                last,
+            },
+        };
+        record_event(&installed.context.roots, event);
+        // Time spent here is not the enclosing invocation's own work, even when
+        // it belongs to a root that the enclosing one does not know.
+        let outside = self.current_roots().filter(|root| {
+            !installed
+                .context
+                .roots
+                .iter()
+                .any(|inner| Arc::ptr_eq(inner, root))
+        });
+        record_event(
+            outside,
+            Event::Foreign {
+                thread,
+                start_ns,
+                end_ns,
+            },
+        );
+        Some(installed)
     }
 
     fn select(&mut self, rate: f64) -> bool {
@@ -615,6 +816,7 @@ impl ThreadState {
             .map_or(0, |installed| installed.base_depth);
         if self.frames.len() > base {
             context.chain = self.frames.last().map(|frame| frame.chain);
+            context.invocation = self.frames.last().map(|frame| frame.id);
         }
         for root in &self.active_roots {
             if !context
@@ -655,21 +857,32 @@ impl ThreadState {
         }
         let Some(span_id) = descriptor.id(registry) else {
             registry.dropped.fetch_add(1, Ordering::Relaxed);
+            self.lose_evidence();
             return GuardKind::Inactive;
         };
         let base = self.contexts.last().map_or(0, |ctx| ctx.base_depth);
-        let parent = if self.frames.len() > base {
-            self.frames.last().map(|frame| frame.chain)
+        let (parent, invocation) = if self.frames.len() > base {
+            let frame = self.frames.last();
+            (frame.map(|frame| frame.chain), frame.map(|frame| frame.id))
         } else {
-            self.contexts.last().and_then(|ctx| ctx.context.chain)
+            let context = self.contexts.last().map(|ctx| &ctx.context);
+            (
+                context.and_then(|context| context.chain),
+                context.and_then(|context| context.invocation),
+            )
         };
         let Some(chain) = self.intern_child(parent, span_id) else {
             registry.dropped.fetch_add(1, Ordering::Relaxed);
+            self.lose_evidence();
             return GuardKind::Inactive;
         };
-        self.next_frame = self.next_frame.saturating_add(1);
-        let frame_id = self.next_frame;
+        let frame_id = self.next_invocation();
         let start = Instant::now();
+        let start_tick = if root || self.current_roots().next().is_some() {
+            self.tick(start)
+        } else {
+            0
+        };
         self.frames.push(Frame {
             id: frame_id,
             chain,
@@ -679,11 +892,14 @@ impl ThreadState {
             closed_cancelled: false,
             root,
             memory: Memory::default(),
+            parent: invocation,
+            start_tick,
+            end_tick: 0,
         });
         if root {
             self.active_roots.push(ActiveRoot {
                 frame_id,
-                shared: new_root(span_id, self.slot.id, start),
+                shared: new_root(span_id, self.slot.id, start_tick, frame_id),
             });
         }
         GuardKind::Active(frame_id)
@@ -699,6 +915,10 @@ impl ThreadState {
         };
         if position + 1 != self.frames.len() {
             registry().dropped.fetch_add(1, Ordering::Relaxed);
+            self.lose_evidence();
+        }
+        if self.frames[position].start_tick != 0 {
+            self.frames[position].end_tick = self.tick(now);
         }
         self.frames[position].closed_at = Some(now);
         self.frames[position].closed_cancelled = cancelled;
@@ -725,7 +945,19 @@ impl ThreadState {
                 polls: 0,
                 memory: frame.memory,
             });
-            self.record_roots(frame.chain, elapsed_ns, self_ns);
+            if frame.start_tick != 0 {
+                let interval = Interval {
+                    id: frame.id,
+                    parent: frame.parent,
+                    chain: frame.chain,
+                    thread: self.slot.id,
+                    start_ns: frame.start_tick,
+                    end_ns: frame.end_tick,
+                };
+                for root in self.current_roots() {
+                    record_in_root(root, interval, elapsed_ns, self_ns);
+                }
+            }
             if frame.root {
                 finished_root = true;
                 let Some(index) = self
@@ -787,31 +1019,6 @@ impl ThreadState {
             }
         } else if let Some(context) = self.contexts.last_mut() {
             context.memory.absorb_child(child);
-        }
-    }
-
-    fn record_roots(&self, chain: u32, elapsed_ns: u64, self_ns: u64) {
-        let inherited = self
-            .contexts
-            .last()
-            .map_or(&[][..], |context| context.context.roots.as_slice());
-        if self.active_roots.is_empty() && inherited.is_empty() {
-            return;
-        }
-        let end_ns = registry().start.elapsed().as_nanos() as u64;
-        let inherited = inherited.iter().filter(|root| {
-            !self
-                .active_roots
-                .iter()
-                .any(|active| Arc::ptr_eq(&active.shared, root))
-        });
-        for root in self
-            .active_roots
-            .iter()
-            .map(|root| &root.shared)
-            .chain(inherited)
-        {
-            record_in_root(root, chain, end_ns, elapsed_ns, self_ns, self.slot.id);
         }
     }
 
@@ -1033,6 +1240,25 @@ fn detach_roots(context: &LogicalContext) {
 /// A Send + Sync logical parent that can be attached on another thread.
 pub struct Propagation {
     context: LogicalContext,
+    link: Arc<Link>,
+}
+
+/// One `propagate()` call, shared by the clones of its handle.
+struct Link {
+    spawn: u64,
+    /// Evidence time of the call.
+    at: u64,
+    /// Latest end of an attachment, so that a join is always recorded after it.
+    end: AtomicU64,
+}
+
+impl Link {
+    fn attachment(&self) -> Scope {
+        Scope::Attachment {
+            id: registry().next_link.fetch_add(1, Ordering::Relaxed),
+            spawn: self.spawn,
+        }
+    }
 }
 
 /// Captures the current chain and root identity for explicit child work.
@@ -1046,7 +1272,27 @@ pub fn propagate() -> Propagation {
             root.handles = root.handles.saturating_add(1);
         }
     }
-    Propagation { context }
+    let mut link = Link {
+        spawn: 0,
+        at: 0,
+        end: AtomicU64::new(0),
+    };
+    if !context.roots.is_empty() {
+        link.spawn = registry().next_link.fetch_add(1, Ordering::Relaxed);
+        let _ = with_state(|state| {
+            link.at = state.tick(Instant::now());
+            let event = Event::Spawn {
+                spawn: link.spawn,
+                thread: state.slot.id,
+                at_ns: link.at,
+            };
+            record_event(&context.roots, event);
+        });
+    }
+    Propagation {
+        context,
+        link: Arc::new(link),
+    }
 }
 
 impl Clone for Propagation {
@@ -1061,6 +1307,7 @@ impl Clone for Propagation {
         }
         Self {
             context: self.context.clone(),
+            link: Arc::clone(&self.link),
         }
     }
 }
@@ -1084,12 +1331,16 @@ impl Propagation {
         attach_roots(&self.context);
         let installed = with_state(|state| {
             let depth = state.frames.len();
+            state.follow(self.link.at);
+            let start_tick = state.tick(Instant::now());
             state.contexts.push(InstalledContext {
                 context: self.context.clone(),
                 base_depth: depth,
                 child_ns: 0,
                 memory: Memory::default(),
                 timed: false,
+                start_tick,
+                scope: self.link.attachment(),
             });
         })
         .is_some();
@@ -1098,6 +1349,7 @@ impl Propagation {
         }
         AttachGuard {
             context: self.context.clone(),
+            link: Arc::clone(&self.link),
             installed,
             _thread_bound: PhantomData,
         }
@@ -1111,13 +1363,58 @@ impl Propagation {
         AttachedFuture {
             future: Some(Box::pin(future)),
             context: self.context.clone(),
+            link: Arc::clone(&self.link),
+            scope: self.link.attachment(),
+            finished: false,
         }
+    }
+
+    /// Declares that the calling invocation has waited for all work attached
+    /// through this handle and its clones.
+    ///
+    /// Call it right after the wait, for example after `JoinHandle::join` or a
+    /// scope's end. The profile records a join only where it is declared: without
+    /// this call the run's causal evidence stays partial, because the profiler
+    /// cannot tell when the caller started to depend on the attached work.
+    ///
+    /// ```
+    /// # #[cfg(feature = "enabled")] {
+    /// #[spanscope::trace(root)]
+    /// fn run() {
+    ///     let parent = spanscope::context::propagate();
+    ///     std::thread::scope(|scope| {
+    ///         scope.spawn(|| {
+    ///             let _attached = parent.attach();
+    ///             let _span = spanscope::span!("worker");
+    ///         });
+    ///     });
+    ///     parent.join_point();
+    /// }
+    /// run();
+    /// # }
+    /// ```
+    pub fn join_point(&self) {
+        #[cfg(feature = "alloc-tracker")]
+        let _pause = crate::allocation::Pause::new();
+        if self.context.roots.is_empty() {
+            return;
+        }
+        let _ = with_state(|state| {
+            state.follow(self.link.end.load(Ordering::Acquire));
+            let event = Event::Join {
+                spawn: self.link.spawn,
+                thread: state.slot.id,
+                at_ns: state.tick(Instant::now()),
+            };
+            record_event(&self.context.roots, event);
+        });
     }
 }
 
 /// Thread-bound attachment guard. It must not cross an await point.
 pub struct AttachGuard {
     context: LogicalContext,
+    link: Arc<Link>,
     installed: bool,
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -1128,7 +1425,8 @@ impl Drop for AttachGuard {
         let _pause = crate::allocation::Pause::new();
         if self.installed {
             let _ = with_state(|state| {
-                if let Some(context) = state.contexts.pop() {
+                if let Some(context) = state.uninstall(true) {
+                    self.link.end.fetch_max(state.clock, Ordering::AcqRel);
                     state.absorb_time(context.child_ns);
                 }
             });
@@ -1141,6 +1439,9 @@ impl Drop for AttachGuard {
 pub struct AttachedFuture<F: Future> {
     future: Option<Pin<Box<F>>>,
     context: LogicalContext,
+    link: Arc<Link>,
+    scope: Scope,
+    finished: bool,
 }
 
 impl<F: Future> Future for AttachedFuture<F> {
@@ -1149,7 +1450,9 @@ impl<F: Future> Future for AttachedFuture<F> {
         let this = self.get_mut();
         #[cfg(feature = "alloc-tracker")]
         let pause = crate::allocation::Pause::new();
-        let scope = PollScope::new(this.context.clone());
+        // Polls of one attachment are ordered, also after migration.
+        let after = this.link.at.max(this.link.end.load(Ordering::Acquire));
+        let scope = PollScope::new(this.context.clone(), this.scope, after);
         #[cfg(feature = "alloc-tracker")]
         drop(pause);
         let result = this
@@ -1160,7 +1463,9 @@ impl<F: Future> Future for AttachedFuture<F> {
             .poll(cx);
         #[cfg(feature = "alloc-tracker")]
         let _pause = crate::allocation::Pause::new();
-        drop(scope);
+        let end = scope.finish(result.is_ready()).end_tick;
+        this.link.end.fetch_max(end, Ordering::AcqRel);
+        this.finished = result.is_ready();
         result
     }
 }
@@ -1170,6 +1475,14 @@ impl<F: Future> Drop for AttachedFuture<F> {
         #[cfg(feature = "alloc-tracker")]
         let _pause = crate::allocation::Pause::new();
         drop(self.future.take());
+        if !self.finished {
+            // Dropped early: an empty last window closes the attachment.
+            let after = self.link.end.load(Ordering::Acquire);
+            let end = PollScope::new(self.context.clone(), self.scope, after)
+                .finish(true)
+                .end_tick;
+            self.link.end.fetch_max(end, Ordering::AcqRel);
+        }
         detach_roots(&self.context);
     }
 }
@@ -1180,16 +1493,30 @@ struct PollScope {
     _thread_bound: PhantomData<Rc<()>>,
 }
 
+/// Measurements of one finished poll.
+struct Polled {
+    active_ns: u64,
+    self_ns: u64,
+    memory: Memory,
+    /// Evidence time after the poll.
+    end_tick: u64,
+}
+
 impl PollScope {
-    fn new(context: LogicalContext) -> Self {
+    /// Installs a context for one poll that happens after evidence time `after`.
+    fn new(context: LogicalContext, scope: Scope, after: u64) -> Self {
         let installed = with_state(|state| {
             let depth = state.frames.len();
+            state.follow(after);
+            let start_tick = state.tick(Instant::now());
             state.contexts.push(InstalledContext {
                 context,
                 base_depth: depth,
                 child_ns: 0,
                 memory: Memory::default(),
                 timed: true,
+                start_tick,
+                scope,
             });
         })
         .is_some();
@@ -1199,18 +1526,24 @@ impl PollScope {
             _thread_bound: PhantomData,
         }
     }
-    fn finish(mut self) -> (u64, u64, Memory) {
-        let result = self.remove();
+    fn finish(mut self, last: bool) -> Polled {
+        let result = self.remove(last);
         self.installed = false;
         result
     }
-    fn remove(&self) -> (u64, u64, Memory) {
+    fn remove(&self, last: bool) -> Polled {
         let elapsed = self.start.elapsed().as_nanos() as u64;
+        let unobserved = Polled {
+            active_ns: elapsed,
+            self_ns: elapsed,
+            memory: Memory::default(),
+            end_tick: 0,
+        };
         if !self.installed {
-            return (elapsed, elapsed, Memory::default());
+            return unobserved;
         }
         with_state(|state| {
-            let popped = state.contexts.pop();
+            let popped = state.uninstall(last);
             let child = popped.as_ref().map_or(0, |ctx| ctx.child_ns);
             let memory = popped
                 .as_ref()
@@ -1220,16 +1553,21 @@ impl PollScope {
             if state.frames.is_empty() && !state.contexts.iter().any(|context| context.timed) {
                 state.busy_delta_ns = state.busy_delta_ns.saturating_add(elapsed);
             }
-            (elapsed, elapsed.saturating_sub(child), memory)
+            Polled {
+                active_ns: elapsed,
+                self_ns: elapsed.saturating_sub(child),
+                memory,
+                end_tick: state.clock,
+            }
         })
-        .unwrap_or((elapsed, elapsed, Memory::default()))
+        .unwrap_or(unobserved)
     }
 }
 
 impl Drop for PollScope {
     fn drop(&mut self) {
         if self.installed {
-            self.remove();
+            self.remove(false);
         }
     }
 }
@@ -1243,6 +1581,11 @@ struct FutureState {
     polls: u64,
     memory: Memory,
     origin_thread: u32,
+    invocation: u64,
+    parent: Option<u64>,
+    start_tick: u64,
+    /// Evidence time after the latest poll.
+    last_tick: u64,
 }
 
 /// Poll-scoped tracing wrapper for an async function body.
@@ -1287,6 +1630,12 @@ impl<F: Future> TraceFuture<F> {
             }
         }
         let mut root = None;
+        let parent = context.invocation;
+        let (origin_thread, invocation, start_tick) = with_state(|thread| {
+            let id = thread.next_invocation();
+            (thread.slot.id, id, thread.tick(started))
+        })
+        .unwrap_or((UNREGISTERED, 0, 0));
         if !context.suppressed {
             let span = self.descriptor.id(capture);
             let chain = span.and_then(|id| {
@@ -1295,19 +1644,21 @@ impl<F: Future> TraceFuture<F> {
             });
             if let (Some(id), Some(_)) = (span, chain) {
                 context.chain = chain;
+                context.invocation = Some(invocation);
                 if self.is_root {
-                    let thread = with_state(|state| state.slot.id).unwrap_or(UNREGISTERED);
-                    root = Some(new_root(id, thread, started));
+                    root = Some(new_root(id, origin_thread, start_tick, invocation));
                     context
                         .roots
                         .push(Arc::clone(root.as_ref().expect("just set")));
                 }
             } else {
                 capture.dropped.fetch_add(1, Ordering::Relaxed);
+                for root in &context.roots {
+                    lock(root).evidence_lost = true;
+                }
                 context.suppressed = true;
             }
         }
-        let origin_thread = with_state(|thread| thread.slot.id).unwrap_or(UNREGISTERED);
         self.state = Some(FutureState {
             context,
             root,
@@ -1317,6 +1668,10 @@ impl<F: Future> TraceFuture<F> {
             polls: 0,
             memory: Memory::default(),
             origin_thread,
+            invocation,
+            parent,
+            start_tick,
+            last_tick: start_tick,
         });
     }
 
@@ -1339,25 +1694,26 @@ impl<F: Future> TraceFuture<F> {
                 if thread.batch.len() >= BATCH_LIMIT || !state.context.roots.is_empty() {
                     thread.publish(false);
                 }
-            })
-            .is_some();
-            if !recorded {
+                thread.follow(state.last_tick);
+                thread.tick(Instant::now())
+            });
+            let Some(end_ns) = recorded else {
                 registry().dropped.fetch_add(1, Ordering::Relaxed);
                 if let Some(root) = state.root {
                     lock(&root).closed = true;
                 }
                 return;
-            }
-            let end_ns = registry().start.elapsed().as_nanos() as u64;
+            };
+            let interval = Interval {
+                id: state.invocation,
+                parent: state.parent,
+                chain,
+                thread: state.origin_thread,
+                start_ns: state.start_tick,
+                end_ns,
+            };
             for root in &state.context.roots {
-                record_in_root(
-                    root,
-                    chain,
-                    end_ns,
-                    duration,
-                    state.self_ns,
-                    state.origin_thread,
-                );
+                record_in_root(root, interval, duration, state.self_ns);
             }
             if let Some(root) = state.root {
                 finish_root(&root, duration, cancelled, state.memory);
@@ -1386,7 +1742,10 @@ impl<F: Future> Future for TraceFuture<F> {
         }
         let state = this.state.as_mut().expect("initialized");
         state.polls = state.polls.saturating_add(1);
-        let scope = PollScope::new(state.context.clone());
+        let kind = Scope::Poll {
+            invocation: state.invocation,
+        };
+        let scope = PollScope::new(state.context.clone(), kind, state.last_tick);
         #[cfg(feature = "alloc-tracker")]
         drop(pause);
         let result = catch_unwind(AssertUnwindSafe(|| {
@@ -1398,10 +1757,11 @@ impl<F: Future> Future for TraceFuture<F> {
         }));
         #[cfg(feature = "alloc-tracker")]
         let _pause = crate::allocation::Pause::new();
-        let (active, exclusive, memory) = scope.finish();
-        state.active_ns = state.active_ns.saturating_add(active);
-        state.self_ns = state.self_ns.saturating_add(exclusive);
-        state.memory.append(&memory);
+        let polled = scope.finish(false);
+        state.active_ns = state.active_ns.saturating_add(polled.active_ns);
+        state.self_ns = state.self_ns.saturating_add(polled.self_ns);
+        state.memory.append(&polled.memory);
+        state.last_tick = state.last_tick.max(polled.end_tick);
         let result = match result {
             Ok(result) => result,
             Err(payload) => std::panic::resume_unwind(payload),
@@ -1679,15 +2039,25 @@ pub struct RootSnapshot {
     pub heap_freed_bytes: u64,
     /// Inclusive heap high-water mark of the root invocation, relative to entry.
     pub heap_peak_bytes: u64,
-    /// Bounded observed invocation intervals; parent dependencies are not inferred.
+    /// Bounded observed invocation intervals.
     pub invocations: Vec<InvocationSnapshot>,
     /// Whether the invocation interval limit was reached.
     pub evidence_truncated: bool,
+    /// The root's own invocation.
+    pub(crate) invocation: u64,
+    pub(crate) events: Arc<Vec<Event>>,
+    pub(crate) evidence_lost: bool,
+    #[cfg(feature = "dataflow")]
+    pub(crate) flow: Arc<crate::dataflow::Log>,
 }
 
 /// One observed invocation interval within a retained root.
 #[derive(Clone, Debug)]
 pub struct InvocationSnapshot {
+    /// Process-unique identity of the invocation.
+    pub id: u64,
+    /// Invocation that called or spawned this one, if any.
+    pub parent: Option<u64>,
     /// Logical chain path, shared between equal paths.
     pub path: Arc<[u32]>,
     /// Thread where the invocation began.
@@ -1890,6 +2260,8 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
                     .invocations
                     .iter()
                     .map(|interval| InvocationSnapshot {
+                        id: interval.id,
+                        parent: interval.parent,
                         path: paths.get(interval.chain),
                         thread: interval.thread,
                         start_ns: interval.start_ns,
@@ -1897,6 +2269,11 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
                     })
                     .collect(),
                 evidence_truncated: root.evidence_truncated,
+                invocation: root.invocation,
+                events: Arc::clone(&root.events),
+                evidence_lost: root.evidence_lost,
+                #[cfg(feature = "dataflow")]
+                flow: Arc::clone(&root.flow),
             }
         })
         .collect();
@@ -2030,6 +2407,8 @@ mod tests {
 
     fn record(intervals: usize) -> RootRecord {
         let interval = Interval {
+            id: 1,
+            parent: None,
             chain: 0,
             thread: 0,
             start_ns: 0,
@@ -2050,8 +2429,13 @@ mod tests {
             rss_entry_kb: 0,
             rss_exit_kb: 0,
             memory: Memory::default(),
+            invocation: 1,
             invocations: Arc::new(vec![interval; intervals]),
+            events: Arc::default(),
+            evidence_lost: false,
             evidence_truncated: false,
+            #[cfg(feature = "dataflow")]
+            flow: Arc::default(),
         }
     }
 

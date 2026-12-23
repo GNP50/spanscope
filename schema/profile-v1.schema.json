@@ -123,6 +123,25 @@
         }
       ]
     },
+    "AccessMode": {
+      "description": "Direction of a data access.",
+      "oneOf": [
+        {
+          "description": "The datum was an input.",
+          "type": "string",
+          "enum": [
+            "read"
+          ]
+        },
+        {
+          "description": "The datum was an output.",
+          "type": "string",
+          "enum": [
+            "write"
+          ]
+        }
+      ]
+    },
     "AccessSite": {
       "description": "Execution count of one source access site.",
       "type": "object",
@@ -617,6 +636,210 @@
         }
       ]
     },
+    "DataAccess": {
+      "description": "One declared access of an invocation.",
+      "type": "object",
+      "required": [
+        "invocation",
+        "mode",
+        "name",
+        "value"
+      ],
+      "properties": {
+        "invocation": {
+          "description": "Invocation ID.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "mode": {
+          "description": "Whether the datum was read or written.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/AccessMode"
+            }
+          ]
+        },
+        "name": {
+          "description": "Argument or field as written in the source, or `result`.",
+          "type": "string"
+        },
+        "untraced": {
+          "description": "The content came from outside the recorded accesses, for example from code of the caller that has no declaration, or an object changed without one.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "Value ID.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "version": {
+          "description": "Version of an object: how many different states were seen before.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "DataDependency": {
+      "description": "Order between two invocations, neither of which contains the other.",
+      "type": "object",
+      "required": [
+        "from",
+        "kind",
+        "to",
+        "value"
+      ],
+      "properties": {
+        "approximate": {
+          "description": "Only a memory address links the accesses, and it may have been reused.",
+          "type": "boolean"
+        },
+        "from": {
+          "description": "Invocation that touched the datum first.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "kind": {
+          "description": "Relationship between the two accesses.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/DataDependencyKind"
+            }
+          ]
+        },
+        "to": {
+          "description": "Invocation that touched it afterwards.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "value": {
+          "description": "Value ID.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "weak": {
+          "description": "The value is weak, so the two accesses may be unrelated.",
+          "type": "boolean"
+        }
+      }
+    },
+    "DataDependencyKind": {
+      "description": "Meaning of a data dependency.",
+      "oneOf": [
+        {
+          "description": "The destination used what the source produced.",
+          "type": "string",
+          "enum": [
+            "read_after_write"
+          ]
+        },
+        {
+          "description": "The destination overwrote what the source had read; a copy removes it.",
+          "type": "string",
+          "enum": [
+            "write_after_read"
+          ]
+        },
+        {
+          "description": "Both wrote the same datum; a copy removes it.",
+          "type": "string",
+          "enum": [
+            "write_after_write"
+          ]
+        }
+      ]
+    },
+    "DataFlow": {
+      "description": "Data that the invocations of one root declared with `#[trace(flow)]`.\n\nGlobals, thread-local state, interior mutability, I/O, and code without a declaration are invisible here: a missing edge is not proof of independence.",
+      "type": "object",
+      "required": [
+        "accesses",
+        "dependencies",
+        "status",
+        "values"
+      ],
+      "properties": {
+        "accesses": {
+          "description": "Declared reads on entry and writes on exit, in recorded order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DataAccess"
+          }
+        },
+        "dependencies": {
+          "description": "Order between invocations that touched the same datum. The most recent producer of equal content is the source of a read.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DataDependency"
+          }
+        },
+        "status": {
+          "description": "`complete` only if every invocation below the root declared its data and all of it could be identified.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/EvidenceStatus"
+            }
+          ]
+        },
+        "values": {
+          "description": "Data named by the accesses.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DataValue"
+          }
+        }
+      }
+    },
+    "DataValue": {
+      "description": "One datum of a root.",
+      "type": "object",
+      "required": [
+        "id",
+        "identity",
+        "label"
+      ],
+      "properties": {
+        "bytes": {
+          "description": "Bytes that were fingerprinted, if any.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "id": {
+          "description": "Root-local value ID, equal to its position.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "identity": {
+          "description": "How the datum was recognized.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ValueIdentity"
+            }
+          ]
+        },
+        "label": {
+          "description": "Type name, followed by the instance key for an object.",
+          "type": "string"
+        },
+        "weak": {
+          "description": "Too small or uniform for equal content to prove a common origin.",
+          "type": "boolean"
+        }
+      }
+    },
     "Dependency": {
       "description": "Causal relationship between exclusive segments, recorded explicitly.",
       "type": "object",
@@ -652,7 +875,7 @@
       "description": "Meaning of an invocation dependency.",
       "oneOf": [
         {
-          "description": "Parent initiated a child; this alone does not imply a later join.",
+          "description": "Parent initiated concurrent work; this alone does not imply a later join.",
           "type": "string",
           "enum": [
             "spawn"
@@ -666,7 +889,7 @@
           ]
         },
         {
-          "description": "Sequential execution with an observed happens-before relationship.",
+          "description": "Sequential execution with an observed happens-before relationship: consecutive segments of an invocation, calls, and returns.",
           "type": "string",
           "enum": [
             "sequential"
@@ -759,6 +982,17 @@
           "items": {
             "$ref": "#/definitions/Dependency"
           }
+        },
+        "flow": {
+          "description": "Declared data accesses; absent unless the `dataflow` feature recorded some.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DataFlow"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "invocations": {
           "description": "Recorded invocation intervals; IDs are local to this root.",
@@ -1244,6 +1478,13 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0.0
+        },
+        "flow_complete": {
+          "description": "Whether `#[trace(flow)]` declared and identified all data of this call; absent for a function without it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "id": {
           "description": "Root-local invocation ID.",
@@ -1979,6 +2220,39 @@
           ]
         }
       }
+    },
+    "ValueIdentity": {
+      "description": "Evidence that names a datum.",
+      "oneOf": [
+        {
+          "description": "A `Tracked` instance, by its `InstanceId` or domain key.",
+          "type": "string",
+          "enum": [
+            "object"
+          ]
+        },
+        {
+          "description": "Hash of the content, by its `MemoKey`.",
+          "type": "string",
+          "enum": [
+            "fingerprint"
+          ]
+        },
+        {
+          "description": "Only a memory address, which may have been reused.",
+          "type": "string",
+          "enum": [
+            "address"
+          ]
+        },
+        {
+          "description": "The type offers no identity.",
+          "type": "string",
+          "enum": [
+            "unidentified"
+          ]
+        }
+      ]
     },
     "Version": {
       "description": "One retained version transition.",

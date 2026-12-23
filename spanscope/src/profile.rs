@@ -366,6 +366,126 @@ pub struct ExecutionEvidence {
     pub segments: Vec<ExecutionSegment>,
     /// Explicit causal dependencies between segments, not aggregate invocations.
     pub dependencies: Vec<Dependency>,
+    /// Declared data accesses; absent unless the `dataflow` feature recorded some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<DataFlow>,
+}
+
+/// Data that the invocations of one root declared with `#[trace(flow)]`.
+///
+/// Globals, thread-local state, interior mutability, I/O, and code without a
+/// declaration are invisible here: a missing edge is not proof of independence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DataFlow {
+    /// `complete` only if every invocation below the root declared its data and
+    /// all of it could be identified.
+    pub status: EvidenceStatus,
+    /// Data named by the accesses.
+    pub values: Vec<DataValue>,
+    /// Declared reads on entry and writes on exit, in recorded order.
+    pub accesses: Vec<DataAccess>,
+    /// Order between invocations that touched the same datum. The most recent
+    /// producer of equal content is the source of a read.
+    pub dependencies: Vec<DataDependency>,
+}
+
+/// One datum of a root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DataValue {
+    /// Root-local value ID, equal to its position.
+    pub id: u64,
+    /// How the datum was recognized.
+    pub identity: ValueIdentity,
+    /// Type name, followed by the instance key for an object.
+    pub label: String,
+    /// Bytes that were fingerprinted, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
+    /// Too small or uniform for equal content to prove a common origin.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub weak: bool,
+}
+
+/// Evidence that names a datum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ValueIdentity {
+    /// A `Tracked` instance, by its `InstanceId` or domain key.
+    Object,
+    /// Hash of the content, by its `MemoKey`.
+    Fingerprint,
+    /// Only a memory address, which may have been reused.
+    Address,
+    /// The type offers no identity.
+    Unidentified,
+}
+
+/// One declared access of an invocation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DataAccess {
+    /// Invocation ID.
+    pub invocation: u64,
+    /// Argument or field as written in the source, or `result`.
+    pub name: String,
+    /// Whether the datum was read or written.
+    pub mode: AccessMode,
+    /// Value ID.
+    pub value: u64,
+    /// Version of an object: how many different states were seen before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
+    /// The content came from outside the recorded accesses, for example from code
+    /// of the caller that has no declaration, or an object changed without one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub untraced: bool,
+}
+
+/// Direction of a data access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum AccessMode {
+    /// The datum was an input.
+    Read,
+    /// The datum was an output.
+    Write,
+}
+
+/// Order between two invocations, neither of which contains the other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DataDependency {
+    /// Invocation that touched the datum first.
+    pub from: u64,
+    /// Invocation that touched it afterwards.
+    pub to: u64,
+    /// Relationship between the two accesses.
+    pub kind: DataDependencyKind,
+    /// Value ID.
+    pub value: u64,
+    /// The value is weak, so the two accesses may be unrelated.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub weak: bool,
+    /// Only a memory address links the accesses, and it may have been reused.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub approximate: bool,
+}
+
+/// Meaning of a data dependency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum DataDependencyKind {
+    /// The destination used what the source produced.
+    ReadAfterWrite,
+    /// The destination overwrote what the source had read; a copy removes it.
+    WriteAfterRead,
+    /// Both wrote the same datum; a copy removes it.
+    WriteAfterWrite,
 }
 
 /// Availability of optional causal evidence.
@@ -399,6 +519,10 @@ pub struct Invocation {
     pub t_start_ns: u64,
     /// Capture-relative monotonic end offset.
     pub t_end_ns: u64,
+    /// Whether `#[trace(flow)]` declared and identified all data of this call;
+    /// absent for a function without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_complete: Option<bool>,
 }
 
 /// Active exclusive interval, split at every captured causal boundary.
@@ -430,15 +554,16 @@ pub struct Dependency {
 }
 
 /// Meaning of an invocation dependency.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum DependencyKind {
-    /// Parent initiated a child; this alone does not imply a later join.
+    /// Parent initiated concurrent work; this alone does not imply a later join.
     Spawn,
     /// Source completed before destination could resume.
     Join,
-    /// Sequential execution with an observed happens-before relationship.
+    /// Sequential execution with an observed happens-before relationship:
+    /// consecutive segments of an invocation, calls, and returns.
     Sequential,
 }
 

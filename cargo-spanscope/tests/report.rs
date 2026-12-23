@@ -193,6 +193,47 @@ fn regression_gate_writes_markdown_and_keeps_the_report() {
 }
 
 #[test]
+fn summary_lists_the_leading_candidates_without_a_baseline() {
+    let dir = workdir();
+    let parallel = fixture().with_file_name("parallel.json");
+    let mut profile: Value = serde_json::from_slice(&fs::read(&parallel).unwrap()).unwrap();
+    let summary = dir.join("summary.md");
+    let summarize = |profile: &Value| {
+        let path = dir.join("profile.json");
+        fs::write(&path, serde_json::to_vec(profile).unwrap()).unwrap();
+        let output = run(&[
+            path.to_str().unwrap(),
+            "--summary",
+            summary.to_str().unwrap(),
+            "--output",
+            dir.join("report").to_str().unwrap(),
+        ]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{error}");
+        fs::read_to_string(&summary).unwrap()
+    };
+
+    let markdown = summarize(&profile);
+    assert_eq!(markdown.matches("<sub>").count(), 4, "{markdown}");
+    assert!(markdown.contains("store::trend<br><sub>spanscope/examples/independent\\_branches.rs:"));
+    assert!(markdown.contains("| prices |"));
+    assert!(markdown.contains("I/O"));
+
+    // Ten rows at most, and names cannot break out of the table.
+    let groups = &mut profile["analysis"]["sections"]["parallelism"]["data"]["groups"];
+    groups[0]["members"][0]["name"] = "a|b<script>".into();
+    *groups = vec![groups[0].clone(); 12].into();
+    let markdown = summarize(&profile);
+    assert_eq!(markdown.matches("a\\|b&lt;script&gt;").count(), 10);
+    assert!(markdown.contains("2 more candidates"));
+
+    // An earlier profile has no such section, and still opens.
+    let old = serde_json::from_slice(&fs::read(fixture()).unwrap()).unwrap();
+    assert!(summarize(&old).contains("no parallelism analysis"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn regression_options_require_a_baseline_and_valid_rule() {
     let dir = workdir();
     let fixture = fixture();
@@ -204,7 +245,9 @@ fn regression_options_require_a_baseline_and_valid_rule() {
         dir.to_str().unwrap(),
     ]);
     assert!(!without_baseline.status.success());
-    assert!(String::from_utf8_lossy(&without_baseline.stderr).contains("require --baseline"));
+    assert!(
+        String::from_utf8_lossy(&without_baseline.stderr).contains("--fail-if requires --baseline")
+    );
     let invalid = run(&[
         fixture.to_str().unwrap(),
         "--baseline",

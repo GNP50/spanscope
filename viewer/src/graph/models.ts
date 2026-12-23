@@ -10,6 +10,7 @@ import {
   spanShortName,
   type ProfileIndex,
 } from '../model';
+import { DATA_EDGE_LABEL, edgeEvidence, isWeak, type DataEdge, type DataEdgeKind } from '../model/flow';
 import type { RoutineSummary } from '../model/routines';
 import type { Entity } from '../nav/views';
 import type { ThemeColors } from '../ui/theme';
@@ -18,11 +19,11 @@ import { layeredLayout, radialLayout } from './layout';
 /** Node style bytes. Kinds 0–1 are resting states; 2–4 express selection. */
 export const NODE = { function: 0, instance: 1, selected: 2, neighbor: 3, dim: 4 } as const;
 /** Edge kinds; `kind + HIGHLIGHT` is the emphasized variant and `DIM_EDGE` the faded one. */
-export const EDGE = { call: 0, contain: 1, clone: 2, replaced: 3, touch: 4, changed: 5 } as const;
-const HIGHLIGHT = 6;
+export const EDGE = { call: 0, contain: 1, clone: 2, replaced: 3, touch: 4, changed: 5, readAfterWrite: 6, writeAfterRead: 7, writeAfterWrite: 8 } as const;
+const HIGHLIGHT = 9;
 /** Node count up to which the object graph uses the layered layout. */
 const LAYERED_LIMIT = 400;
-const DIM_EDGE = 12;
+const DIM_EDGE = 2 * HIGHLIGHT;
 
 export interface GraphModel {
   scene: Scene & { nodeColor: Uint32Array; nodeRadius: Float32Array; edgeWidth: Float32Array };
@@ -81,31 +82,81 @@ function finish(
 const logSize = (value: bigint, min: number, max: number, scale: number) =>
   Math.max(min, Math.min(max, min + Math.log10(Number(value) + 1) * scale));
 
-/** Caller → callee graph of routines, laid out in layers. */
-export function dependencyModel(index: ProfileIndex, routines: RoutineSummary[]): GraphModel {
+const DATA_EDGE: Record<DataEdgeKind, number> = {
+  read_after_write: EDGE.readAfterWrite,
+  write_after_read: EDGE.writeAfterRead,
+  write_after_write: EDGE.writeAfterWrite,
+};
+
+/**
+ * Caller → callee graph of routines, laid out in layers, with the data edges
+ * between them. `flow` holds every data edge and places a call below the ones
+ * whose data it used; `visible` picks the edges to draw, so filtering them
+ * moves no node.
+ */
+export function dependencyModel(
+  index: ProfileIndex,
+  routines: RoutineSummary[],
+  flow: readonly DataEdge[] = [],
+  visible: { calls: boolean; data: readonly DataEdge[] } = { calls: true, data: flow },
+): GraphModel {
   const node = new Map(routines.map((row, position) => [row.spanId, position]));
-  const pairs: [number, number][] = [];
-  const edgeRows: { calls: bigint; wall: bigint }[] = [];
+  const calls: { from: number; to: number; calls: bigint; wall: bigint }[] = [];
   for (const row of routines) {
     for (const caller of row.callers) {
       const from = node.get(caller.spanId);
       const to = node.get(row.spanId);
       if (from === undefined || to === undefined) continue;
-      pairs.push([from, to]);
-      edgeRows.push({ calls: caller.calls, wall: caller.inclusiveWallNs });
+      calls.push({ from, to, calls: caller.calls, wall: caller.inclusiveWallNs });
     }
   }
-  const layout = layeredLayout(routines.length, pairs);
-  const builder = new SceneBuilder({ nodes: routines.length, edges: pairs.length });
+  const order = flow.flatMap(edge => {
+    const from = node.get(edge.from);
+    const to = node.get(edge.to);
+    return from === undefined || to === undefined || isWeak(edge) ? [] : [[from, to] as const];
+  });
+  // Data edges give shorter, denser layers, so labels need more room.
+  const layout = layeredLayout(routines.length, [...calls.map(call => [call.from, call.to] as const), ...order], order.length ? { nodeGap: 210 } : {});
+  const between = (from: number, to: number) => `${spanShortName(index, routines[from].spanId)} → ${spanShortName(index, routines[to].spanId)}`;
+  const edges = visible.calls
+    ? calls.map(call => ({
+        from: call.from,
+        to: call.to,
+        kind: EDGE.call as number,
+        width: logSize(call.calls, 1.2, 6, 0.9),
+        tip: tooltipCard(between(call.from, call.to), [
+          ['Calls', formatInteger(call.calls)],
+          ['Child wall sum', formatNs(call.wall)],
+        ]),
+      }))
+    : [];
+  for (const edge of visible.data) {
+    const from = node.get(edge.from);
+    const to = node.get(edge.to);
+    // Repeated calls of one routine can depend on each other; a loop on a node is not drawable.
+    if (from === undefined || to === undefined || from === to) continue;
+    edges.push({
+      from,
+      to,
+      kind: DATA_EDGE[edge.kind],
+      width: logSize(BigInt(edge.count), 1.8, 5, 0.7),
+      tip: tooltipCard(between(from, to), [
+        [DATA_EDGE_LABEL[edge.kind], `${edge.count}×`],
+        ['Data', edge.values.join(', ') || 'unnamed'],
+        ['Evidence', edgeEvidence(edge)],
+      ]),
+    });
+  }
+  const builder = new SceneBuilder({ nodes: routines.length, edges: edges.length });
   routines.forEach((_, position) => builder.node(layout.x[position], layout.y[position], NODE.function));
-  pairs.forEach(([from, to]) => builder.edge(from, to, EDGE.call));
+  edges.forEach(edge => builder.edge(edge.from, edge.to, edge.kind));
   return finish(
     builder,
     routines.map(() => NODE.function),
     routines.map(() => -1),
     routines.map(row => logSize(row.calls, 6, 20, 3.2)),
-    pairs.map(() => EDGE.call),
-    edgeRows.map(row => logSize(row.calls, 1.2, 6, 0.9)),
+    edges.map(edge => edge.kind),
+    edges.map(edge => edge.width),
     {
       entities: routines.map(row => ({ kind: 'span', id: row.spanId })),
       labels: routines.map(row => spanShortName(index, row.spanId)),
@@ -117,12 +168,7 @@ export function dependencyModel(index: ProfileIndex, routines: RoutineSummary[])
           ['Wall sum', formatNs(row.inclusiveWallNs)],
         ]),
       ),
-      edgeTips: pairs.map(([from, to], edge) =>
-        tooltipCard(`${spanShortName(index, routines[from].spanId)} → ${spanShortName(index, routines[to].spanId)}`, [
-          ['Calls', formatInteger(edgeRows[edge].calls)],
-          ['Child wall sum', formatNs(edgeRows[edge].wall)],
-        ]),
-      ),
+      edgeTips: edges.map(edge => edge.tip),
     },
   );
 }
@@ -248,6 +294,9 @@ export function graphStyles(colors: ThemeColors): SceneStyles {
     edge(colors.warning, 1.4, 0.8, { arrow: 7 }),
     edge(colors.muted, 1, 0.25),
     edge(colors.warning, 1.2, 0.55),
+    edge(colors.info, 1.8, 0.95, { arrow: 8 }),
+    edge(colors.warning, 1.8, 0.95, { dashed: true, arrow: 8 }),
+    edge(colors.danger, 1.8, 0.95, { dashed: true, arrow: 8 }),
   ];
   return {
     nodes: [

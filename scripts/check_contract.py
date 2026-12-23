@@ -167,11 +167,85 @@ def validate_relations(profile):
                     and probe["inconsistent_calls"] <= probe["repeated_calls"], "invalid memo inconsistency counts")
             require(probe["results_checked"] or probe["inconsistent_calls"] == 0,
                     "memo inconsistency without result fingerprints")
+    for root in roots.values():
+        validate_flow(root["execution"])
+    validate_parallelism(profile)
     for insight in profile["analysis"]["insights"]:
         evidence = insight["evidence"]
         require(set(evidence["spans"]) <= spans.keys(), "invalid insight span")
         require(set(evidence["chains"]) <= chains.keys(), "invalid insight chain")
         require(set(evidence["roots"]) <= roots.keys(), "invalid insight root")
+
+
+def validate_flow(execution):
+    """Declared data accesses must refer to the root's own records."""
+    flow = execution.get("flow")
+    if flow is None:
+        return
+    invocations = keyed(execution["invocations"], "id")
+    values = keyed(flow["values"], "id")
+    require(list(values) == list(range(len(values))), "data value IDs are not positions")
+    parents = {key: record["parent"] for key, record in invocations.items()}
+
+    def ancestors(key):
+        while key is not None:
+            yield key
+            key = parents.get(key)
+
+    for value in values.values():
+        named = value["identity"] in ("address", "unidentified")
+        require(not named or value.get("weak", False), "unproven identity is not weak")
+    for access in flow["accesses"]:
+        require(access["invocation"] in invocations, "data access references missing invocation")
+        require(access["value"] in values, "data access references missing value")
+        is_object = values[access["value"]]["identity"] == "object"
+        require(("version" in access) == is_object, "only objects have versions")
+    for edge in flow["dependencies"]:
+        require({edge["from"], edge["to"]} <= invocations.keys(), "data dependency references missing invocation")
+        require(edge["value"] in values, "data dependency references missing value")
+        require(edge["from"] not in ancestors(edge["to"]) and edge["to"] not in ancestors(edge["from"]),
+                "data dependency between a call and its caller")
+        require(edge.get("weak", False) == values[edge["value"]].get("weak", False),
+                "data dependency hides a weak value")
+    if flow["status"] == "complete":
+        outer = [record for record in invocations.values() if record["parent"] is not None]
+        require(all(record.get("flow_complete") for record in outer), "complete data flow with undeclared calls")
+
+
+def validate_parallelism(profile):
+    """The parallelism section claims no more than its own counters support."""
+    section = profile["analysis"]["sections"].get("parallelism")
+    if section is None:
+        return
+    data = section["data"]
+    spans = keyed(profile["spans"], "id")
+    chains = {chain["id"] for chain in profile["chains"]}
+    uids = {root["uid"] for root in profile["roots"]}
+    require(data["upper_bound"] is True and data["blind_spots"], "estimates without their limits")
+    for root in data["roots"]:
+        require(root["uid"] in uids, "schedule of a missing root")
+        durations = [estimate["duration_ns"] for estimate in root["by_cores"]]
+        require([estimate["cores"] for estimate in root["by_cores"]] == data["cores"], "unexpected core counts")
+        require(all(root["t_inf_ns"] <= duration <= root["t1_ns"] for duration in durations), "estimate outside its bounds")
+    doubts = ("uncertain_cases", "incomplete_cases", "unproven_cases")
+    for pair in data["pairs"]:
+        require({pair["first"], pair["second"], *pair["through"]} <= spans.keys(), "pair of missing spans")
+        require(pair["parent_chain"] in chains, "pair under a missing chain")
+        if pair["conflicting_cases"]:
+            expected = "conflict"
+            require(pair["conflicts"], "conflict without its data")
+        else:
+            expected = "unknown" if any(pair[field] for field in doubts) else "independent_observed"
+        require(pair["class"] == expected, "class does not follow from the evidence")
+        require(pair["conflicting_cases"] <= pair["cases"], "more conflicts than cases")
+    for group in data["groups"]:
+        for member in group["members"]:
+            span = spans[member["span"]]
+            require((member["name"], member["file"], member["line"]) == (span["name"], span["file"], span["line"]), "wrong member location")
+        require(group["candidate"] == (group["cases"] >= 10 and group["root_share"] > 0.05), "wrong candidate flag")
+    for insight in profile["analysis"]["insights"]:
+        if insight["kind"] == "parallel.candidate":
+            require(insight["data"] in data["groups"] and insight["data"]["candidate"], "insight without a candidate group")
 
 
 def main():
@@ -207,6 +281,64 @@ def main():
         ("missing root chain", lambda p: p["roots"][0].update(chains=[[999, 1, 1]])),
         ("invalid root UUID", lambda p: p["roots"][0].update(uid="invalid")),
     ]
+    flow_fixture = json.loads((ROOT / "viewer/fixtures/example.json").read_text())
+    execution = flow_fixture["roots"][0]["execution"]
+    caller, callee = execution["invocations"][0], execution["invocations"][1]
+    callee.update(parent=caller["id"], flow_complete=True)
+    sibling = {**callee, "id": 99}
+    execution["invocations"] = [caller, callee, sibling]
+    execution["flow"] = {
+        "status": "complete",
+        "values": [{"id": 0, "identity": "fingerprint", "label": "Vec<u64>", "bytes": 64}],
+        "accesses": [
+            {"invocation": callee["id"], "name": "result", "mode": "write", "value": 0},
+            {"invocation": 99, "name": "input", "mode": "read", "value": 0},
+        ],
+        "dependencies": [
+            {"from": callee["id"], "to": 99, "kind": "read_after_write", "value": 0},
+        ],
+    }
+    validator.validate(flow_fixture)
+    validate_flow(execution)
+    flow_mutations = [
+        ("data dependency on its caller", lambda e: e["flow"]["dependencies"][0].update({"from": caller["id"]})),
+        ("data access without value", lambda e: e["flow"]["accesses"][0].update(value=7)),
+        ("version of a fingerprint", lambda e: e["flow"]["accesses"][0].update(version=1)),
+        ("strong address", lambda e: e["flow"]["values"][0].update(identity="address")),
+        ("hidden weak value", lambda e: e["flow"]["values"][0].update(weak=True)),
+        ("undeclared call in complete flow", lambda e: e["invocations"][2].pop("flow_complete")),
+        ("unknown access mode", lambda e: e["flow"]["accesses"][0].update(mode="both")),
+    ]
+    for name, mutate in flow_mutations:
+        invalid = copy.deepcopy(flow_fixture)
+        mutate(invalid["roots"][0]["execution"])
+        try:
+            validator.validate(invalid)
+            validate_flow(invalid["roots"][0]["execution"])
+        except (ValueError, __import__("jsonschema").ValidationError):
+            print(f"rejected: {name}")
+        else:
+            raise AssertionError(f"invalid fixture accepted: {name}")
+    parallel_fixture = json.loads((ROOT / "viewer/fixtures/parallel.json").read_text())
+    section = lambda p: p["analysis"]["sections"]["parallelism"]["data"]
+    pair_of = lambda p, kind: next(pair for pair in section(p)["pairs"] if pair["class"] == kind)
+    parallel_mutations = [
+        ("unknown pair called independent", lambda p: pair_of(p, "unknown").update({"class": "independent_observed"})),
+        ("conflict without data", lambda p: pair_of(p, "conflict").update(conflicts=[])),
+        ("schedule beyond the critical path", lambda p: section(p)["roots"][0]["by_cores"][0].update(duration_ns=1)),
+        ("candidate with few cases", lambda p: section(p)["groups"][0].update(cases=9)),
+        ("estimates without limits", lambda p: section(p).update(blind_spots=[])),
+    ]
+    for name, mutate in parallel_mutations:
+        invalid = copy.deepcopy(parallel_fixture)
+        mutate(invalid)
+        try:
+            validator.validate(invalid)
+            validate_relations(invalid)
+        except (ValueError, __import__("jsonschema").ValidationError):
+            print(f"rejected: {name}")
+        else:
+            raise AssertionError(f"invalid fixture accepted: {name}")
     memory_fixture = json.loads((ROOT / "viewer/fixtures/memory.json").read_text())
     memory_mutations = [
         ("memory without heap tracking", lambda p: p["meta"]["capture"].update(heap_tracked=False)),

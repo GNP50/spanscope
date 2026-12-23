@@ -4,6 +4,7 @@ Procedural attribute macro. With default features, trace returns function tokens
 unchanged. With `enabled`, synchronous free functions and methods receive a
 profiling guard; async functions and methods receive a poll-scoped future
 wrapper. Enabled const and unsafe functions still produce focused diagnostics.
+`flow` declarations are always checked, and generate code only with `dataflow`.
 `memo` follows the same rule under the `memo` feature: unchanged tokens without
 it, a cached body with it.
 

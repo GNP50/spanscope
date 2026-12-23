@@ -33,6 +33,17 @@ routines and newly nonzero metrics remain visible in the HTML comparison.
 `--summary` emits Markdown suitable for a CI job summary, including up to 50
 violations. A failing gate exits unsuccessfully after writing both artifacts.
 
+`--summary` also works without a baseline. For a profile recorded with the
+`dataflow` feature it lists the ten groups of calls that could save the most time
+by overlapping: only groups with complete evidence, at least 10 observed cases for
+each pair, no observed data conflict, and an estimated saving above 5% of the runs'
+active time. The savings are upper bounds, and the absence of an observed conflict
+does not prove independence:
+
+```sh
+cargo spanscope profile.json --summary summary.md
+```
+
 Export the same capture to Chrome/Perfetto Trace Event JSON or the Speedscope
 sampled-profile format. `--export` is repeatable and creates parent directories:
 

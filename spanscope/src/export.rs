@@ -6,6 +6,7 @@
 //! aborts, signals, and forced termination cannot promise a report.
 
 use crate::config::{Config, ConfigError, OutputFormat};
+use crate::evidence::Causality;
 use crate::profile;
 use crate::runtime::{self, ChainSnapshot, Snapshot};
 use crate::stats::{MemoryStats, Stats};
@@ -321,6 +322,7 @@ impl<'a> ExportView<'a> {
             ("schema", cfg!(feature = "schema")),
             ("object-tracking", cfg!(feature = "object-tracking")),
             ("memo", cfg!(feature = "memo")),
+            ("dataflow", cfg!(feature = "dataflow")),
         ] {
             if on {
                 features.push(name.to_owned());
@@ -436,34 +438,87 @@ impl<'a> ExportView<'a> {
             .collect();
         let start = root.start_ns;
         let end = start.saturating_add(root.duration_ns);
-        let mut invocations: Vec<profile::Invocation> = root
+        let mut causality = Causality::of(root);
+        let chains_of = root
             .invocations
             .iter()
-            .filter_map(|invocation| {
-                let chain = resolve(&invocation.path)?;
-                let begin = invocation.start_ns.clamp(start, end);
-                let finish = invocation.end_ns.clamp(begin, end);
-                Some(profile::Invocation {
-                    id: 0,
-                    parent: None,
-                    chain,
-                    thread: invocation.thread,
-                    t_start_ns: begin,
-                    t_end_ns: finish,
-                })
-            })
-            .collect();
-        invocations.sort_by_key(|invocation| {
+            .map(|invocation| resolve(&invocation.path))
+            .collect::<Vec<_>>();
+        if chains_of.iter().any(Option::is_none)
+            && causality.status == profile::EvidenceStatus::Complete
+        {
+            causality.status = profile::EvidenceStatus::Partial;
+        }
+        let mut order = (0..root.invocations.len())
+            .filter(|index| chains_of[*index].is_some())
+            .collect::<Vec<_>>();
+        order.sort_by_key(|&index| {
+            let invocation = &root.invocations[index];
             (
-                invocation.t_start_ns,
-                invocation.t_end_ns,
+                invocation.start_ns.clamp(start, end),
+                invocation.end_ns.clamp(start, end),
                 invocation.thread,
-                invocation.chain,
+                chains_of[index],
+                invocation.id,
             )
         });
-        for (index, invocation) in invocations.iter_mut().enumerate() {
-            invocation.id = index as u64;
+        let mut ids = vec![None; root.invocations.len()];
+        let mut by_identity = HashMap::new();
+        for (id, &index) in order.iter().enumerate() {
+            ids[index] = Some(id as u64);
+            by_identity.insert(root.invocations[index].id, id as u64);
         }
+        #[cfg(feature = "dataflow")]
+        let data = crate::dataflow::Graph::of(root);
+        #[cfg(feature = "dataflow")]
+        let coverage = |index: usize| data.as_ref().and_then(|data| data.coverage[index]);
+        #[cfg(not(feature = "dataflow"))]
+        let coverage = |_: usize| None;
+        let invocations = order
+            .iter()
+            .filter_map(|&index| {
+                let invocation = &root.invocations[index];
+                let begin = invocation.start_ns.clamp(start, end);
+                Some(profile::Invocation {
+                    id: ids[index]?,
+                    parent: invocation
+                        .parent
+                        .and_then(|parent| by_identity.get(&parent).copied()),
+                    chain: chains_of[index]?,
+                    thread: invocation.thread,
+                    t_start_ns: begin,
+                    t_end_ns: invocation.end_ns.clamp(begin, end),
+                    flow_complete: coverage(index),
+                })
+            })
+            .collect::<Vec<_>>();
+        // A segment ID is its position in time order; gaps are possible.
+        let segments = causality
+            .segments
+            .iter()
+            .enumerate()
+            .filter_map(|(id, segment)| {
+                let begin = segment.start_ns.clamp(start, end);
+                Some(profile::ExecutionSegment {
+                    id: id as u64,
+                    invocation: ids[segment.invocation]?,
+                    thread: segment.thread,
+                    t_start_ns: begin,
+                    t_end_ns: segment.end_ns.clamp(begin, end),
+                })
+            })
+            .collect::<Vec<_>>();
+        let known = |segment: usize| ids[causality.segments[segment].invocation].is_some();
+        let dependencies = causality
+            .dependencies
+            .iter()
+            .filter(|(from, to, _)| known(*from) && known(*to))
+            .map(|(from, to, kind)| profile::Dependency {
+                from: *from as u64,
+                to: *to as u64,
+                kind: *kind,
+            })
+            .collect();
         profile::Root {
             uid: root.uid.clone(),
             span: self.old_to_new[root.span as usize],
@@ -490,14 +545,14 @@ impl<'a> ExportView<'a> {
                 profile::Completion::Complete
             },
             execution: profile::ExecutionEvidence {
-                status: if root.evidence_truncated {
-                    profile::EvidenceStatus::Truncated
-                } else {
-                    profile::EvidenceStatus::Partial
-                },
+                status: causality.status,
                 invocations,
-                segments: Vec::new(),
-                dependencies: Vec::new(),
+                segments,
+                dependencies,
+                #[cfg(feature = "dataflow")]
+                flow: data.map(|data| data_flow(data, &ids)),
+                #[cfg(not(feature = "dataflow"))]
+                flow: None,
             },
         }
     }
@@ -664,6 +719,54 @@ impl ExportView<'_> {
     }
 }
 
+/// Converts data accesses, given the exported ID of each invocation.
+#[cfg(feature = "dataflow")]
+fn data_flow(graph: crate::dataflow::Graph, ids: &[Option<u64>]) -> profile::DataFlow {
+    profile::DataFlow {
+        status: graph.status,
+        values: graph
+            .values
+            .into_iter()
+            .enumerate()
+            .map(|(id, value)| profile::DataValue {
+                id: id as u64,
+                identity: value.identity,
+                label: value.label(),
+                bytes: value.bytes,
+                weak: value.weak,
+            })
+            .collect(),
+        accesses: graph
+            .accesses
+            .iter()
+            .filter_map(|access| {
+                Some(profile::DataAccess {
+                    invocation: ids[access.invocation]?,
+                    name: access.name.to_owned(),
+                    mode: access.mode,
+                    value: access.value as u64,
+                    version: access.version,
+                    untraced: access.untraced,
+                })
+            })
+            .collect(),
+        dependencies: graph
+            .edges
+            .iter()
+            .filter_map(|edge| {
+                Some(profile::DataDependency {
+                    from: ids[edge.from]?,
+                    to: ids[edge.to]?,
+                    kind: edge.kind,
+                    value: edge.value as u64,
+                    weak: edge.weak,
+                    approximate: edge.approximate,
+                })
+            })
+            .collect(),
+    }
+}
+
 fn stats_from(chain: &ChainSnapshot) -> Stats {
     Stats {
         count: chain.count,
@@ -811,6 +914,16 @@ impl Serialize for ExportView<'_> {
                 self.snapshot.duration_ns,
             ));
         }
+        #[cfg(feature = "dataflow")]
+        crate::parallelism::extend(
+            &mut analysis,
+            &self.spans,
+            &self.chains,
+            self.root_order
+                .iter()
+                .map(|&root| &self.snapshot.roots[root]),
+            |path| self.chain_ids.get(&remap(path, &self.old_to_new)).copied(),
+        );
         output.serialize_field("analysis", &analysis)?;
         if let Some(objects) = &objects {
             output.serialize_field("objects", objects)?;

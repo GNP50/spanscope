@@ -6,10 +6,17 @@ const fn unchanged(value: u32) -> u32 {
     value + 1
 }
 
+#[spanscope::trace(flow(in = (value), out = result))]
+const fn unchanged_flow(value: u32) -> u32 {
+    value + 2
+}
+
 #[test]
 fn disabled_attribute_preserves_const_function() {
     const VALUE: u32 = unchanged(41);
     assert_eq!(VALUE, 42);
+    const FLOW: u32 = unchanged_flow(40);
+    assert_eq!(FLOW, 42);
 }
 
 #[test]
@@ -54,5 +61,6 @@ fn disabled_propagation_preserves_future_type() {
     let future = async { 42u32 };
     let original_size = std::mem::size_of_val(&future);
     let wrapped = parent.wrap(future);
+    parent.join_point();
     assert_eq!(original_size, std::mem::size_of_val(&wrapped));
 }

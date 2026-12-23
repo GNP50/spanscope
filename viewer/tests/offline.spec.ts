@@ -12,6 +12,7 @@ const causalFixture = resolve(root, 'spanscope/tests/fixtures/async-partial.json
 const objectsFixture = resolve(root, 'viewer/fixtures/objects.json');
 const memoryFixture = resolve(root, 'viewer/fixtures/memory.json');
 const patternsFixture = resolve(root, 'viewer/fixtures/patterns.json');
+const parallelFixture = resolve(root, 'viewer/fixtures/parallel.json');
 const cli = resolve(root, 'target/debug/cargo-spanscope');
 function report(profile: string, ...args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'spanscope-e2e-'));
@@ -101,6 +102,64 @@ test('timeline computes a bounded critical path from explicit causal evidence', 
   await expect(page.locator('.critical-list > div')).toHaveCount(2);
   await expect(page.getByText('20 ns', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Evidence is partial')).toBeVisible();
+  await expect(page.locator('.critical-segment')).toHaveCount(0);
+});
+
+test('timeline highlights the critical path of a run with complete evidence', async ({ page }) => {
+  await page.goto(report(parallelFixture));
+  await page.getByRole('button', { name: 'Timeline' }).click();
+  await expect(page.getByText('Evidence is complete', { exact: true })).toBeVisible();
+  await expect(page.getByText(/the critical path is highlighted/)).toBeVisible();
+  expect(await page.locator('.critical-segment').count()).toBeGreaterThan(1);
+  await expect(page.locator('.critical-list > div').first()).toBeVisible();
+});
+
+test('dependencies view separates data edges from calls and filters them by type', async ({ page }) => {
+  await page.goto(report(parallelFixture));
+  await page.getByRole('button', { name: 'Dependencies' }).click();
+  await expect(page.getByRole('img', { name: 'Interactive call relationship graph' })).toBeVisible();
+  const list = page.locator('.data-edge-list');
+  await expect(list.locator('button').filter({ hasText: 'store::load → store::trend' })).toContainText('prices: Vec<u64>');
+  await expect(list).toContainText('Write after write');
+  const types = page.getByRole('group', { name: 'Edge types' });
+  await types.getByRole('button', { name: /^Write after write/ }).click();
+  await expect(list).not.toContainText('Write after write');
+  await expect(list).toContainText('Read after write');
+  await types.getByRole('button', { name: /^Read after write/ }).click();
+  await expect(types.getByRole('button', { name: /^Write after read/ })).toBeDisabled();
+  await expect(page.getByText('No data dependency matches the edge types chosen above.')).toBeVisible();
+});
+
+test('parallelism view lists estimates, candidates and pair classes linked to the source', async ({ page }) => {
+  await page.route(/^https?:\/\//, route => route.abort());
+  await page.goto(report(parallelFixture));
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /Parallelism$/ }).click();
+  await expect(page.getByRole('note')).toContainText('I/O');
+  const groups = page.getByRole('table', { name: 'Groups of sibling calls without an observed conflict' });
+  const candidate = groups.locator('.parallel-candidate');
+  await expect(candidate).toHaveCount(1);
+  await expect(candidate).toContainText('prices: Vec<u64>');
+  await expect(candidate.locator('.source-location').first()).toContainText(/independent_branches\.rs:\d+/);
+  const runs = page.getByRole('table', { name: 'Work, span and estimates by run' });
+  await expect(runs.locator('tbody tr')).toHaveCount(14);
+  await expect(runs.locator('thead')).toContainText('≤ 16 cores');
+  const pairs = page.getByRole('table', { name: 'Classification of sibling pairs' });
+  const classes = page.getByRole('group', { name: 'Pair classes' });
+  await classes.getByRole('button', { name: /^unknown/ }).click();
+  await expect(pairs.locator('.parallel-badge').first()).toHaveText('unknown');
+  await expect(pairs).toContainText('store::archive');
+  await expect(pairs).not.toContainText('no conflict in any case');
+  await candidate.getByRole('button', { name: 'store::trend' }).click();
+  await expect(page.getByRole('heading', { name: 'Routines', level: 1 })).toBeVisible();
+  await expect(page.locator('.routine-row.selected')).toContainText('store::trend');
+});
+
+test('a profile written before data flow existed explains how to record it', async ({ page }) => {
+  await page.goto(report(fixture));
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /Parallelism$/ }).click();
+  await expect(page.getByRole('heading', { name: 'No data flow in this profile' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dependencies' }).click();
+  await expect(page.getByText(/No data flow was recorded in this scope/)).toBeVisible();
 });
 
 test('deterministic insight links its evidence to the routine view', async ({ page }) => {

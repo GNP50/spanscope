@@ -22,6 +22,7 @@ alloc-tracker = ["memory"]
 ml = ["enabled"]
 viewer = ["enabled"]
 object-tracking = ["enabled", "spanscope-macros/object-tracking"]
+dataflow = ["enabled", "spanscope-macros/dataflow"]
 memo = ["spanscope-macros/memo"]
 
 [dependencies]
@@ -76,6 +77,10 @@ required-features = ["ml", "object-tracking"]
 [[example]]
 name = "object_tracking"
 required-features = ["object-tracking"]
+
+[[example]]
+name = "independent_branches"
+required-features = ["dataflow", "object-tracking"]
 
 [[test]]
 name = "profile_contract"

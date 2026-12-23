@@ -9,9 +9,11 @@ async fn database() -> u64 {
 #[spanscope::trace(root, name = "request")]
 async fn request() -> u64 {
     let parent = spanscope::context::propagate();
-    tokio::spawn(parent.wrap(database()))
+    let result = tokio::spawn(parent.wrap(database()))
         .await
-        .expect("worker completed")
+        .expect("worker completed");
+    parent.join_point();
+    result
 }
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]

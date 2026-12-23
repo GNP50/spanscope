@@ -16,6 +16,13 @@ use proc_macro::TokenStream;
 /// `memo_probe(key = (a, b), result)` fingerprints arguments (and results) to
 /// report memoization candidates.
 ///
+/// `flow` declares which data the function reads and writes, recorded when the
+/// `dataflow` feature is set. Alone, it follows the signature: every argument is
+/// read, `&mut` arguments are also written, and the result is written.
+/// `flow(in = (a, b), inout = (state), out = result)` replaces that with
+/// explicit lists, where `result` is the return value; whatever the lists leave
+/// out is treated as irrelevant.
+///
 /// A function that is not `async` but returns `impl Future`,
 /// `Pin<Box<dyn Future>>`, or `BoxFuture` is measured like an `async fn`: the
 /// span covers the returned future's polls, not the call that creates it. This
@@ -80,7 +87,11 @@ pub fn tracked(input: TokenStream) -> TokenStream {
 mod tracking;
 
 #[cfg(feature = "enabled")]
+mod flow;
+
+#[cfg(feature = "enabled")]
 mod enabled {
+    use crate::flow::{Flow, Hooks};
     use proc_macro::TokenStream;
     use proc_macro2::TokenStream as TokenStream2;
     use quote::{quote, ToTokens};
@@ -100,6 +111,7 @@ mod enabled {
         track: Vec<syn::Ident>,
         has_track: bool,
         probe: Option<Probe>,
+        flow: Option<Flow>,
     }
 
     #[derive(Default)]
@@ -197,12 +209,21 @@ mod enabled {
                     }
                     options.probe = Some(parse_probe(list.tokens)?);
                 }
-                other => {
-                    return Err(Error::new_spanned(
-                        other,
-                        "expected root, name = \"...\", tags(\"...\"), track(...), or memo_probe",
-                    ))
+                Meta::Path(path) if path.is_ident("flow") => {
+                    if options.flow.replace(Flow::from_signature()).is_some() {
+                        return Err(Error::new_spanned(path, "duplicate flow option"));
+                    }
                 }
+                Meta::List(list) if list.path.is_ident("flow") => {
+                    let flow = Flow::parse(list.tokens.clone())?;
+                    if options.flow.replace(flow).is_some() {
+                        return Err(Error::new_spanned(list, "duplicate flow option"));
+                    }
+                }
+                other => return Err(Error::new_spanned(
+                    other,
+                    "expected root, name = \"...\", tags(\"...\"), track(...), memo_probe, or flow",
+                )),
             }
         }
         Ok(options)
@@ -405,12 +426,18 @@ mod enabled {
                 );
         };
         let returned = returned_future(signature)?;
-        if returned.is_some() && (options.probe.is_some() || !options.track.is_empty()) {
+        if returned.is_some()
+            && (options.probe.is_some() || !options.track.is_empty() || options.flow.is_some())
+        {
             return Err(Error::new_spanned(
                 &signature.output,
-                "track(...) and memo_probe are unsupported on functions returning a future",
+                "track(...), memo_probe, and flow are unsupported on functions returning a future",
             ));
         }
+        let flow = match options.flow {
+            Some(flow) => flow.hooks(signature, &runtime)?,
+            None => Hooks::default(),
+        };
         if let Some(probe) = options.probe {
             if !options.track.is_empty() {
                 return Err(Error::new_spanned(
@@ -418,7 +445,7 @@ mod enabled {
                     "memo_probe cannot be combined with track(...)",
                 ));
             }
-            return probe_block(signature, block, probe, &runtime, &descriptor, root);
+            return probe_block(signature, block, probe, &flow, &runtime, &descriptor, root);
         }
         #[cfg(feature = "object-tracking")]
         if !options.track.is_empty() {
@@ -426,10 +453,15 @@ mod enabled {
                 signature,
                 block,
                 &options.track,
+                &flow,
                 &runtime,
                 &descriptor,
                 root,
             );
+            return Ok(());
+        }
+        if !flow.is_empty() {
+            *block = flow_block(signature, block, &flow, &runtime, &descriptor, root);
             return Ok(());
         }
         if signature.asyncness.is_some() {
@@ -460,11 +492,66 @@ mod enabled {
         Ok(())
     }
 
+    /// Records the declared accesses around the body.
+    fn flow_block(
+        signature: &syn::Signature,
+        body: &syn::Block,
+        flow: &Hooks,
+        runtime: &TokenStream2,
+        descriptor: &syn::Stmt,
+        root: bool,
+    ) -> syn::Block {
+        let Hooks {
+            enter,
+            exit,
+            reborrow,
+        } = flow;
+        // An opaque result type cannot be named in an annotation.
+        let output = match &signature.output {
+            syn::ReturnType::Default => Some(quote!(())),
+            syn::ReturnType::Type(_, ty) if !contains_impl(ty.to_token_stream()) => {
+                Some(ty.to_token_stream())
+            }
+            syn::ReturnType::Type(..) => None,
+        };
+        if signature.asyncness.is_some() {
+            let annotation = output.map(|ty| quote!(: #ty));
+            parse_quote!({
+                #descriptor
+                #runtime::__private::trace_future(async move {
+                    #enter
+                    #[allow(clippy::let_unit_value)]
+                    let __spanscope_result #annotation = {
+                        #reborrow
+                        async #body.await
+                    };
+                    #exit
+                    __spanscope_result
+                }, &DESCRIPTOR, #root).await
+            })
+        } else {
+            let annotation = output.map(|ty| quote!(-> #ty));
+            parse_quote!({
+                #descriptor
+                let _spanscope_guard = #runtime::__private::enter(&DESCRIPTOR, #root);
+                #enter
+                #[allow(clippy::redundant_closure_call, clippy::let_unit_value)]
+                let __spanscope_result = {
+                    #reborrow
+                    (|| #annotation #body)()
+                };
+                #exit
+                __spanscope_result
+            })
+        }
+    }
+
     /// Fingerprints the arguments on entry and the result on return.
     fn probe_block(
         signature: &syn::Signature,
         block: &mut syn::Block,
         probe: Probe,
+        flow: &Hooks,
         runtime: &TokenStream2,
         descriptor: &syn::Stmt,
         root: bool,
@@ -519,9 +606,11 @@ mod enabled {
         };
         let results = probe.result;
         let original = block.clone();
+        let Hooks { enter, exit, .. } = flow;
         *block = parse_quote!({
             #descriptor
             let _spanscope_guard = #runtime::__private::enter(&DESCRIPTOR, #root);
+            #enter
             static __SPANSCOPE_PROBE: #runtime::__private::MemoProbe =
                 #runtime::__private::MemoProbe::new(&DESCRIPTOR, #results);
             let __spanscope_arguments = #runtime::__private::memo_fingerprint(#arguments);
@@ -533,6 +622,7 @@ mod enabled {
                 __spanscope_arguments,
                 #result,
             );
+            #exit
             __spanscope_result
         });
         Ok(())
@@ -592,7 +682,7 @@ mod enabled {
         Ok(())
     }
 
-    fn borrows(tokens: TokenStream2) -> bool {
+    pub(crate) fn borrows(tokens: TokenStream2) -> bool {
         tokens.into_iter().any(|token| match token {
             proc_macro2::TokenTree::Punct(punct) => {
                 punct.as_char() == '&' || punct.as_char() == '\''

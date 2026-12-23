@@ -13,6 +13,7 @@ import { Insights } from './views/Insights';
 import { Memory } from './views/Memory';
 import { Objects } from './views/Objects';
 import { Overview } from './views/Overview';
+import { Parallelism } from './views/Parallelism';
 import { Patterns } from './views/Patterns';
 import { Raw } from './views/Raw';
 import { Routines } from './views/Routines';
@@ -42,6 +43,8 @@ function CurrentView({ view, index, chains, openBaseline }: { view: View; index:
       return <Runs index={index} />;
     case 'dependencies':
       return <Dependencies index={index} />;
+    case 'parallelism':
+      return <Parallelism index={index} />;
     case 'memory':
       return <Memory index={index} />;
     case 'objects':

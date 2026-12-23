@@ -1,6 +1,7 @@
 //! `#[derive(Tracked)]` and the `track(...)` rewrite of instrumented functions.
 
 use crate::enabled::runtime_path;
+use crate::flow::Hooks;
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{quote, quote_spanned, ToTokens};
@@ -454,6 +455,7 @@ pub(crate) fn instrument_tracked(
     signature: &syn::Signature,
     block: &Block,
     tracked: &[Ident],
+    flow: &Hooks,
     runtime: &TokenStream2,
     descriptor: &Stmt,
     root: bool,
@@ -481,18 +483,21 @@ pub(crate) fn instrument_tracked(
     let sites_static = quote! {
         static __SPANSCOPE_SITES: [#runtime::__private::FieldSite; #count] = [#(#sites),*];
     };
+    let Hooks { enter, exit, .. } = flow;
     if signature.asyncness.is_some() {
         let annotation = output.map(|ty| quote!(: #ty));
         parse_quote!({
             #descriptor
             #sites_static
             #runtime::__private::trace_future(async move {
+                #enter
                 let __spanscope_track = #runtime::__private::TrackCall::enter(
                     &DESCRIPTOR, &__SPANSCOPE_SITES, [#(#observe),*]
                 );
                 let __spanscope_track_ref = &__spanscope_track;
                 let __spanscope_result #annotation = async #body.await;
                 __spanscope_track.exit([#(#observe),*]);
+                #exit
                 __spanscope_result
             }, &DESCRIPTOR, #root).await
         })
@@ -502,6 +507,7 @@ pub(crate) fn instrument_tracked(
             #descriptor
             #sites_static
             let _spanscope_guard = #runtime::__private::enter(&DESCRIPTOR, #root);
+            #enter
             let __spanscope_track = #runtime::__private::TrackCall::enter(
                 &DESCRIPTOR, &__SPANSCOPE_SITES, [#(#observe),*]
             );
@@ -509,6 +515,7 @@ pub(crate) fn instrument_tracked(
             #[allow(clippy::redundant_closure_call)]
             let __spanscope_result = (|| #annotation #body)();
             __spanscope_track.exit([#(#observe),*]);
+            #exit
             __spanscope_result
         })
     }

@@ -54,12 +54,18 @@ mod allocation;
 mod analysis;
 #[cfg(feature = "enabled")]
 pub mod config;
+#[cfg(feature = "dataflow")]
+mod dataflow;
+#[cfg(feature = "enabled")]
+mod evidence;
 #[cfg(feature = "enabled")]
 pub mod export;
 #[cfg(feature = "viewer")]
 mod host_viewer;
 #[cfg(feature = "ml")]
 mod ml;
+#[cfg(feature = "dataflow")]
+mod parallelism;
 #[cfg(feature = "enabled")]
 mod probe;
 #[cfg(feature = "enabled")]
@@ -112,6 +118,9 @@ pub mod context {
         pub fn attach(&self) -> AttachGuard {
             AttachGuard
         }
+
+        /// Records nothing.
+        pub fn join_point(&self) {}
 
         /// Returns the original future unchanged.
         pub fn wrap<F: Future>(&self, future: F) -> F {
@@ -210,6 +219,8 @@ macro_rules! metric {
 #[cfg(feature = "enabled")]
 #[doc(hidden)]
 pub mod __private {
+    #[cfg(feature = "dataflow")]
+    pub use crate::dataflow::{levels as flow_identity, FlowCall, Identify, Place, NOWHERE};
     #[cfg(feature = "object-tracking")]
     pub use crate::objects::{observe, Access, FieldSite, Observed, TrackCall};
     pub use crate::probe::{memo_fingerprint, probe_record, MemoProbe};

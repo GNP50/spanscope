@@ -193,3 +193,27 @@
 .growth-bars > div { display:grid; grid-template-columns:80px minmax(0,1fr) 40px; align-items:center; gap:8px; font-size:10px; color:var(--muted); }
 .growth-bars strong { color:var(--text); text-align:right; }
 @media (max-width:1000px) { .growth-layout { grid-template-columns:1fr; } }
+
+/* ---------- Data edges and parallelism ---------- */
+.edge-filter { display:flex; flex-wrap:wrap; gap:7px; padding:0 22px 14px; }
+.edge-toggle { display:inline-flex; align-items:center; gap:7px; padding:6px 11px; border:1px solid var(--line); border-radius:6px; background:none; color:var(--muted); font-size:11px; }
+.edge-toggle small { font-variant-numeric:tabular-nums; }
+.edge-toggle i { width:14px; border-top:2px solid var(--muted); }
+.edge-toggle[aria-pressed="true"] { color:var(--text); background:var(--surface-2); border-color:var(--accent); }
+.edge-toggle[aria-pressed="false"] i { opacity:.35; }
+.edge-toggle:disabled { opacity:.45; cursor:default; }
+.edge-read_after_write i { border-color:var(--info); }.edge-write_after_read i { border-color:var(--warning); border-top-style:dashed; }.edge-write_after_write i { border-color:var(--danger); border-top-style:dashed; }
+.edge-kind.edge-read_after_write { color:var(--info); }.edge-kind.edge-write_after_read { color:var(--warning); }.edge-kind.edge-write_after_write { color:var(--danger); }
+.data-edge-list button { grid-template-columns:minmax(0,1fr) 120px 150px; }.data-edge-list small { display:block; margin-top:4px; color:var(--muted); font-size:10px; }
+.parallel-warning { padding:14px 18px; border:1px solid var(--line); border-left:4px solid var(--warning); border-radius:8px; background:var(--surface); color:var(--muted); font-size:12px; line-height:1.6; }.parallel-warning strong { color:var(--text); }
+.parallel-table tbody tr { cursor:default; }.parallel-table small { color:var(--muted); }
+.parallel-table td { vertical-align:top; }.parallel-table td:first-child { max-width:none; }
+.parallel-groups { min-width:1040px; }
+.parallel-member { display:flex; flex-wrap:wrap; align-items:center; gap:6px 9px; margin-bottom:6px; }.parallel-member .source-location { max-width:340px; font-size:10px; }
+.parallel-table .parallel-data { white-space:normal; min-width:150px; overflow-wrap:anywhere; }.parallel-data small { display:block; margin-top:4px; }
+.parallel-pairs th:nth-child(2),.parallel-pairs td:nth-child(2),.parallel-pairs th:last-child,.parallel-pairs td:last-child { text-align:left; }
+.memory-table .parallel-parent th { position:static; text-align:left; background:var(--surface); }
+.parallel-badge { display:inline-block; padding:2px 7px; border:1px solid currentColor; border-radius:4px; font-size:10px; }.badge-candidate { margin-bottom:7px; color:var(--accent); }
+.parallel-badge.pair-conflict { color:var(--danger); }.parallel-badge.pair-unknown { color:var(--warning); }.parallel-badge.pair-independent_observed { color:var(--accent); }
+.pair-conflict i { border-color:var(--danger); }.pair-unknown i { border-color:var(--warning); }.pair-independent_observed i { border-color:var(--accent); }
+@media (max-width:600px) { .data-edge-list button { grid-template-columns:minmax(0,1fr) 110px; } }

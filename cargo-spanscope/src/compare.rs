@@ -213,7 +213,7 @@ pub(crate) fn evaluate(
     violations
 }
 
-fn markdown_text(value: &str) -> String {
+pub(crate) fn markdown_text(value: &str) -> String {
     value.replace(['\r', '\n'], " ").replace('|', "\\|")
 }
 
