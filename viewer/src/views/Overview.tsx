@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { asNumber, formatBytes, formatInteger, formatNs, hasHeapData, leafSpan, memoryTotals, rootName, spanShortName, type ExactChain, type ProfileIndex } from '../model';
+import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
 import { Empty, Note, Panel, StatCard } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
@@ -33,7 +34,7 @@ function OverviewChart({ index, chains }: { index: ProfileIndex; chains: ExactCh
       },
       tooltip: {
         trigger: 'item',
-        formatter: (params: { dataIndex: number }) => `${labels[params.dataIndex]}<br/>Self: ${formatNs(top[params.dataIndex].self_ns)}`,
+        formatter: (params: { dataIndex: number }) => `${escapeHtml(labels[params.dataIndex])}<br/>Self: ${formatNs(top[params.dataIndex].self_ns)}`,
       },
       series: [
         {

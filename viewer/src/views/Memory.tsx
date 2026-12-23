@@ -18,6 +18,7 @@ import {
   type MemoryRoutine,
   type ProfileIndex,
 } from '../model';
+import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
 import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, ViewLinks } from '../ui/components';
 import { echarts, useThemeColors, type ThemeColors } from '../ui/theme';
@@ -85,7 +86,7 @@ function RoutineBars({ index, rows }: { index: ProfileIndex; rows: MemoryRoutine
             const row = top[params[0]?.dataIndex ?? 0];
             if (!row) return '';
             return [
-              `<b>${spanName(index, row.spanId)}</b>`,
+              `<b>${escapeHtml(spanName(index, row.spanId))}</b>`,
               `Peak (max): ${formatBytes(row.peakMax)}`,
               `Peak (mean): ${formatBytes(row.calls ? Number(row.peakSum / row.calls) : 0)}`,
               `Net retained: ${signedBytes(row.netBytes)}`,
@@ -138,7 +139,7 @@ function RunSeries({ index }: { index: ProfileIndex }) {
           const point = series[params[0]?.dataIndex ?? 0];
           if (!point) return '';
           return [
-            `<b>Run #${(params[0]?.dataIndex ?? 0) + 1} · ${spanName(index, point.spanId)}</b>`,
+            `<b>Run #${(params[0]?.dataIndex ?? 0) + 1} · ${escapeHtml(spanName(index, point.spanId))}</b>`,
             `Started at ${formatNs(point.startNs)}`,
             `Peak: ${formatBytes(point.peakBytes)}`,
             `Net: ${signedBytes(point.netBytes)}`,
@@ -204,7 +205,7 @@ function ChurnScatter({ index, rows }: { index: ProfileIndex; rows: MemoryRoutin
             const row = points[params.dataIndex];
             if (!row) return '';
             return [
-              `<b>${spanName(index, row.spanId)}</b>`,
+              `<b>${escapeHtml(spanName(index, row.spanId))}</b>`,
               `${formatInteger(row.allocs)} allocations, ${formatInteger(row.frees)} frees`,
               `${(asNumber(row.allocs) / asNumber(row.calls)).toFixed(1)} per call`,
               `Average size: ${formatBytes(Math.round(asNumber(row.allocBytes) / asNumber(row.allocs)))}`,
@@ -256,7 +257,7 @@ function AllocationSunburst({ index, chains }: { index: ProfileIndex; chains: Ex
       tooltip: {
         trigger: 'item',
         formatter: (params: { data?: { spanId?: number; value?: number } }) =>
-          params.data?.spanId === undefined ? '' : `<b>${spanName(index, params.data.spanId)}</b><br/>Allocated incl.: ${formatBytes(params.data.value ?? 0)}`,
+          params.data?.spanId === undefined ? '' : `<b>${escapeHtml(spanName(index, params.data.spanId))}</b><br/>Allocated incl.: ${formatBytes(params.data.value ?? 0)}`,
       },
       series: [
         {
