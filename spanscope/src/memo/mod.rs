@@ -79,7 +79,7 @@ impl MemoStats {
     /// Fraction of cached lookups that hit, or `None` before the first lookup.
     pub fn hit_rate(&self) -> Option<f64> {
         let lookups = self.hits + self.misses;
-        (lookups > 0).then_some(self.hits as f64 / lookups as f64)
+        (lookups > 0).then(|| self.hits as f64 / lookups as f64)
     }
 }
 
