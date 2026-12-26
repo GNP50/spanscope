@@ -31,7 +31,6 @@ pub use instance::InstanceId;
 
 mod instance;
 
-/// Memoization of pure functions with `#[memo]`.
 pub mod memo;
 
 /// Expansion support for `#[memo]`; not a stable user API.
