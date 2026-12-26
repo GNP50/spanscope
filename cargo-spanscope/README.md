@@ -75,6 +75,7 @@ against schema v1 before indexing. Integer counters above JavaScript's safe
 integer range are retained as `BigInt`; charts use approximate coordinates,
 while the raw explorer presents exact decimal strings.
 
-Install with `cargo install cargo-spanscope --version 0.1.0`. Version 0.1.0 is
-an early release and requires Rust 1.85 or later. Licensed
-under MIT OR Apache-2.0; both license texts are included in this package.
+Install with
+`cargo install --git https://github.com/GNP50/spanscope cargo-spanscope --locked`;
+the crate is not on crates.io yet. Version 0.1.0 is an early release and requires
+Rust 1.85 or later. Licensed under MIT OR Apache-2.0; both license texts are included in this package.

@@ -122,7 +122,9 @@ classified as `independent_observed`, `conflict`, or `unknown`, optimistic T1, T
 per-core estimates for each root, and groups of calls without a conflict, from which
 come the `parallel.candidate` insights. None of this proves that code is safe to run at
 the same time. Outside a root nothing is hashed. Without the feature, the option is
-checked and expands to nothing. The top-level README lists what it cannot see.
+checked and expands to nothing. The
+[data flow guide](https://github.com/GNP50/spanscope/blob/main/docs/data-flow.md)
+lists what it cannot see.
 
 Export computes
 bounded deterministic diagnostics for self-time hotspots, long tails, high
@@ -141,7 +143,7 @@ The measured warmed synchronous instrumentation cost is about 151 ns on the
 development i7-7700, above the <50 ns goal; optimization remains open.
 
 Version 0.1.0 is an early release. Add
-`spanscope = { version = "0.1.0", features = ["enabled"] }` to instrument an
-application. Requires Rust 1.85 or later.
+`spanscope = { git = "https://github.com/GNP50/spanscope", features = ["enabled"] }`
+to instrument an application; the crate is not on crates.io yet. Requires Rust 1.85 or later.
 
 Licensed under MIT OR Apache-2.0; both license texts are included in this package.
