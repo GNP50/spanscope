@@ -12,6 +12,7 @@ permissions:
 jobs:
   rust:
     runs-on: macos-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
