@@ -1,13 +1,13 @@
-//! Function memoization for `#[spanscope::memo]`.
+//! Memoization of pure functions with `#[spanscope::memo]`.
 //!
 //! Memoization changes behaviour, unlike profiling, so it has its own `memo`
 //! feature that does not imply `enabled`. Without the feature the attribute
-//! returns the function unchanged and [`Cache`](crate::memo::Cache) is an empty placeholder, so
+//! returns the function unchanged and [`Cache`] is an empty placeholder, so
 //! code that names these items compiles in every build.
 //!
 //! # Semantics
 //!
-//! - The cache stores the complete key ([`MemoKey`](crate::memo::MemoKey)), never only a hash. The
+//! - The cache stores the complete key ([`MemoKey`]), never only a hash. The
 //!   hash only selects a shard and a bucket.
 //! - Values are returned by `Clone`; return `Arc<T>` for large values.
 //! - `Option` and `Result` returns cache only `Some`/`Ok` unless `cache_none = true`.
@@ -20,7 +20,7 @@
 //!   (default) stops inserting and `clear` empties the cache first.
 //! - `toggle = "ENV"` bypasses the cache when the variable is `0`; `verify =
 //!   "ENV"` recomputes every hit when the variable is `1` and panics if the
-//!   result differs ([`MemoEq`](crate::memo::MemoEq)). Both are read once per function.
+//!   result differs ([`MemoEq`]). Both are read once per function.
 //!
 //! With `enabled`, export writes these counters to the profile's
 //! `memo.functions`; `#[trace(memo_probe)]` reports candidates in `memo.probes`.
@@ -79,7 +79,7 @@ impl MemoStats {
     /// Fraction of cached lookups that hit, or `None` before the first lookup.
     pub fn hit_rate(&self) -> Option<f64> {
         let lookups = self.hits + self.misses;
-        (lookups > 0).then(|| self.hits as f64 / lookups as f64)
+        (lookups > 0).then_some(self.hits as f64 / lookups as f64)
     }
 }
 
