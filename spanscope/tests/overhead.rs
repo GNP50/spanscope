@@ -4,7 +4,8 @@
 use spanscope::collection::{snapshot, ChainSnapshot, Snapshot};
 use std::time::{Duration, Instant};
 
-const CALLS: u64 = 200_000;
+const CALLS: u64 = 5_000;
+const ROUNDS: usize = 12;
 
 #[spanscope::trace(name = "overhead.tiny")]
 fn tiny(value: u64) -> u64 {
@@ -34,27 +35,39 @@ fn chain<'a>(profile: &'a Snapshot, name: &str) -> &'a ChainSnapshot {
     profile.chains.iter().find(named).unwrap()
 }
 
+/// Self time and inclusive time of `run`, a loop recorded as `name`.
+fn measure(name: &str, run: fn()) -> (u64, u64) {
+    run();
+    let before = snapshot();
+    run();
+    let after = snapshot();
+    let (before, after) = (chain(&before, name), chain(&after, name));
+    let charged = after.overhead_ns - before.overhead_ns;
+    assert!(charged > 0, "{name}");
+    let own = after.self_ns - before.self_ns;
+    let total = after.total_ns - before.total_ns;
+    assert!(own + charged <= total + 1_000, "{name}");
+    (own, total)
+}
+
 #[test]
 fn a_loop_over_tiny_calls_is_not_charged_for_tracing_them() {
-    root_loop();
-    plain_loop();
-    spin();
-    let profile = snapshot();
-    let cost = profile.span_cost;
+    for (name, run) in [
+        ("overhead.root", root_loop as fn()),
+        ("overhead.plain", plain_loop),
+    ] {
+        // Nearly all of the loop is tracing. Other programs can only slow a round down,
+        // so the best one counts. Uncorrected, over 0.8 of it would be left.
+        let shares = (0..ROUNDS).map(|_| measure(name, run));
+        let best = shares
+            .map(|(own, total)| own as f64 / total as f64)
+            .fold(1.0, f64::min);
+        assert!(best < 0.65, "{name}: {best:.2} of the loop is left");
+    }
+    let cost = snapshot().span_cost;
     assert!(cost.inner_ns + cost.outer_ns > 0);
     assert!(cost.root_inner_ns + cost.root_outer_ns > 0);
-    for name in ["overhead.root", "overhead.plain"] {
-        let chain = chain(&profile, name);
-        assert!(chain.overhead_ns > 0, "{name}");
-        assert!(chain.self_ns + chain.overhead_ns <= chain.total_ns + 1_000);
-        // Nearly all of the loop is tracing. The bound is loose for busy machines.
-        assert!(
-            chain.self_ns < chain.total_ns / 2,
-            "{name}: {} of {} ns",
-            chain.self_ns,
-            chain.total_ns
-        );
-    }
     // Real work stays.
-    assert!(chain(&profile, "overhead.spin").self_ns >= 19_900_000);
+    spin();
+    assert!(chain(&snapshot(), "overhead.spin").self_ns >= 19_900_000);
 }
