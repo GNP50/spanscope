@@ -71,6 +71,8 @@ pub fn flush() -> Result<PathBuf, ExportError> {
 }
 
 fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
+    #[cfg(feature = "io-tracker")]
+    let _io_pause = crate::io::Pause::new();
     let config = crate::config::configured().ok_or(ExportError::NotInitialized)?;
     let _lock = FLUSH_LOCK
         .lock()
@@ -103,6 +105,8 @@ fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
 /// Destinations that are not regular files, such as `/dev/stdout` or a named
 /// pipe, are written to directly.
 pub fn write_snapshot(snapshot: &Snapshot, config: &Config) -> Result<PathBuf, ExportError> {
+    #[cfg(feature = "io-tracker")]
+    let _io_pause = crate::io::Pause::new();
     let view = ExportView::new(snapshot, config);
     match destination(&config.output)? {
         Destination::File(path) => write_atomically(&path, config.overwrite, |file| {
@@ -325,6 +329,7 @@ impl<'a> ExportView<'a> {
             ("object-tracking", cfg!(feature = "object-tracking")),
             ("memo", cfg!(feature = "memo")),
             ("dataflow", cfg!(feature = "dataflow")),
+            ("io-tracker", cfg!(feature = "io-tracker")),
         ] {
             if on {
                 features.push(name.to_owned());
@@ -930,6 +935,15 @@ impl Serialize for ExportView<'_> {
         crate::analysis::tracing_cost(&mut analysis, &self.spans, &self.chains, span_cost_ns);
         let sizes = self.sizes();
         crate::growth::extend(&mut analysis, &self.spans, &sizes);
+        #[cfg(feature = "io-tracker")]
+        {
+            let mut calls = BTreeMap::<Vec<u32>, crate::io::Calls>::new();
+            for (path, observed) in &self.snapshot.io {
+                let path = remap(path, &self.old_to_new);
+                calls.entry(path).or_default().merge(observed);
+            }
+            crate::io::extend(&mut analysis, &self.spans, &self.chains, &calls);
+        }
         #[cfg(feature = "ml")]
         crate::ml::extend(
             &mut analysis,

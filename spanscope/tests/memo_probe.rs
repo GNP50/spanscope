@@ -189,7 +189,9 @@ fn probes_report_repetition_and_consistency() {
 fn probes_say_which_cache_would_do_and_which_values_repeat() {
     // Long runs of one value: a cache of one answers almost everything.
     for word in ["alpha", "beta"] {
-        (0..20).for_each(|_| drop(runs(word)));
+        for _ in 0..20 {
+            runs(word);
+        }
     }
     // Ten values in turn never repeat directly.
     let long = "x".repeat(1_000);

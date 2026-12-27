@@ -23,6 +23,7 @@ ml = ["enabled"]
 viewer = ["enabled"]
 object-tracking = ["enabled", "spanscope-macros/object-tracking"]
 dataflow = ["enabled", "spanscope-macros/dataflow"]
+io-tracker = ["enabled"]
 memo = ["spanscope-macros/memo"]
 
 [dependencies]

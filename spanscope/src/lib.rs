@@ -63,6 +63,8 @@ pub mod export;
 mod growth;
 #[cfg(feature = "viewer")]
 mod host_viewer;
+#[cfg(feature = "io-tracker")]
+mod io;
 #[cfg(feature = "ml")]
 mod ml;
 #[cfg(feature = "dataflow")]

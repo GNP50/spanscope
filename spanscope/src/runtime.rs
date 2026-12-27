@@ -198,6 +198,8 @@ struct Published {
     stats: HashMap<u32, Stats>,
     /// By chain, for calls that declared the size of their input.
     sizes: HashMap<u32, Sizes>,
+    #[cfg(feature = "io-tracker")]
+    io: HashMap<u32, crate::io::Calls>,
     busy_ns: u64,
     exited: bool,
 }
@@ -672,6 +674,8 @@ fn record_in_root(shared: &SharedRoot, interval: Interval, duration_ns: u64, sel
 
 #[cfg(all(feature = "memory", target_os = "linux"))]
 fn rss_kb() -> u64 {
+    #[cfg(feature = "io-tracker")]
+    let _pause = crate::io::Pause::new();
     std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|status| {
@@ -771,6 +775,8 @@ impl ThreadState {
         let slot = Arc::new(Slot::new(id, name));
         slots.push(Arc::clone(&slot));
         drop(slots);
+        #[cfg(feature = "io-tracker")]
+        crate::io::keep_linked();
         Self::with_slot(slot, cost::estimate())
     }
 
@@ -788,6 +794,28 @@ impl ThreadState {
             random: registry().run_id ^ (u64::from(id) << 32) ^ 0xa076_1d64_78bd_642f,
             cost,
             clock: 0,
+        }
+    }
+
+    /// Moves the I/O calls since the last change of the innermost open call to that
+    /// call's chain. Calls outside any span are forgotten.
+    #[cfg(feature = "io-tracker")]
+    fn charge_io(&self) {
+        let Some(calls) = crate::io::take() else {
+            return;
+        };
+        let context = self.contexts.last();
+        let base = context.map_or(0, |context| context.base_depth);
+        let chain = if self.frames.len() > base {
+            self.frames.last().map(|frame| frame.chain)
+        } else {
+            context
+                .filter(|context| !context.context.suppressed)
+                .and_then(|context| context.context.chain)
+        };
+        if let Some(chain) = chain {
+            let mut published = lock(&self.slot.published);
+            published.io.entry(chain).or_default().merge(&calls);
         }
     }
 
@@ -835,6 +863,8 @@ impl ThreadState {
 
     /// Removes the innermost context and records when it was installed.
     fn uninstall(&mut self, last: bool) -> Option<InstalledContext> {
+        #[cfg(feature = "io-tracker")]
+        self.charge_io();
         let installed = self.contexts.pop()?;
         if installed.context.roots.is_empty() && self.current_roots().next().is_none() {
             return Some(installed);
@@ -931,6 +961,8 @@ impl ThreadState {
     }
 
     fn enter(&mut self, descriptor: &'static SpanDescriptor, root: bool) -> GuardKind {
+        #[cfg(feature = "io-tracker")]
+        self.charge_io();
         if self.suppressed_depth != 0
             || self
                 .contexts
@@ -1017,6 +1049,8 @@ impl ThreadState {
 
     fn finish(&mut self, frame_id: u64, cancelled: bool) {
         let now = Instant::now();
+        #[cfg(feature = "io-tracker")]
+        self.charge_io();
         let mut completed_roots = Vec::new();
         let Some(position) = self.frames.iter().rposition(|frame| frame.id == frame_id) else {
             registry().dropped.fetch_add(1, Ordering::Relaxed);
@@ -1428,6 +1462,8 @@ impl Propagation {
             let depth = state.frames.len();
             state.follow(self.link.at);
             let start_tick = state.tick(Instant::now());
+            #[cfg(feature = "io-tracker")]
+            state.charge_io();
             state.contexts.push(InstalledContext {
                 context: self.context.clone(),
                 base_depth: depth,
@@ -1606,6 +1642,8 @@ impl PollScope {
             let depth = state.frames.len();
             state.follow(after);
             let start_tick = state.tick(Instant::now());
+            #[cfg(feature = "io-tracker")]
+            state.charge_io();
             state.contexts.push(InstalledContext {
                 context,
                 base_depth: depth,
@@ -2246,6 +2284,9 @@ pub struct Snapshot {
     pub heap_tracked: bool,
     /// Durations by declared input size, for each descriptor ID.
     pub(crate) sizes: BTreeMap<u32, Sizes>,
+    /// I/O calls by descriptor path.
+    #[cfg(feature = "io-tracker")]
+    pub(crate) io: Vec<(Arc<[u32]>, crate::io::Calls)>,
     /// Cost of tracing one call that was subtracted from exclusive times.
     pub span_cost: SpanCost,
     /// Object-tracking counters, instances, and version history.
@@ -2258,7 +2299,11 @@ pub struct Snapshot {
 /// Calls still open are not included; `pending_threads` names the other threads
 /// that had one. Snapshot again after joining workers for a complete result.
 pub fn snapshot() -> Snapshot {
-    let current = with_state(|state| state.slot.id);
+    let current = with_state(|state| {
+        #[cfg(feature = "io-tracker")]
+        state.charge_io();
+        state.slot.id
+    });
     snapshot_inner(current)
 }
 
@@ -2268,6 +2313,8 @@ pub(crate) fn snapshot_at_exit() -> Snapshot {
 }
 
 fn snapshot_inner(current: Option<u32>) -> Snapshot {
+    #[cfg(feature = "io-tracker")]
+    let _io_pause = crate::io::Pause::new();
     #[cfg(feature = "alloc-tracker")]
     let _pause = crate::allocation::Pause::new();
     let registry = registry();
@@ -2279,6 +2326,8 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
         .cloned()
         .collect::<Vec<_>>();
     let slots = lock(&registry.slots).clone();
+    #[cfg(feature = "io-tracker")]
+    let mut io: HashMap<u32, crate::io::Calls> = HashMap::new();
     let mut merged: HashMap<u32, Stats> = HashMap::new();
     let mut sizes_by_chain: HashMap<u32, Sizes> = HashMap::new();
     let mut threads = Vec::new();
@@ -2300,6 +2349,10 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
         }
         for (chain, stats) in &published.stats {
             merged.entry(*chain).or_default().merge(stats);
+        }
+        #[cfg(feature = "io-tracker")]
+        for (chain, calls) in &published.io {
+            io.entry(*chain).or_default().merge(calls);
         }
         for (chain, sizes) in &published.sizes {
             sizes_by_chain.entry(*chain).or_default().merge(sizes);
@@ -2455,6 +2508,11 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
         #[cfg(not(feature = "alloc-tracker"))]
         heap_tracked: false,
         sizes,
+        #[cfg(feature = "io-tracker")]
+        io: io
+            .into_iter()
+            .map(|(chain, calls)| (paths.get(chain), calls))
+            .collect(),
         span_cost: cost::estimate().into(),
         #[cfg(feature = "object-tracking")]
         objects,
