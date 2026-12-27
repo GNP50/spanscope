@@ -13,6 +13,7 @@ const objectsFixture = resolve(root, 'viewer/fixtures/objects.json');
 const memoryFixture = resolve(root, 'viewer/fixtures/memory.json');
 const patternsFixture = resolve(root, 'viewer/fixtures/patterns.json');
 const parallelFixture = resolve(root, 'viewer/fixtures/parallel.json');
+const costsFixture = resolve(root, 'viewer/fixtures/costs.json');
 const cli = resolve(root, 'target/debug/cargo-spanscope');
 function report(profile: string, ...args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'spanscope-e2e-'));
@@ -185,6 +186,31 @@ test('dragged JSON loads through the offline drop target', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
 
+test('hidden costs name untraced functions, I/O, growth and repeated calls', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(report(costsFixture));
+  await expect(page.getByText('Tracing cost per call')).toBeVisible();
+  await page.getByRole('button', { name: /What costs time out of sight/ }).click();
+  await expect(page.getByRole('heading', { name: 'Hidden costs', level: 1 })).toBeVisible();
+  const untraced = page.getByRole('table', { name: 'Untraced functions that take processor time' });
+  await expect(untraced).toContainText('parse');
+  await expect(untraced).toContainText('import::file');
+  await page.getByRole('button', { name: 'Show all sampled functions' }).click();
+  await expect(page.getByRole('table', { name: 'All sampled functions' })).toContainText('standard library');
+  await expect(page.getByRole('table', { name: 'I/O calls by function' })).toContainText('16 B each');
+  await expect(page.locator('.growth-row.selected')).toContainText('O(n²)');
+  await expect(page.getByRole('img', { name: 'Duration of import::count_duplicates by input size' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Repeated calls by function' })).toContainText('the last result');
+  await page.goto(report(fixture));
+  await page.getByRole('button', { name: 'Hidden costs' }).click();
+  await expect(page.getByRole('heading', { name: 'Nothing recorded yet' })).toBeVisible();
+  expect(errors).toEqual([]);
+  expect(requests).toEqual([]);
+});
+
 test('embedded baseline opens an offline routine comparison', async ({ page }) => {
   const requests: string[] = [];
   await page.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
@@ -194,6 +220,7 @@ test('embedded baseline opens an offline routine comparison', async ({ page }) =
   await expect(page.locator('.compare-rows')).toContainText('demo::transform');
   await expect(page.locator('.compare-rows')).toContainText('0.0%');
   await expect(page.getByText('Potential regressions').locator('..')).toContainText('0');
+  await expect(page.getByText('Elapsed time of all runs').locator('..')).toContainText('→');
   expect(requests).toEqual([]);
 });
 

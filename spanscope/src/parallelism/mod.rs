@@ -27,6 +27,8 @@ const MAX_INSIGHTS: usize = 10;
 /// Thresholds for the `parallel.candidate` insight.
 const MIN_CASES: u64 = 10;
 const MIN_SHARE: f64 = 0.05;
+/// Largest share of doubtful cases that still counts as probably independent.
+const MAX_DOUBT: f64 = 0.05;
 
 const BLIND_SPOTS: [&str; 6] = [
     "global variables",
@@ -73,14 +75,44 @@ impl Pair {
             "conflict"
         } else if self.independent() {
             "independent_observed"
+        } else if self.probable() {
+            "likely_independent"
         } else {
             "unknown"
+        }
+    }
+
+    /// Cases that prove nothing. One case can be doubtful for several reasons.
+    fn doubtful(&self) -> u64 {
+        (self.uncertain + self.incomplete + self.unproven).min(self.cases)
+    }
+
+    /// No conflict in many cases, and only a few of them in doubt.
+    fn probable(&self) -> bool {
+        self.conflicts == 0
+            && self.cases >= MIN_CASES
+            && self.doubtful() as f64 <= self.cases as f64 * MAX_DOUBT
+    }
+
+    fn accepted(&self, trust: Trust) -> bool {
+        match trust {
+            Trust::Proven => self.independent(),
+            Trust::Probable => self.independent() || self.probable(),
         }
     }
 
     fn independent(&self) -> bool {
         self.conflicts + self.uncertain + self.incomplete + self.unproven == 0
     }
+}
+
+/// Which pairs a group may contain.
+#[derive(Clone, Copy, PartialEq)]
+enum Trust {
+    /// Every case had complete evidence.
+    Proven,
+    /// A few cases may have been in doubt.
+    Probable,
 }
 
 /// Calls that led from one call to another by their data.
@@ -157,6 +189,8 @@ struct Group {
     cases: u64,
     conflicts: u64,
     untraced: u64,
+    /// Doubtful cases, and all cases, of the pairs that had any.
+    doubtful: (u64, u64),
     occurrences: u64,
     saved_ns: u64,
     saved_by_cores: [u64; CORES.len()],
@@ -439,7 +473,33 @@ impl Observations {
 
     /// Sets of functions under one caller without a conflict between any two,
     /// built greedily from the longest running ones. Largest saving first.
+    ///
+    /// Groups that rest on a few doubtful cases are listed only where they would
+    /// save more than the proven groups inside them.
     fn groups(&self) -> Vec<Group> {
+        let mut groups = self.groups_with(Trust::Proven);
+        let mut probable = self.groups_with(Trust::Probable);
+        probable.retain(|group| {
+            let inside = |other: &&Group| {
+                let mut members = other.members.iter();
+                other.parent == group.parent && members.all(|span| group.members.contains(span))
+            };
+            let proven_ns = groups
+                .iter()
+                .filter(inside)
+                .map(|group| group.saved_ns)
+                .max();
+            group.doubtful.0 > 0 && group.saved_ns > proven_ns.unwrap_or(0)
+        });
+        groups.append(&mut probable);
+        groups.sort_by(|a, b| {
+            let key = |group: &Group| (std::cmp::Reverse(group.saved_ns), group.parent);
+            key(a).cmp(&key(b)).then_with(|| a.members.cmp(&b.members))
+        });
+        groups
+    }
+
+    fn groups_with(&self, trust: Trust) -> Vec<Group> {
         let mut groups = Vec::new();
         for (&parent, sequences) in &self.sequences {
             let mut totals = BTreeMap::<u32, u64>::new();
@@ -453,41 +513,49 @@ impl Observations {
                 remaining.retain(|&(span, _)| {
                     let joins = members.iter().all(|&member| {
                         self.pair(parent, member, span)
-                            .is_some_and(Pair::independent)
+                            .is_some_and(|pair| pair.accepted(trust))
                     });
                     if joins {
                         members.push(span);
                     }
                     !joins
                 });
-                groups.extend(self.group(parent, members, sequences));
+                groups.extend(self.group(parent, members, sequences, trust));
             }
         }
-        groups.sort_by(|a, b| {
-            let key = |group: &Group| (std::cmp::Reverse(group.saved_ns), group.parent);
-            key(a).cmp(&key(b)).then_with(|| a.members.cmp(&b.members))
-        });
         groups
     }
 
-    fn repeats_independently(&self, parent: u32, span: u32) -> bool {
-        self.pair(parent, span, span).is_some_and(Pair::independent)
+    fn repeats_independently(&self, parent: u32, span: u32, trust: Trust) -> bool {
+        self.pair(parent, span, span)
+            .is_some_and(|pair| pair.accepted(trust))
     }
 
-    fn group(&self, parent: u32, mut members: Vec<u32>, sequences: &[Sequence]) -> Option<Group> {
+    fn group(
+        &self,
+        parent: u32,
+        mut members: Vec<u32>,
+        sequences: &[Sequence],
+        trust: Trust,
+    ) -> Option<Group> {
         members.sort_unstable();
         let mut cases = u64::MAX;
         let mut conflicts = 0;
         let mut untraced = 0;
+        let mut doubtful = (0, 0);
         for (index, &a) in members.iter().enumerate() {
             for &b in &members[index..] {
                 let Some(pair) = self.pair(parent, a, b) else {
                     continue;
                 };
                 conflicts += pair.conflicts;
-                if pair.independent() {
+                if pair.accepted(trust) {
                     cases = cases.min(pair.cases);
                     untraced += pair.untraced;
+                    if !pair.independent() {
+                        doubtful.0 += pair.doubtful();
+                        doubtful.1 += pair.cases;
+                    }
                 }
             }
         }
@@ -499,6 +567,7 @@ impl Observations {
             cases,
             conflicts,
             untraced,
+            doubtful,
             occurrences: 0,
             saved_ns: 0,
             saved_by_cores: [0; CORES.len()],
@@ -512,7 +581,7 @@ impl Observations {
             let windows = sequence
                 .calls
                 .split(|(span, _)| !is_member(span))
-                .map(|window| self.jobs(parent, window))
+                .map(|window| self.jobs(parent, window, trust))
                 .filter(|jobs| jobs.len() > 1)
                 .collect::<Vec<_>>();
             if windows.is_empty() {
@@ -547,11 +616,11 @@ impl Observations {
 
     /// Durations that could overlap: one for each call, or one for all calls of
     /// a function whose own repetitions are not known to be independent.
-    fn jobs(&self, parent: u32, window: &[(u32, u64)]) -> Vec<u64> {
+    fn jobs(&self, parent: u32, window: &[(u32, u64)], trust: Trust) -> Vec<u64> {
         let mut jobs = Vec::new();
         let mut ordered = BTreeMap::<u32, u64>::new();
         for &(span, active_ns) in window {
-            if self.repeats_independently(parent, span) {
+            if self.repeats_independently(parent, span, trust) {
                 jobs.push(active_ns);
             } else {
                 *ordered.entry(span).or_default() += active_ns;
@@ -565,6 +634,10 @@ impl Observations {
 impl Group {
     fn is_candidate(&self) -> bool {
         self.cases >= MIN_CASES && self.share > MIN_SHARE
+    }
+
+    fn is_proven(&self) -> bool {
+        self.doubtful.0 == 0
     }
 }
 
@@ -678,6 +751,7 @@ impl Report<'_> {
                 let repeats = match observations.pair(group.parent, member, member) {
                     None => "single",
                     Some(pair) if pair.independent() => "independent_observed",
+                    Some(pair) if !group.is_proven() && pair.probable() => "likely_independent",
                     Some(_) => "ordered",
                 };
                 let span = &self.spans[member as usize];
@@ -714,8 +788,10 @@ impl Report<'_> {
             "parent_chain": group.parent,
             "parent": self.name(self.parent_span(group.parent)),
             "members": self.members(group),
-            "class": "independent_observed",
+            "class": if group.is_proven() { "independent_observed" } else { "likely_independent" },
             "cases": group.cases,
+            "doubtful_cases": group.doubtful.0,
+            "doubtful_of": group.doubtful.1,
             "conflicting_cases": group.conflicts,
             "untraced_cases": group.untraced,
             "occurrences": group.occurrences,
@@ -744,10 +820,20 @@ impl Report<'_> {
         if group.members.len() > 4 {
             names.push_str(&format!(" and {} more", group.members.len() - 4));
         }
-        let title = if group.members.len() == 1 {
-            format!("Calls of {names} showed no data conflict with each other")
+        let title = match (group.members.len(), group.is_proven()) {
+            (1, true) => format!("Calls of {names} showed no data conflict with each other"),
+            (1, false) => format!("Calls of {names} probably have no data conflict"),
+            (_, true) => format!("{names} showed no data conflict"),
+            (_, false) => format!("{names} probably have no data conflict"),
+        };
+        let doubt = if group.is_proven() {
+            String::new()
         } else {
-            format!("{names} showed no data conflict")
+            format!(
+                " Only probable: in {} of {} cases the declared data did not settle it. The \
+                 pairs in the section say why.",
+                group.doubtful.0, group.doubtful.1
+            )
         };
         let untraced = if group.untraced == 0 {
             String::new()
@@ -774,7 +860,7 @@ impl Report<'_> {
         let uids = group.roots.iter().take(MAX_DATA);
         profile::Insight {
             kind: "parallel.candidate".into(),
-            severity: if group.share >= 0.25 {
+            severity: if group.share >= 0.25 && group.is_proven() {
                 profile::Severity::Warning
             } else {
                 profile::Severity::Info
@@ -784,7 +870,7 @@ impl Report<'_> {
                 "{} calls them one after the other. In at least {} observed cases for each pair, \
                  the declared data of one did not affect the other. Overlapping them would save \
                  at most {:.3} ms, {:.1}% of the active time of these runs, not counting \
-                 threads, locks, the allocator, or caches.{untraced} This is no proof of \
+                 threads, locks, the allocator, or caches.{doubt}{untraced} This is no proof of \
                  independence: the profile cannot see global variables, thread_local! state, \
                  interior mutability, I/O, or code without a flow declaration.",
                 self.name(parent),

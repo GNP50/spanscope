@@ -86,8 +86,8 @@ time of the last recorded one, and their hooks still run.
 
 ## Settings
 
-`SPANSCOPE_OUTPUT`, `FORMAT`, `SAMPLE_RATE`, `MAX_ROOTS`, `AUTO_FLUSH`, `OVERWRITE`, `PROGRAM`,
-`VERSION` and `GIT_SHA` work as in the [runtime guide](../spanscope/README.md), each with the
+`SPANSCOPE_OUTPUT`, `FORMAT`, `SAMPLE_RATE`, `MAX_ROOTS`, `SUBTRACT_OVERHEAD`, `AUTO_FLUSH`,
+`OVERWRITE`, `PROGRAM`, `VERSION` and `GIT_SHA` work as in the [runtime guide](../spanscope/README.md), each with the
 `SPANSCOPE_` prefix. Invalid settings turn profiling off with one message; the program runs on.
 The Cargo features `ml` and `viewer` enable those of the runtime.
 
@@ -95,7 +95,7 @@ The Cargo features `ml` and `viewer` enable those of the runtime.
 
 - Not available from C: heap tracking, object tracking, memoization and async spans.
 - A process that ends with `_exit`, `abort` or a signal writes no profile. Threads still
-  running at exit can lose their last 1023 observations, which `snapshot_complete` reports.
+  inside a call at exit lose that call, which `snapshot_complete` reports.
 - Children created by `fork` are not recorded and never write the profile. That includes a
   daemon that forks at startup: run it in the foreground.
 - After `longjmp`, the functions it skipped end when a function further out returns. They count

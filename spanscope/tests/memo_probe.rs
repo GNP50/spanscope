@@ -40,6 +40,17 @@ fn expressions(a: u8, b: u8) -> u8 {
     a.max(b)
 }
 
+#[spanscope::trace(root, name = "probe.runs", memo_probe(result, values))]
+fn runs(word: &str) -> usize {
+    word.len()
+}
+
+#[spanscope::trace(root, name = "probe.cycle", memo_probe(values))]
+fn cycle(mut value: u32, long: &str) -> usize {
+    value += 1;
+    value as usize + long.len()
+}
+
 struct Grid(u32);
 
 impl Grid {
@@ -157,7 +168,7 @@ fn probes_report_repetition_and_consistency() {
             .map(|insight| insight.evidence.spans[0])
             .collect::<Vec<_>>()
     };
-    assert_eq!(insights("memo.candidate"), [span("probe.pure")]);
+    assert!(insights("memo.candidate").contains(&span("probe.pure")));
     assert_eq!(insights("memo.inconsistent"), [span("probe.impure")]);
     let candidate = profile
         .analysis
@@ -172,4 +183,68 @@ fn probes_report_repetition_and_consistency() {
     assert!(candidate.explanation.contains("20 calls, 4 distinct"));
     assert_eq!(candidate.data["repeated_fraction"], 0.8);
     assert!(!candidate.evidence.chains.is_empty());
+}
+
+#[test]
+fn probes_say_which_cache_would_do_and_which_values_repeat() {
+    // Long runs of one value: a cache of one answers almost everything.
+    for word in ["alpha", "beta"] {
+        for _ in 0..20 {
+            runs(word);
+        }
+    }
+    // Ten values in turn never repeat directly.
+    let long = "x".repeat(1_000);
+    for _ in 0..6 {
+        for value in 0..10 {
+            cycle(value, &long);
+        }
+        // One value is a little more frequent.
+        cycle(3, &long);
+    }
+    let profile = export();
+    let probe = |name: &str| {
+        let mut probes = profile.memo.as_ref().unwrap().probes.iter();
+        probes
+            .find(|probe| profile.spans[probe.span as usize].name == name)
+            .unwrap()
+    };
+    let hits = |name: &str| {
+        let caches = probe(name).small_caches.iter();
+        caches
+            .map(|cache| (cache.entries, cache.hits))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hits("probe.runs"), [(1, 38), (16, 38), (64, 38)]);
+    let top = &probe("probe.runs").top_args;
+    assert_eq!(top.len(), 2);
+    let mut values = top.iter().map(|top| top.value.as_deref().unwrap());
+    assert!(top.iter().all(|top| top.calls == 20));
+    assert!(values.any(|value| value == "\"alpha\""));
+
+    assert_eq!(hits("probe.cycle"), [(1, 0), (16, 56), (64, 56)]);
+    let top = &probe("probe.cycle").top_args[0];
+    assert_eq!(top.calls, 12);
+    let value = top.value.as_deref().unwrap();
+    // The value on entry, cut after a fixed length.
+    assert!(value.starts_with("(3, \"xxx") && value.ends_with('…') && value.len() < 130);
+    // Other probes keep no values.
+    let mut others = profile.memo.iter().flat_map(|memo| &memo.probes);
+    assert!(others.all(|probe| {
+        let name = &profile.spans[probe.span as usize].name;
+        ["probe.runs", "probe.cycle"].contains(&name.as_str())
+            || probe.top_args.iter().all(|top| top.value.is_none())
+    }));
+
+    let explanation = |name: &str| {
+        let mut insights = profile.analysis.insights.iter();
+        let insight = insights.find(|insight| {
+            insight.kind == "memo.candidate"
+                && profile.spans[insight.evidence.spans[0] as usize].name == name
+        });
+        insight.unwrap().explanation.as_str()
+    };
+    assert!(explanation("probe.runs").contains("remembering the last result is enough"));
+    assert!(explanation("probe.runs").contains("make up 50% of the calls"));
+    assert!(explanation("probe.cycle").contains("A cache of the 16 most recent arguments"));
 }

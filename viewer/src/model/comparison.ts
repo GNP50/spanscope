@@ -8,6 +8,8 @@ export interface RoutineMeasurement {
   line: number;
   calls: bigint;
   totalNs: bigint;
+  /** Mean inclusive duration of one call. */
+  meanNs: bigint;
   selfNs: bigint;
   p99Ns: bigint;
   allocBytes: bigint;
@@ -24,6 +26,11 @@ export interface RoutineComparison {
 
 export interface ProfileComparison {
   rows: RoutineComparison[];
+  /** Time during which at least one retained run was active; 0 without runs. */
+  baselineWallNs: bigint;
+  candidateWallNs: bigint;
+  baselineRuns: number;
+  candidateRuns: number;
   baselineSelfNs: bigint;
   candidateSelfNs: bigint;
   baselineCalls: bigint;
@@ -35,7 +42,7 @@ export interface ProfileComparison {
   warnings: string[];
 }
 
-interface MutableMeasurement extends Omit<RoutineMeasurement, 'p99Ns'> {
+interface MutableMeasurement extends Omit<RoutineMeasurement, 'p99Ns' | 'meanNs'> {
   buckets: Map<bigint, bigint>;
 }
 
@@ -98,10 +105,33 @@ export function aggregateRoutines(index: ProfileIndex): Map<string, RoutineMeasu
     line: row.line,
     calls: row.calls,
     totalNs: row.totalNs,
+    meanNs: row.calls === 0n ? 0n : row.totalNs / row.calls,
     selfNs: row.selfNs,
     p99Ns: percentile(row.buckets, row.calls, 99n),
     allocBytes: row.allocBytes,
   }]));
+}
+
+/**
+ * Time during which at least one retained run was active. Self times of threads
+ * that work at once add up, so they hide what running in parallel gained.
+ */
+export function wallNs(index: ProfileIndex): bigint {
+  const intervals = index.profile.roots
+    .map(root => {
+      const start = asBigInt(root.t_start_ns);
+      return [start, start + asBigInt(root.duration_ns)] as const;
+    })
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  let total = 0n;
+  let reached = 0n;
+  for (const [start, end] of intervals) {
+    const from = start > reached ? start : reached;
+    if (end <= from) continue;
+    total += end - from;
+    reached = end;
+  }
+  return total;
 }
 
 export function relativeDelta(baseline: bigint, candidate: bigint): number | null {
@@ -135,8 +165,14 @@ export function compareProfiles(baseline: ProfileIndex, candidate: ProfileIndex)
   if (baseline.profile.meta.program !== candidate.profile.meta.program) warnings.push(`Programs differ: ${baseline.profile.meta.program} vs ${candidate.profile.meta.program}.`);
   if (asNumber(baseline.profile.meta.capture.sample_rate) !== asNumber(candidate.profile.meta.capture.sample_rate)) warnings.push('Sampling rates differ; call counts and aggregate costs may not be directly comparable.');
   if (!baseline.profile.meta.capture.snapshot_complete || !candidate.profile.meta.capture.snapshot_complete) warnings.push('At least one snapshot is incomplete. Interpret aggregate deltas with care.');
+  if (baseline.profile.roots.length !== candidate.profile.roots.length) warnings.push(`The profiles hold ${baseline.profile.roots.length} and ${candidate.profile.roots.length} runs, so their elapsed times may cover different work.`);
+  if (asNumber(baseline.profile.meta.capture.evicted_roots) || asNumber(candidate.profile.meta.capture.evicted_roots)) warnings.push('The recording limit evicted runs; elapsed time covers only the retained ones.');
   return {
     rows,
+    baselineWallNs: wallNs(baseline),
+    candidateWallNs: wallNs(candidate),
+    baselineRuns: baseline.profile.roots.length,
+    candidateRuns: candidate.profile.roots.length,
     baselineSelfNs: baseline.totalSelfNs,
     candidateSelfNs: candidate.totalSelfNs,
     baselineCalls: baseline.totalCalls,

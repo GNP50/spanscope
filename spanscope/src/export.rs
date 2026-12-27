@@ -71,6 +71,10 @@ pub fn flush() -> Result<PathBuf, ExportError> {
 }
 
 fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
+    #[cfg(feature = "io-tracker")]
+    let _io_pause = crate::io::Pause::new();
+    #[cfg(feature = "sampler")]
+    let _sampler_pause = crate::sampler::Pause::new();
     let config = crate::config::configured().ok_or(ExportError::NotInitialized)?;
     let _lock = FLUSH_LOCK
         .lock()
@@ -103,6 +107,10 @@ fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
 /// Destinations that are not regular files, such as `/dev/stdout` or a named
 /// pipe, are written to directly.
 pub fn write_snapshot(snapshot: &Snapshot, config: &Config) -> Result<PathBuf, ExportError> {
+    #[cfg(feature = "io-tracker")]
+    let _io_pause = crate::io::Pause::new();
+    #[cfg(feature = "sampler")]
+    let _sampler_pause = crate::sampler::Pause::new();
     let view = ExportView::new(snapshot, config);
     match destination(&config.output)? {
         Destination::File(path) => write_atomically(&path, config.overwrite, |file| {
@@ -325,6 +333,8 @@ impl<'a> ExportView<'a> {
             ("object-tracking", cfg!(feature = "object-tracking")),
             ("memo", cfg!(feature = "memo")),
             ("dataflow", cfg!(feature = "dataflow")),
+            ("io-tracker", cfg!(feature = "io-tracker")),
+            ("sampler", cfg!(feature = "sampler")),
         ] {
             if on {
                 features.push(name.to_owned());
@@ -352,6 +362,7 @@ impl<'a> ExportView<'a> {
                 pending_threads: self.snapshot.pending_threads.clone(),
                 rss_supported: self.snapshot.rss_supported,
                 heap_tracked: self.snapshot.heap_tracked,
+                span_cost: span_cost(self.snapshot.span_cost),
             },
         }
     }
@@ -374,6 +385,47 @@ impl<'a> ExportView<'a> {
                     && span.tags == tags
             })
             .map(|span| span.id)
+    }
+
+    #[cfg(feature = "sampler")]
+    fn sampling(&self, analysis: &mut profile::Analysis) {
+        let traced = self
+            .snapshot
+            .spans
+            .iter()
+            .filter(|span| !span.function.is_empty())
+            .map(|span| crate::sampler::Traced {
+                span: self.old_to_new[span.id as usize],
+                function: span.function,
+                file: span.file,
+            })
+            .collect::<Vec<_>>();
+        let stacks = self
+            .snapshot
+            .sampling
+            .iter()
+            .map(|(path, frames, count)| {
+                let path = path.as_ref().map(|path| remap(path, &self.old_to_new));
+                (path.map(Into::into), frames.clone(), *count)
+            })
+            .collect::<Vec<_>>();
+        crate::sampler::extend(
+            analysis,
+            &self.spans,
+            &stacks,
+            self.snapshot.sampler,
+            &traced,
+        );
+    }
+
+    /// Durations by declared input size, under the exported span IDs.
+    fn sizes(&self) -> BTreeMap<u32, crate::growth::Sizes> {
+        let mut sizes = BTreeMap::<u32, crate::growth::Sizes>::new();
+        for (span, observed) in &self.snapshot.sizes {
+            let span = self.old_to_new[*span as usize];
+            sizes.entry(span).or_default().merge(observed);
+        }
+        sizes
     }
 
     fn memo(&self) -> Option<profile::Memo> {
@@ -401,7 +453,7 @@ impl<'a> ExportView<'a> {
             p50_ns: stats.percentile(50, 100), p90_ns: stats.percentile(90, 100),
             p99_ns: stats.percentile(99, 100), self_ns: stats.self_ns,
             self_time_kind: if stats.polls > 0 { profile::SelfTimeKind::Active } else { profile::SelfTimeKind::Synchronous },
-            active_ns: stats.active_ns, poll_count: stats.polls, cancelled: stats.cancelled,
+            overhead_ns: stats.overhead_ns, active_ns: stats.active_ns, poll_count: stats.polls, cancelled: stats.cancelled,
             alloc_bytes: stats.alloc_bytes, allocs: stats.allocs,
             histogram: profile::Histogram {
                 algorithm: "log2_16".into(),
@@ -778,6 +830,7 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
         mean_ns: chain.mean_ns,
         m2_ns2: chain.m2_ns2,
         self_ns: chain.self_ns,
+        overhead_ns: chain.overhead_ns,
         cancelled: chain.cancelled,
         active_ns: chain.active_ns,
         polls: chain.poll_count,
@@ -797,6 +850,15 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
             peak_buckets: chain.peak_histogram.iter().copied().collect(),
         },
     }
+}
+
+fn span_cost(cost: crate::runtime::SpanCost) -> Option<profile::SpanCost> {
+    (cost != crate::runtime::SpanCost::default()).then_some(profile::SpanCost {
+        inner_ns: cost.inner_ns,
+        outer_ns: cost.outer_ns,
+        root_inner_ns: cost.root_inner_ns,
+        root_outer_ns: cost.root_outer_ns,
+    })
 }
 
 fn chain_memory(memory: &MemoryStats) -> profile::ChainMemory {
@@ -899,8 +961,27 @@ impl Serialize for ExportView<'_> {
             .collect::<Vec<_>>();
         threads.sort_by_key(|thread| thread.id);
         output.serialize_field("threads", &threads)?;
-        #[allow(unused_mut)]
         let mut analysis = crate::analysis::analyze(&self.spans, &self.chains, &self.graph);
+        let cost = self.snapshot.span_cost;
+        let span_cost_ns = if self.snapshot.roots.is_empty() {
+            cost.inner_ns + cost.outer_ns
+        } else {
+            cost.root_inner_ns + cost.root_outer_ns
+        };
+        crate::analysis::tracing_cost(&mut analysis, &self.spans, &self.chains, span_cost_ns);
+        let sizes = self.sizes();
+        crate::growth::extend(&mut analysis, &self.spans, &sizes);
+        #[cfg(feature = "io-tracker")]
+        {
+            let mut calls = BTreeMap::<Vec<u32>, crate::io::Calls>::new();
+            for (path, observed) in &self.snapshot.io {
+                let path = remap(path, &self.old_to_new);
+                calls.entry(path).or_default().merge(observed);
+            }
+            crate::io::extend(&mut analysis, &self.spans, &self.chains, &calls);
+        }
+        #[cfg(feature = "sampler")]
+        self.sampling(&mut analysis);
         #[cfg(feature = "ml")]
         crate::ml::extend(
             &mut analysis,

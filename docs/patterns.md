@@ -11,3 +11,5 @@ With the `ml` feature, export adds statistical sections to `analysis.sections` a
 | `object_churn` | robust z of version counts within each tracked type | Instances that change far more than their peers |
 
 Everything is deterministic and dependency-free, runs offline at export, and reports `insufficient_data` when there are too few runs. Try `cargo run -p spanscope --features ml,object-tracking --example ml_patterns`.
+
+The `complexity` section relates whole runs to a metric. To see how single calls of one function grow, declare the size of its input instead; it needs no feature beyond `enabled`. See [Find hidden costs](hidden-costs.md#growth-with-the-input).

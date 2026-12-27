@@ -7,10 +7,11 @@ import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard } from '../ui/
 
 const CLASS_LABEL: Record<PairClass, string> = {
   independent_observed: 'independent_observed',
+  likely_independent: 'likely_independent',
   conflict: 'conflict',
   unknown: 'unknown',
 };
-const CLASSES: PairClass[] = ['conflict', 'unknown', 'independent_observed'];
+const CLASSES: PairClass[] = ['conflict', 'unknown', 'likely_independent', 'independent_observed'];
 
 const dataName = (data: SharedData) => (data.name ? `${data.name}: ${shortType(data.type)}` : shortType(data.type));
 const speedup = (value: number) => `×${value.toFixed(2)}`;
@@ -22,13 +23,14 @@ function pairReason(index: ProfileIndex, pair: ParallelPair): string {
     const through = pair.through.map(span => shortName(spanName(index, span)));
     return `${data.join(', ') || 'ordered by other calls'}${through.length ? ` · through ${through.join(', ')}` : ''}`;
   }
-  if (pair.class === 'unknown') {
+  if (pair.class !== 'independent_observed') {
     const reasons = [
       pair.incompleteCases ? `incomplete data flow in ${formatInteger(pair.incompleteCases)} cases, such as a function without flow` : '',
       pair.uncertainCases ? `only a weak or approximate match in ${formatInteger(pair.uncertainCases)}` : '',
       pair.unprovenCases ? `causal evidence missing in ${formatInteger(pair.unprovenCases)}` : '',
     ].filter(Boolean);
-    return reasons.join(' · ') || 'the evidence is incomplete';
+    const doubts = reasons.join(' · ') || 'the evidence is incomplete';
+    return pair.class === 'likely_independent' ? `no conflict in any case, but ${doubts}` : doubts;
   }
   const common = pair.shared.map(dataName).join(', ');
   return `no conflict in any case${common ? ` · in common: ${common}` : ''}${pair.untracedCases ? ` · untraced input in ${formatInteger(pair.untracedCases)}` : ''}`;
@@ -99,6 +101,7 @@ function GroupTable({ index, data }: { index: ProfileIndex; data: ParallelismDat
             <th scope="col">Called by</th>
             <th scope="col">Cases</th>
             <th scope="col">In conflict</th>
+            <th scope="col" title="Cases of its pairs whose data evidence is incomplete">In doubt</th>
             <th scope="col">Data in common</th>
             <th scope="col">Saving at most</th>
             {data.cores.map(cores => (
@@ -112,7 +115,7 @@ function GroupTable({ index, data }: { index: ProfileIndex; data: ParallelismDat
           {data.groups.map((group, position) => (
             <tr key={position} className={group.candidate ? 'parallel-candidate' : ''}>
               <td>
-                {group.candidate && <span className="parallel-badge badge-candidate">candidate</span>}
+                {group.candidate && <span className="parallel-badge badge-candidate">{group.doubtfulCases ? 'probable candidate' : 'candidate'}</span>}
                 {group.members.map(member => (
                   <div className="parallel-member" key={member.span}>
                     <EntityLink entity={{ kind: 'span', id: member.span }}>{member.name}</EntityLink>
@@ -134,6 +137,9 @@ function GroupTable({ index, data }: { index: ProfileIndex; data: ParallelismDat
               </td>
               <td>{formatInteger(group.cases)}</td>
               <td>{formatInteger(group.conflictingCases)}</td>
+              <td className={group.doubtfulCases ? 'warn' : ''}>
+                {group.doubtfulCases ? `${formatInteger(group.doubtfulCases)} of ${formatInteger(group.doubtfulOf)}` : 'none'}
+              </td>
               <td className="parallel-data">
                 {group.shared.map(dataName).join(', ') || 'none'}
                 {group.untracedCases > 0 && <small>untraced input in {formatInteger(group.untracedCases)} cases</small>}
@@ -248,10 +254,11 @@ export function Parallelism({ index }: { index: ProfileIndex }) {
     <div className="panel-stack">
       <div className="parallel-warning" role="note">
         <strong>Observed independence is not proof.</strong> This profile cannot see {data.blindSpots.join(', ')}. Check the code of a pair before
-        running it on two threads. Every time below is an upper bound: it ignores locks, the allocator, caches and the cost of threads.
+        running it on two threads, above all one marked probable: a few of its cases lack evidence. Every
+        time below is an upper bound: it ignores locks, the allocator, caches and the cost of threads.
       </div>
       <div className="stats-grid">
-        <StatCard label="Candidate groups" value={candidates.length} detail="Complete evidence, 10 or more cases, over 5% of the run" accent />
+        <StatCard label="Candidate groups" value={candidates.length} detail="10 or more cases, no conflict, over 5% of the run" accent />
         <StatCard
           label="Largest saving at most"
           value={best ? formatNs(best.savedNs) : '—'}
@@ -266,7 +273,7 @@ export function Parallelism({ index }: { index: ProfileIndex }) {
         />
       </div>
       <Panel eyebrow="SIBLING CALLS" title="Groups without an observed conflict" aside="Largest possible saving first · savings are summed over runs">
-        {data.groups.length ? <GroupTable index={index} data={data} /> : <Empty>No group of sibling calls ran without a conflict and with complete evidence.</Empty>}
+        {data.groups.length ? <GroupTable index={index} data={data} /> : <Empty>No group of sibling calls ran without a conflict and with enough evidence.</Empty>}
         {data.groupsOmitted > 0 && <Note>{formatInteger(data.groupsOmitted)} smaller groups are not in the profile.</Note>}
       </Panel>
       <Panel

@@ -7,6 +7,7 @@ import { useProfile } from './store';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { Chains } from './views/Chains';
 import { Compare } from './views/Compare';
+import { Costs } from './views/Costs';
 import { Dependencies } from './views/Dependencies';
 import { Flame } from './views/Flame';
 import { Insights } from './views/Insights';
@@ -35,6 +36,8 @@ function CurrentView({ view, index, chains, openBaseline }: { view: View; index:
       return <Insights index={index} />;
     case 'patterns':
       return <Patterns index={index} />;
+    case 'costs':
+      return <Costs index={index} />;
     case 'timeline':
       return <Timeline index={index} />;
     case 'routines':

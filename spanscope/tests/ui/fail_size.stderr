@@ -1,0 +1,11 @@
+error: size supports synchronous functions only
+ --> tests/ui/fail_size.rs:1:27
+  |
+1 | #[spanscope::trace(size = values.len())]
+  |                           ^^^^^^^^^^^^
+
+error: duplicate size option
+ --> tests/ui/fail_size.rs:6:30
+  |
+6 | #[spanscope::trace(size = 1, size = 2)]
+  |                              ^^^^^^^^

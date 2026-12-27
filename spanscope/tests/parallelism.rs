@@ -268,6 +268,57 @@ fn equal_small_results_prove_nothing() {
     assert_eq!(class(["s_second", "s_sink"]), "unknown");
 }
 
+#[trace(name = "l_first", flow)]
+fn l_first(values: &[u64]) -> u64 {
+    work(values, 31, 100).len() as u64
+}
+
+#[trace(name = "l_second", flow)]
+fn l_second(values: &[u64], hint: u64) -> Vec<u64> {
+    work(values, hint, 100)
+}
+
+#[trace(root, name = "nearly")]
+fn nearly(hint: u64) {
+    let values = (600..664).collect::<Vec<_>>();
+    l_first(&values);
+    l_second(&values, hint);
+}
+
+#[trace(root, name = "often_unclear")]
+fn often_unclear(hint: u64) {
+    let values = (700..764).collect::<Vec<_>>();
+    l_first(&values);
+    l_second(&values, hint);
+}
+
+#[test]
+fn one_doubtful_case_in_many_leaves_a_probable_candidate() {
+    // A hint of 64 could be the result of the first call, or a coincidence.
+    (0..40).for_each(|run| nearly(if run == 7 { 64 } else { 9 }));
+    (0..40).for_each(|run| often_unclear(if run % 8 == 7 { 64 } else { 9 }));
+    let profile = common::export();
+    let names = ["l_first", "l_second"];
+    let likely = pair(&profile, "nearly", names);
+    assert_eq!(likely["class"], "likely_independent");
+    assert_eq!(
+        (&likely["uncertain_cases"], &likely["cases"]),
+        (&1.into(), &40.into())
+    );
+    let group = groups(&profile, "nearly").next().unwrap();
+    assert_eq!(group["class"], "likely_independent");
+    assert_eq!(
+        (&group["doubtful_cases"], &group["doubtful_of"]),
+        (&1.into(), &40.into())
+    );
+    let insight = insights(&profile, "nearly").next().unwrap();
+    assert!(insight.title.contains("probably"), "{}", insight.title);
+    assert!(insight.explanation.contains("in 1 of 40 cases"));
+
+    assert_eq!(pair(&profile, "often_unclear", names)["class"], "unknown");
+    assert_eq!(groups(&profile, "often_unclear").count(), 0);
+}
+
 #[trace(name = "p_part", flow)]
 fn p_part(values: &[u64]) -> Vec<u64> {
     work(values, 29, 100)

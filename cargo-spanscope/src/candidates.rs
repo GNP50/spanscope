@@ -49,13 +49,15 @@ pub(crate) fn markdown(profile: &Profile) -> Option<String> {
     let mut output = String::from("## Calls without an observed data conflict\n\n");
     if candidates.is_empty() {
         output.push_str(
-            "No group of calls had complete evidence, at least 10 observed cases, and an \
-             estimated saving above 5% of its runs.\n",
+            "No group of calls had enough evidence (at most 5% of its cases in doubt), at least \
+             10 observed cases, and an estimated saving above 5% of its runs.\n",
         );
         return Some(output);
     }
-    output.push_str("| Calls | Caller | Cases | At most saved | Of active time | Shared data |\n");
-    output.push_str("| --- | --- | ---: | ---: | ---: | --- |\n");
+    output.push_str(
+        "| Calls | Caller | Cases | In doubt | At most saved | Of active time | Shared data |\n",
+    );
+    output.push_str("| --- | --- | ---: | ---: | ---: | ---: | --- |\n");
     for group in candidates.iter().take(MAX_CANDIDATES) {
         let members = list(group, "members")
             .iter()
@@ -75,9 +77,16 @@ pub(crate) fn markdown(profile: &Profile) -> Option<String> {
             .collect::<Vec<_>>()
             .join(", ");
         output.push_str(&format!(
-            "| {members} | {} | {} | {} | {:.1}% | {} |\n",
+            "| {members} | {} | {} | {} | {} | {:.1}% | {} |\n",
             cell(text(group, "parent")),
             number(group, "cases"),
+            match (
+                number(group, "doubtful_cases"),
+                number(group, "doubtful_of")
+            ) {
+                (0, _) => "none".to_owned(),
+                (doubtful, cases) => format!("{doubtful} of {cases}, only probable"),
+            },
             millis(number(group, "saved_ns")),
             group["root_share"].as_f64().unwrap_or(0.0) * 100.0,
             if shared.is_empty() { "none" } else { &shared },

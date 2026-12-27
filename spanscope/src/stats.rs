@@ -12,6 +12,7 @@ pub(crate) struct Stats {
     pub(crate) mean_ns: f64,
     pub(crate) m2_ns2: f64,
     pub(crate) self_ns: u64,
+    pub(crate) overhead_ns: u64,
     pub(crate) cancelled: u64,
     pub(crate) active_ns: u64,
     pub(crate) polls: u64,
@@ -214,6 +215,7 @@ impl Stats {
         self.min_ns = self.min_ns.min(other.min_ns);
         self.max_ns = self.max_ns.max(other.max_ns);
         self.self_ns = self.self_ns.saturating_add(other.self_ns);
+        self.overhead_ns = self.overhead_ns.saturating_add(other.overhead_ns);
         self.cancelled = self.cancelled.saturating_add(other.cancelled);
         self.active_ns = self.active_ns.saturating_add(other.active_ns);
         self.polls = self.polls.saturating_add(other.polls);
@@ -250,7 +252,7 @@ impl Stats {
     }
 }
 
-fn bucket_upper(value: u64) -> u64 {
+pub(crate) fn bucket_upper(value: u64) -> u64 {
     if value <= 16 {
         return value;
     }

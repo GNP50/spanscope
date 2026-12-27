@@ -232,6 +232,10 @@ export interface Chain {
    */
   min_ns: number;
   /**
+   * Estimated cost of tracing inside `active_ns`, from this call and its callees. `self_ns` already leaves it out.
+   */
+  overhead_ns?: number;
+  /**
    * Approximate median wall duration.
    */
   p50_ns: number;
@@ -534,9 +538,17 @@ export interface MemoProbe {
    */
   self_ns: number;
   /**
+   * Repeated calls that a small cache would have answered, by its size. The first entry, a cache of one, counts repetitions in a row.
+   */
+  small_caches?: MemoCache[];
+  /**
    * Probed span.
    */
   span: number;
+  /**
+   * Arguments with the most calls, first; only those seen more than once.
+   */
+  top_args?: MemoArgument[];
   /**
    * Inclusive wall time of all calls.
    */
@@ -545,6 +557,42 @@ export interface MemoProbe {
    * Calls with a new fingerprint after the distinct-fingerprint limit was reached.
    */
   untracked_calls: number;
+  [k: string]: unknown;
+}
+/**
+ * What a cache of the most recently used arguments would have answered.
+ */
+export interface MemoCache {
+  /**
+   * Entries of the cache, shared by all threads.
+   */
+  entries: number;
+  /**
+   * Calls it would have answered.
+   */
+  hits: number;
+  [k: string]: unknown;
+}
+/**
+ * One often repeated argument value of a probed span.
+ */
+export interface MemoArgument {
+  /**
+   * Calls with it.
+   */
+  calls: number;
+  /**
+   * 64-bit fingerprint in hexadecimal.
+   */
+  fingerprint: string;
+  /**
+   * Exclusive time of these calls.
+   */
+  self_ns: number;
+  /**
+   * Shortened `Debug` text; only with `memo_probe(values)`.
+   */
+  value?: string | null;
   [k: string]: unknown;
 }
 /**
@@ -606,7 +654,7 @@ export interface Capture {
    */
   heap_tracked?: boolean;
   /**
-   * Thread IDs without an acknowledged checkpoint for this epoch.
+   * Other threads inside a call that had not ended, so that it is missing.
    */
   pending_threads: number[];
   /**
@@ -622,9 +670,37 @@ export interface Capture {
    */
   sampled_out_roots: number;
   /**
-   * Whether all requested participants acknowledged this snapshot epoch.
+   * Whether no other thread was inside a call when the snapshot was taken.
    */
   snapshot_complete: boolean;
+  /**
+   * Cost of tracing that was left out of exclusive times; absent when it was not.
+   */
+  span_cost?: SpanCost | null;
+  [k: string]: unknown;
+}
+/**
+ * Estimated nanoseconds that tracing adds to one synchronous call, measured on empty calls at startup.
+ *
+ * Exclusive times leave it out. Inclusive times, percentiles, and intervals are raw clock readings and still contain it; see `Chain::overhead_ns`.
+ */
+export interface SpanCost {
+  /**
+   * Part inside the call's own duration.
+   */
+  inner_ns: number;
+  /**
+   * Part in the caller, around the call.
+   */
+  outer_ns: number;
+  /**
+   * `inner_ns` for calls under a root, which records their intervals too.
+   */
+  root_inner_ns: number;
+  /**
+   * `outer_ns` for calls under a root.
+   */
+  root_outer_ns: number;
   [k: string]: unknown;
 }
 /**

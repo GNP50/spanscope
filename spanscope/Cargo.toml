@@ -23,6 +23,8 @@ ml = ["enabled"]
 viewer = ["enabled"]
 object-tracking = ["enabled", "spanscope-macros/object-tracking"]
 dataflow = ["enabled", "spanscope-macros/dataflow"]
+io-tracker = ["enabled"]
+sampler = ["enabled", "dep:backtrace"]
 memo = ["spanscope-macros/memo"]
 
 [dependencies]
@@ -32,6 +34,8 @@ serde_json = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 flate2 = { version = "1.1.10", optional = true }
 libc = { version = "0.2.189", optional = true }
+# 0.3.77 needs a newer compiler than the MSRV.
+backtrace = { version = ">=0.3.75, <0.3.77", optional = true }
 
 [dev-dependencies]
 trybuild.workspace = true
@@ -81,6 +85,10 @@ required-features = ["object-tracking"]
 [[example]]
 name = "independent_branches"
 required-features = ["dataflow", "object-tracking"]
+
+[[example]]
+name = "hidden_costs"
+required-features = ["io-tracker", "sampler"]
 
 [[test]]
 name = "profile_contract"

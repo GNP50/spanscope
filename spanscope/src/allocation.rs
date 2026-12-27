@@ -1,5 +1,4 @@
 //! Opt-in heap accounting: allocations, deallocations, net balance and peak.
-//! This is the only unsafe runtime module.
 #![allow(unsafe_code)]
 
 use std::alloc::{GlobalAlloc, Layout};

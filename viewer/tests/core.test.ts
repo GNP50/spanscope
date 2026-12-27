@@ -3,7 +3,7 @@ import fixture from '../fixtures/example.json';
 import asyncFixture from '../../spanscope/tests/fixtures/async-partial.json';
 import { asBigInt, buildCriticalPath, buildFlame, filterChains, layoutFlame, parseLosslessJson, validateAndIndex } from '../src/model';
 import { metricNames, summarizeRoutines } from '../src/model/routines';
-import { compareProfiles } from '../src/model/comparison';
+import { compareProfiles, wallNs } from '../src/model/comparison';
 
 describe('lossless parser', () => {
   it('preserves unsafe positive and negative counters without altering strings', () => {
@@ -92,6 +92,22 @@ describe('profile comparison', () => {
     expect(comparison.regressions).toBe(1);
     expect(comparison.added).toBe(0);
     expect(comparison.removed).toBe(0);
+  });
+  it('counts overlapping runs once in the elapsed time', () => {
+    const withRuns = (starts: number[]) => {
+      const profile = structuredClone(fixture);
+      const [run] = profile.roots;
+      profile.roots = starts.map((start, at) => ({ ...structuredClone(run), uid: `run-${at}`, t_start_ns: start, duration_ns: 100 }));
+      return validateAndIndex(profile);
+    };
+    expect(wallNs(withRuns([50, 1_000, 0]))).toBe(250n);
+    expect(wallNs(withRuns([0, 10, 20]))).toBe(120n);
+    expect(wallNs(withRuns([]))).toBe(0n);
+    const comparison = compareProfiles(withRuns([0, 100, 200]), withRuns([0, 0, 0]));
+    expect([comparison.baselineWallNs, comparison.candidateWallNs]).toEqual([300n, 100n]);
+    expect(comparison.baselineSelfNs).toBe(comparison.candidateSelfNs);
+    expect(comparison.warnings).toEqual([]);
+    expect(compareProfiles(withRuns([0]), withRuns([0, 100])).warnings[0]).toContain('1 and 2 runs');
   });
 });
 

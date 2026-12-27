@@ -21,6 +21,12 @@ fn descent() {
 
 #[test]
 fn recursion_past_the_limit_is_counted_at_the_last_level() {
+    // With raw exclusive times, the sum below is exact.
+    ConfigBuilder::new()
+        .subtract_overhead(false)
+        .auto_flush(false)
+        .init()
+        .unwrap();
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(descent)

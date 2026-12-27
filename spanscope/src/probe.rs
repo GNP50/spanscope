@@ -8,13 +8,23 @@
 use crate::memo::MemoKey;
 use crate::profile;
 use crate::runtime::{SpanDescriptor, SpanGuard};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::fmt::{self, Debug, Write};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 /// Distinct argument fingerprints retained per probe; later new ones are counted only.
 pub(crate) const MAX_FINGERPRINTS: usize = 100_000;
+
+/// Sizes of the caches simulated for each probe, increasing.
+const CACHES: [usize; 3] = [1, 16, 64];
+const RECENT: usize = CACHES[CACHES.len() - 1];
+const MAX_TOP: usize = 10;
+/// Calls with the same arguments before their text is worth keeping.
+const VALUE_AFTER: u64 = 2;
+const MAX_VALUES: usize = 10_000;
+const MAX_VALUE_BYTES: usize = 120;
 
 static PROBES: Mutex<Vec<&'static MemoProbe>> = Mutex::new(Vec::new());
 
@@ -27,9 +37,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Deterministic 64-bit fingerprint of a value's memo key.
 pub fn memo_fingerprint<T: MemoKey + ?Sized>(value: &T) -> u64 {
     // Fixed keys: the same value has the same fingerprint for the whole run.
-    let mut hasher = std::hash::DefaultHasher::new();
-    value.memo_key().hash(&mut hasher);
-    hasher.finish()
+    crate::runtime::uncharged(|| {
+        let mut hasher = std::hash::DefaultHasher::new();
+        value.memo_key().hash(&mut hasher);
+        hasher.finish()
+    })
 }
 
 #[derive(Default)]
@@ -41,6 +53,7 @@ struct Entry {
     self_ns: u64,
     result: Option<u64>,
     inconsistent_calls: u64,
+    value: Option<String>,
 }
 
 #[derive(Default)]
@@ -50,6 +63,42 @@ struct State {
     total_ns: u64,
     self_ns: u64,
     entries: BTreeMap<u64, Entry>,
+    /// Latest distinct arguments, most recently used first.
+    recent: VecDeque<u64>,
+    hits: [u64; CACHES.len()],
+    values: usize,
+}
+
+impl State {
+    /// Looks the arguments up in every simulated cache, then stores them.
+    fn simulate_caches(&mut self, arguments: u64) {
+        let position = self.recent.iter().position(|&recent| recent == arguments);
+        if let Some(position) = position {
+            for (hits, size) in self.hits.iter_mut().zip(CACHES) {
+                *hits += u64::from(position < size);
+            }
+            self.recent.remove(position);
+        }
+        self.recent.truncate(RECENT - 1);
+        self.recent.push_front(arguments);
+    }
+}
+
+/// Keeps the start of a `Debug` text and stops the formatting after it.
+#[derive(Default)]
+struct Shortened(String);
+
+impl Write for Shortened {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for character in text.chars() {
+            if self.0.len() + character.len_utf8() > MAX_VALUE_BYTES {
+                self.0.push('…');
+                return Err(fmt::Error);
+            }
+            self.0.push(character);
+        }
+        Ok(())
+    }
 }
 
 /// Per-span probe state in static storage.
@@ -80,6 +129,31 @@ impl MemoProbe {
     }
 }
 
+/// Keeps the text of arguments that repeat, before the body can change them.
+pub fn probe_value(probe: &'static MemoProbe, fingerprint: u64, arguments: &dyn Debug) {
+    #[cfg(feature = "alloc-tracker")]
+    let _pause = crate::allocation::Pause::new();
+    crate::runtime::uncharged(|| {
+        let wanted = lock(&probe.state).as_ref().is_some_and(|state| {
+            let entry = state.entries.get(&fingerprint);
+            state.values < MAX_VALUES
+                && entry.is_some_and(|entry| entry.calls >= VALUE_AFTER && entry.value.is_none())
+        });
+        if !wanted {
+            return;
+        }
+        // Formatting runs code of the program, so no lock is held meanwhile.
+        let mut text = Shortened::default();
+        let _ = write!(text, "{arguments:?}");
+        if let Some(state) = lock(&probe.state).as_mut() {
+            if let Some(entry) = state.entries.get_mut(&fingerprint) {
+                entry.value = Some(text.0);
+                state.values += 1;
+            }
+        }
+    });
+}
+
 /// Records one completed call; called before the span guard drops.
 pub fn probe_record(
     probe: &'static MemoProbe,
@@ -92,12 +166,22 @@ pub fn probe_record(
     };
     #[cfg(feature = "alloc-tracker")]
     let _pause = crate::allocation::Pause::new();
+    crate::runtime::uncharged(|| observe(probe, (total_ns, self_ns), arguments, result));
+}
+
+fn observe(
+    probe: &'static MemoProbe,
+    (total_ns, self_ns): (u64, u64),
+    arguments: u64,
+    result: Option<u64>,
+) {
     probe.register();
     let mut state = lock(&probe.state);
     let state = state.get_or_insert_with(State::default);
     state.calls += 1;
     state.total_ns = state.total_ns.saturating_add(total_ns);
     state.self_ns = state.self_ns.saturating_add(self_ns);
+    state.simulate_caches(arguments);
     if !state.entries.contains_key(&arguments) && state.entries.len() >= MAX_FINGERPRINTS {
         state.untracked_calls += 1;
         return;
@@ -113,6 +197,64 @@ pub fn probe_record(
     entry.calls += 1;
     entry.total_ns = entry.total_ns.saturating_add(total_ns);
     entry.self_ns = entry.self_ns.saturating_add(self_ns);
+}
+
+fn top(entries: &BTreeMap<u64, Entry>) -> Vec<profile::MemoArgument> {
+    let mut repeated = entries
+        .iter()
+        .filter(|(_, entry)| entry.calls > 1)
+        .collect::<Vec<_>>();
+    repeated.sort_by_key(|(fingerprint, entry)| (std::cmp::Reverse(entry.calls), **fingerprint));
+    repeated
+        .into_iter()
+        .take(MAX_TOP)
+        .map(|(fingerprint, entry)| profile::MemoArgument {
+            fingerprint: format!("{fingerprint:016x}"),
+            calls: entry.calls,
+            self_ns: entry.self_ns,
+            value: entry.value.clone(),
+        })
+        .collect()
+}
+
+/// The cheapest cache that keeps most of what an unbounded one would save.
+fn cache_advice(probe: &profile::MemoProbe) -> String {
+    const ENOUGH: f64 = 0.9;
+    let share = |hits: u64| hits as f64 / probe.repeated_calls.max(1) as f64;
+    let mut caches = probe.small_caches.iter();
+    let mut advice = match caches.find(|cache| share(cache.hits) >= ENOUGH) {
+        Some(cache) if cache.entries == 1 => format!(
+            "{:.0}% of the repetitions follow the same call directly: remembering the last \
+             result is enough.",
+            share(cache.hits) * 100.0
+        ),
+        Some(cache) => format!(
+            "A cache of the {} most recent arguments would answer {:.0}% of the repetitions; \
+             remembering only the last one, {:.0}%.",
+            cache.entries,
+            share(cache.hits) * 100.0,
+            share(probe.small_caches[0].hits) * 100.0
+        ),
+        None => format!(
+            "Repetitions are far apart: even {RECENT} entries would answer only {:.0}% of them.",
+            share(probe.small_caches.last().map_or(0, |cache| cache.hits)) * 100.0
+        ),
+    };
+    if let Some(top) = probe.top_args.first() {
+        let of_calls = top.calls as f64 / probe.calls.max(1) as f64;
+        if of_calls >= 0.1 {
+            let value = match &top.value {
+                Some(value) => format!(" ({value})"),
+                None => String::new(),
+            };
+            let _ = write!(
+                advice,
+                " The most frequent arguments{value} make up {:.0}% of the calls.",
+                of_calls * 100.0
+            );
+        }
+    }
+    advice
 }
 
 /// Aggregated probe observations keyed by descriptor identity (file, line, name).
@@ -136,6 +278,15 @@ pub(crate) fn snapshot() -> Vec<(&'static SpanDescriptor, profile::MemoProbe)> {
                 results_checked: probe.results,
                 inconsistent_args: 0,
                 inconsistent_calls: 0,
+                small_caches: CACHES
+                    .iter()
+                    .zip(state.hits)
+                    .map(|(&entries, hits)| profile::MemoCache {
+                        entries: entries as u32,
+                        hits,
+                    })
+                    .collect(),
+                top_args: top(&state.entries),
             };
             for entry in state.entries.values() {
                 summary.repeated_calls += entry.calls - 1;
@@ -188,6 +339,8 @@ pub(crate) fn insights(
             "results_checked": probe.results_checked,
             "inconsistent_args": probe.inconsistent_args,
             "inconsistent_calls": probe.inconsistent_calls,
+            "small_caches": probe.small_caches,
+            "top_args": probe.top_args,
         });
         let counts = format!(
             "{} calls, {} distinct argument fingerprints, repeated fraction {:.3}; \
@@ -232,8 +385,9 @@ pub(crate) fn insights(
             },
             title: format!("{name} is a memoization candidate"),
             explanation: format!(
-                "{counts} {results} Fingerprints are 64-bit hashes, so this is a hint: \
-                 check purity (for example with #[memo] verify mode) before caching."
+                "{counts} {} {results} Fingerprints are 64-bit hashes, so this is a hint: \
+                 check purity (for example with #[memo] verify mode) before caching.",
+                cache_advice(probe)
             ),
             evidence,
             data,

@@ -83,9 +83,9 @@ pub struct Capture {
     pub evicted_roots: u64,
     /// Records lost to overflow or other diagnosed collection failures.
     pub dropped_records: u64,
-    /// Whether all requested participants acknowledged this snapshot epoch.
+    /// Whether no other thread was inside a call when the snapshot was taken.
     pub snapshot_complete: bool,
-    /// Thread IDs without an acknowledged checkpoint for this epoch.
+    /// Other threads inside a call that had not ended, so that it is missing.
     pub pending_threads: Vec<u32>,
     /// RSS capability; zero RSS alone never indicates support.
     pub rss_supported: bool,
@@ -93,6 +93,31 @@ pub struct Capture {
     /// optional `memory` sections of chains and roots are present.
     #[serde(default, skip_serializing_if = "is_false")]
     pub heap_tracked: bool,
+    /// Cost of tracing that was left out of exclusive times; absent when it was not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_cost: Option<SpanCost>,
+}
+
+/// Estimated nanoseconds that tracing adds to one synchronous call, measured on
+/// empty calls at startup.
+///
+/// Exclusive times leave it out. Inclusive times, percentiles, and intervals are
+/// raw clock readings and still contain it; see `Chain::overhead_ns`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SpanCost {
+    /// Part inside the call's own duration.
+    pub inner_ns: u64,
+    /// Part in the caller, around the call.
+    pub outer_ns: u64,
+    /// `inner_ns` for calls under a root, which records their intervals too.
+    pub root_inner_ns: u64,
+    /// `outer_ns` for calls under a root.
+    pub root_outer_ns: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 fn is_false(value: &bool) -> bool {
@@ -150,6 +175,10 @@ pub struct Chain {
     pub p99_ns: u64,
     /// Exclusive active execution time; see `self_time_kind`.
     pub self_ns: u64,
+    /// Estimated cost of tracing inside `active_ns`, from this call and its
+    /// callees. `self_ns` already leaves it out.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub overhead_ns: u64,
     /// Meaning of `self_ns`; wall time is not additive across concurrent tasks.
     pub self_time_kind: SelfTimeKind,
     /// Inclusive active time, excluding suspension between future polls.
@@ -728,6 +757,38 @@ pub struct MemoProbe {
     pub inconsistent_args: u64,
     /// Repeated calls whose result differed from the first call with the same arguments.
     pub inconsistent_calls: u64,
+    /// Repeated calls that a small cache would have answered, by its size. The first
+    /// entry, a cache of one, counts repetitions in a row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub small_caches: Vec<MemoCache>,
+    /// Arguments with the most calls, first; only those seen more than once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_args: Vec<MemoArgument>,
+}
+
+/// What a cache of the most recently used arguments would have answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MemoCache {
+    /// Entries of the cache, shared by all threads.
+    pub entries: u32,
+    /// Calls it would have answered.
+    pub hits: u64,
+}
+
+/// One often repeated argument value of a probed span.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MemoArgument {
+    /// 64-bit fingerprint in hexadecimal.
+    pub fingerprint: String,
+    /// Calls with it.
+    pub calls: u64,
+    /// Exclusive time of these calls.
+    pub self_ns: u64,
+    /// Shortened `Debug` text; only with `memo_probe(values)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// Tracked instances, field counters, and access sites from `#[trace(track(...))]`.

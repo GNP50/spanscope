@@ -31,6 +31,16 @@ describe('parallelism section', () => {
     profile.analysis.sections.parallelism.data.pairs[0].class = 'something_else';
     expect(parseParallelism(validateAndIndex(profile))!.pairs[0].class).toBe('unknown');
   });
+  it('keeps the doubts of a probable group', () => {
+    const profile = structuredClone(parallelFixture) as unknown as { analysis: { sections: { parallelism: { data: { pairs: { class: string }[]; groups: Record<string, unknown>[] } } } } };
+    const section = profile.analysis.sections.parallelism.data;
+    section.pairs[0].class = 'likely_independent';
+    Object.assign(section.groups[0], { class: 'likely_independent', doubtful_cases: 1, doubtful_of: 432 });
+    const parsed = parseParallelism(validateAndIndex(profile))!;
+    expect(parsed.pairs[0].class).toBe('likely_independent');
+    expect(parsed.groups[0]).toMatchObject({ doubtfulCases: 1, doubtfulOf: 432 });
+    expect(data.groups[0].doubtfulCases).toBe(0);
+  });
   it('survives malformed section data', () => {
     const profile = structuredClone(parallelFixture) as unknown as { analysis: { sections: { parallelism: { data: unknown } } } };
     profile.analysis.sections.parallelism.data = { roots: [null], groups: 'x', pairs: [{}] };

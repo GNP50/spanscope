@@ -37,6 +37,10 @@ pub struct Config {
     pub sample_rate: f64,
     /// Number of retained completed roots. A fixed byte budget can lower it.
     pub max_roots: usize,
+    /// Leave the estimated cost of tracing out of exclusive times.
+    pub subtract_overhead: bool,
+    /// Call stacks taken per second with the `sampler` feature; 0 turns it off.
+    pub sampler_rate: u32,
     /// Register a best-effort normal-exit flush hook.
     pub auto_flush: bool,
     /// Atomically replace a previous output file.
@@ -68,6 +72,8 @@ pub struct ConfigBuilder {
     format: Option<OutputFormat>,
     sample_rate: Option<f64>,
     max_roots: Option<usize>,
+    subtract_overhead: Option<bool>,
+    sampler_rate: Option<u32>,
     auto_flush: Option<bool>,
     overwrite: Option<bool>,
     program: Option<String>,
@@ -86,6 +92,18 @@ pub(crate) fn initialization_lock() -> MutexGuard<'static, ()> {
 
 pub(crate) fn configured() -> Option<&'static Config> {
     CONFIG.get()
+}
+
+/// The setting in force for a process that may not have called `init`.
+pub(crate) fn subtract_overhead() -> bool {
+    const KEY: &str = "SPANSCOPE_SUBTRACT_OVERHEAD";
+    configured().map_or_else(
+        || {
+            let value = env_value(KEY).ok().flatten();
+            value.is_none_or(|value| parse_bool(&value, KEY).unwrap_or(true))
+        },
+        |config| config.subtract_overhead,
+    )
 }
 
 fn env_value(key: &str) -> Result<Option<String>, ConfigError> {
@@ -131,6 +149,19 @@ impl ConfigBuilder {
     /// Sets the bounded root history size.
     pub fn max_roots(mut self, limit: usize) -> Self {
         self.max_roots = Some(limit);
+        self
+    }
+
+    /// Leaves the estimated cost of tracing out of exclusive times, or keeps it in.
+    pub fn subtract_overhead(mut self, enabled: bool) -> Self {
+        self.subtract_overhead = Some(enabled);
+        self
+    }
+
+    /// Sets how many call stacks the `sampler` feature takes per second, at most
+    /// 1000. The default is 250; 0 turns the sampler off.
+    pub fn sampler_rate(mut self, hertz: u32) -> Self {
+        self.sampler_rate = Some(hertz);
         self
     }
 
@@ -200,6 +231,20 @@ impl ConfigBuilder {
                 .transpose()?
                 .unwrap_or(10_000),
         };
+        let sampler_rate = match self.sampler_rate {
+            Some(value) => value,
+            None => env_value("SPANSCOPE_SAMPLER_RATE")?
+                .map(|value| {
+                    value
+                        .parse()
+                        .map_err(|_| ConfigError("invalid SPANSCOPE_SAMPLER_RATE".into()))
+                })
+                .transpose()?
+                .unwrap_or(250),
+        };
+        if sampler_rate > 1_000 {
+            return Err(ConfigError("sampler_rate must be at most 1000".into()));
+        }
         let boolean = |override_value: Option<bool>, key, default| -> Result<bool, ConfigError> {
             match override_value {
                 Some(value) => Ok(value),
@@ -229,6 +274,12 @@ impl ConfigBuilder {
             format,
             sample_rate,
             max_roots,
+            sampler_rate,
+            subtract_overhead: boolean(
+                self.subtract_overhead,
+                "SPANSCOPE_SUBTRACT_OVERHEAD",
+                true,
+            )?,
             auto_flush: boolean(self.auto_flush, "SPANSCOPE_AUTO_FLUSH", true)?,
             overwrite: boolean(self.overwrite, "SPANSCOPE_OVERWRITE", true)?,
             program: match self.program {
@@ -261,16 +312,21 @@ impl ConfigBuilder {
         if config.auto_flush {
             crate::export::register_exit_hook()?;
         }
+        #[cfg(feature = "sampler")]
+        let sampler_rate = config.sampler_rate;
         CONFIG
             .set(config)
-            .map_err(|_| ConfigError("spanscope was already initialized".into()))
+            .map_err(|_| ConfigError("spanscope was already initialized".into()))?;
+        #[cfg(feature = "sampler")]
+        crate::sampler::start(sampler_rate);
+        Ok(())
     }
 }
 
 /// Parses `--spanscope-*` flags and returns all unrecognized arguments unchanged.
 ///
 /// Supported flags are `output`, `format`, `sample-rate`, `max-roots`,
-/// `auto-flush`, `overwrite`, `program`, `version`, and `git-sha`. Values may
+/// `subtract-overhead`, `sampler-rate`, `auto-flush`, `overwrite`, `program`, `version`, and `git-sha`. Values may
 /// follow `=` or the flag in the next argument. `--` ends profiler parsing.
 pub fn init_from_args<I, S>(args: I) -> Result<Vec<String>, ConfigError>
 where
@@ -312,6 +368,12 @@ where
                 value
                     .parse()
                     .map_err(|_| ConfigError("invalid max-roots".into()))?,
+            ),
+            "subtract-overhead" => builder.subtract_overhead(parse_bool(&value, key)?),
+            "sampler-rate" => builder.sampler_rate(
+                value
+                    .parse()
+                    .map_err(|_| ConfigError("invalid sampler-rate".into()))?,
             ),
             "auto-flush" => builder.auto_flush(parse_bool(&value, key)?),
             "overwrite" => builder.overwrite(parse_bool(&value, key)?),

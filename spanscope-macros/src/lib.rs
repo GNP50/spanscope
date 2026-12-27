@@ -112,12 +112,14 @@ mod enabled {
         has_track: bool,
         probe: Option<Probe>,
         flow: Option<Flow>,
+        size: Option<Expr>,
     }
 
     #[derive(Default)]
     struct Probe {
         key: Option<Vec<Expr>>,
         result: bool,
+        values: bool,
     }
 
     fn parse_probe(tokens: TokenStream2) -> Result<Probe, Error> {
@@ -125,6 +127,7 @@ mod enabled {
         for meta in Punctuated::<Meta, Token![,]>::parse_terminated.parse2(tokens)? {
             match meta {
                 Meta::Path(path) if path.is_ident("result") && !probe.result => probe.result = true,
+                Meta::Path(path) if path.is_ident("values") && !probe.values => probe.values = true,
                 Meta::NameValue(pair) if pair.path.is_ident("key") && probe.key.is_none() => {
                     probe.key = Some(match pair.value {
                         Expr::Tuple(tuple) => tuple.elems.into_iter().collect(),
@@ -135,7 +138,7 @@ mod enabled {
                 other => {
                     return Err(Error::new_spanned(
                         other,
-                        "expected memo_probe(result) or memo_probe(key = (...), result)",
+                        "expected memo_probe(result, values) or memo_probe(key = (...), result, values)",
                     ))
                 }
             }
@@ -173,6 +176,12 @@ mod enabled {
                             return Err(Error::new_spanned(other, "name must be a string literal"))
                         }
                     }
+                }
+                Meta::NameValue(pair) if pair.path.is_ident("size") => {
+                    if options.size.is_some() {
+                        return Err(Error::new_spanned(pair, "duplicate size option"));
+                    }
+                    options.size = Some(pair.value);
                 }
                 Meta::List(list) if list.path.is_ident("tags") => {
                     if options.has_tags {
@@ -222,7 +231,7 @@ mod enabled {
                 }
                 other => return Err(Error::new_spanned(
                     other,
-                    "expected root, name = \"...\", tags(\"...\"), track(...), memo_probe, or flow",
+                    "expected root, name = \"...\", tags(\"...\"), size = expression, track(...), memo_probe, or flow",
                 )),
             }
         }
@@ -423,7 +432,7 @@ mod enabled {
             static DESCRIPTOR: #runtime::__private::SpanDescriptor =
                 #runtime::__private::SpanDescriptor::new(
                     #name, file!(), line!(), &[#(#tags),*]
-                );
+                ).of_function(stringify!(#ident));
         };
         let returned = returned_future(signature)?;
         if returned.is_some()
@@ -433,6 +442,18 @@ mod enabled {
                 &signature.output,
                 "track(...), memo_probe, and flow are unsupported on functions returning a future",
             ));
+        }
+        if let Some(size) = &options.size {
+            if signature.asyncness.is_some() || returned.is_some() {
+                return Err(Error::new_spanned(
+                    size,
+                    "size supports synchronous functions only",
+                ));
+            }
+            // Runs right after the span opens, before the body can move arguments.
+            block
+                .stmts
+                .insert(0, parse_quote!(#runtime::__private::size((#size) as u64);));
         }
         let flow = match options.flow {
             Some(flow) => flow.hooks(signature, &runtime)?,
@@ -605,6 +626,11 @@ mod enabled {
             quote!(::core::option::Option::None)
         };
         let results = probe.result;
+        let values = probe.values.then(|| {
+            quote!(#runtime::__private::probe_value(
+                &__SPANSCOPE_PROBE, __spanscope_arguments, #arguments
+            );)
+        });
         let original = block.clone();
         let Hooks { enter, exit, .. } = flow;
         *block = parse_quote!({
@@ -614,6 +640,7 @@ mod enabled {
             static __SPANSCOPE_PROBE: #runtime::__private::MemoProbe =
                 #runtime::__private::MemoProbe::new(&DESCRIPTOR, #results);
             let __spanscope_arguments = #runtime::__private::memo_fingerprint(#arguments);
+            #values
             #[allow(clippy::redundant_closure_call)]
             let __spanscope_result: #output = (|| -> #output #original)();
             #runtime::__private::probe_record(

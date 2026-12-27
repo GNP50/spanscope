@@ -5,7 +5,7 @@ use flate2::Compression;
 use serde_json::Value;
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -384,5 +384,55 @@ fn outputs_never_replace_inputs_or_foreign_files() {
         fs::read_to_string(site.join("index.html")).unwrap(),
         "<p>mine</p>"
     );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn elapsed_time_shows_what_running_in_parallel_gained() {
+    let dir = workdir();
+    let mut profile: Value = serde_json::from_slice(&fs::read(fixture()).unwrap()).unwrap();
+    let mut root = profile["roots"][0].clone();
+    // Two runs of 10 ms, one after the other, then at the same time.
+    root["duration_ns"] = 10_000_000.into();
+    let mut write = |name: &str, starts: [u64; 2]| {
+        let roots = starts.map(|start| {
+            root["t_start_ns"] = start.into();
+            root["uid"] = format!("run-{start}").into();
+            root.clone()
+        });
+        profile["roots"] = roots.to_vec().into();
+        let path = dir.join(name);
+        fs::write(&path, serde_json::to_vec(&profile).unwrap()).unwrap();
+        path
+    };
+    let serial = write("serial.json", [0, 10_000_000]);
+    let parallel = write("parallel.json", [0, 2_000_000]);
+    let summary = dir.join("summary.md");
+    let compare = |baseline: &Path, candidate: &Path| {
+        let output = run(&[
+            candidate.to_str().unwrap(),
+            "--baseline",
+            baseline.to_str().unwrap(),
+            "--fail-if",
+            "wall:+20%",
+            "--fail-if",
+            "self:+1%",
+            "--summary",
+            summary.to_str().unwrap(),
+            "--output",
+            dir.join("report").to_str().unwrap(),
+        ]);
+        (
+            output.status.success(),
+            fs::read_to_string(&summary).unwrap(),
+        )
+    };
+
+    let (passed, markdown) = compare(&serial, &parallel);
+    assert!(passed, "{markdown}");
+    assert!(markdown.contains("20.000 ms → 12.000 ms (-40.0%), 2 → 2 runs"));
+    let (passed, markdown) = compare(&parallel, &serial);
+    assert!(!passed, "{markdown}");
+    assert!(markdown.contains("| all runs<br><sub></sub> | wall | 12000000 | 20000000 |"));
     fs::remove_dir_all(dir).unwrap();
 }

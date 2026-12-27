@@ -24,7 +24,7 @@ assert "features=[enabled]" not in next(line for line in disabled if line.starts
 print("disabled graph: facade + disabled proc macro and its host-only parsing dependencies")
 
 for feature in ("serialization", "schema", "enabled", "memory", "alloc-tracker", "ml", "viewer",
-                "object-tracking", "dataflow"):
+                "object-tracking", "dataflow", "io-tracker", "sampler"):
     lines = tree(feature)
     facade = lines[0].split("features=[", 1)[1].rstrip("]").split(",")
     macro = next(line for line in lines if line.startswith("spanscope-macros v"))

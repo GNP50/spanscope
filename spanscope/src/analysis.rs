@@ -324,6 +324,67 @@ pub(crate) fn analyze(
     }
 }
 
+/// Names small functions that cost more to trace than to run.
+pub(crate) fn tracing_cost(
+    analysis: &mut profile::Analysis,
+    spans: &[profile::Span],
+    chains: &[(Vec<u32>, Stats)],
+    span_cost_ns: u64,
+) {
+    const MIN_COST_NS: u64 = 1_000_000;
+    const MIN_SHARE: f64 = 0.10;
+    let mut routines = BTreeMap::<u32, Routine>::new();
+    let mut observed_ns = 0_u64;
+    for (id, (path, stats)) in chains.iter().enumerate() {
+        let Some(&span) = path.last() else { continue };
+        if path.len() == 1 {
+            observed_ns = observed_ns.saturating_add(stats.active_ns);
+        }
+        let routine = routines.entry(span).or_default();
+        routine.stats.merge(stats);
+        routine.chains.push(id as u32);
+    }
+    let mut costly = routines
+        .iter()
+        // Futures are not part of the estimate.
+        .filter(|(_, routine)| routine.stats.polls == 0)
+        .filter_map(|(&span, routine)| {
+            let cost_ns = routine.stats.count.saturating_mul(span_cost_ns);
+            let share = cost_ns as f64 / observed_ns.max(1) as f64;
+            (cost_ns >= MIN_COST_NS && share >= MIN_SHARE && cost_ns > routine.stats.self_ns)
+                .then_some((cost_ns, share, span, routine))
+        })
+        .collect::<Vec<_>>();
+    costly.sort_by_key(|(cost_ns, _, span, _)| (std::cmp::Reverse(*cost_ns), *span));
+    for (cost_ns, share, span, routine) in costly.into_iter().take(MAX_PER_KIND) {
+        let name = span_name(spans, span);
+        let stats = &routine.stats;
+        analysis.insights.push(insight(
+            "capture.overhead",
+            if share >= 0.5 { profile::Severity::Warning } else { profile::Severity::Info },
+            format!("Tracing {name} costs more than running it"),
+            format!(
+                "Tracing its {} calls took about {:.1} ms, against {:.1} ms of its own work: {:.0}% \
+                 of the time under observation. Exclusive times leave this out, but inclusive times, \
+                 percentiles, and the duration of the runs still contain it. Remove the attribute \
+                 from this function to measure its callers undisturbed.",
+                stats.count,
+                cost_ns as f64 / 1e6,
+                stats.self_ns as f64 / 1e6,
+                share.min(1.0) * 100.0,
+            ),
+            evidence(span, routine),
+            json!({
+                "calls": stats.count,
+                "tracing_ns": cost_ns,
+                "self_ns": stats.self_ns,
+                "share": share.min(1.0),
+                "span_cost_ns": span_cost_ns,
+            }),
+        ));
+    }
+}
+
 const KIB: u64 = 1_024;
 const MIB: u64 = 1_048_576;
 
