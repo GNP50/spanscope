@@ -44,6 +44,8 @@ pub struct SpanDescriptor {
     pub line: u32,
     /// Static tags.
     pub tags: &'static [&'static str],
+    /// Name of the traced function in the source, empty for a manual span.
+    function: &'static str,
     id: AtomicU32,
     symbol: Option<LazySymbol>,
 }
@@ -78,9 +80,16 @@ impl SpanDescriptor {
             file,
             line,
             tags,
+            function: "",
             id: AtomicU32::new(UNREGISTERED),
             symbol: None,
         }
+    }
+
+    /// Remembers which function the span covers, whatever its display name.
+    pub const fn of_function(mut self, function: &'static str) -> Self {
+        self.function = function;
+        self
     }
 
     /// A descriptor that is never registered.
@@ -797,6 +806,20 @@ impl ThreadState {
         }
     }
 
+    /// Chain of the innermost open call on this thread.
+    #[cfg(any(feature = "io-tracker", feature = "sampler"))]
+    fn current_chain(&self) -> Option<u32> {
+        let context = self.contexts.last();
+        let base = context.map_or(0, |context| context.base_depth);
+        if self.frames.len() > base {
+            self.frames.last().map(|frame| frame.chain)
+        } else {
+            context
+                .filter(|context| !context.context.suppressed)
+                .and_then(|context| context.context.chain)
+        }
+    }
+
     /// Moves the I/O calls since the last change of the innermost open call to that
     /// call's chain. Calls outside any span are forgotten.
     #[cfg(feature = "io-tracker")]
@@ -804,16 +827,7 @@ impl ThreadState {
         let Some(calls) = crate::io::take() else {
             return;
         };
-        let context = self.contexts.last();
-        let base = context.map_or(0, |context| context.base_depth);
-        let chain = if self.frames.len() > base {
-            self.frames.last().map(|frame| frame.chain)
-        } else {
-            context
-                .filter(|context| !context.context.suppressed)
-                .and_then(|context| context.context.chain)
-        };
-        if let Some(chain) = chain {
+        if let Some(chain) = self.current_chain() {
             let mut published = lock(&self.slot.published);
             published.io.entry(chain).or_default().merge(&calls);
         }
@@ -866,6 +880,8 @@ impl ThreadState {
         #[cfg(feature = "io-tracker")]
         self.charge_io();
         let installed = self.contexts.pop()?;
+        #[cfg(feature = "sampler")]
+        crate::sampler::set_chain(self.current_chain());
         if installed.context.roots.is_empty() && self.current_roots().next().is_none() {
             return Some(installed);
         }
@@ -1044,6 +1060,8 @@ impl ThreadState {
             start_tick,
             end_tick: 0,
         });
+        #[cfg(feature = "sampler")]
+        crate::sampler::set_chain(Some(chain));
         start_tick
     }
 
@@ -1137,6 +1155,8 @@ impl ThreadState {
         if self.frames.is_empty() {
             self.slot.active.store(false, Ordering::Relaxed);
         }
+        #[cfg(feature = "sampler")]
+        crate::sampler::set_chain(self.current_chain());
         // After the aggregates above, so that a retained root always resolves.
         for (root, elapsed_ns, cancelled, memory) in completed_roots {
             finish_root(&root, elapsed_ns, cancelled, memory);
@@ -1474,6 +1494,8 @@ impl Propagation {
                 start_tick,
                 scope: self.link.attachment(),
             });
+            #[cfg(feature = "sampler")]
+            crate::sampler::set_chain(state.current_chain());
         })
         .is_some();
         if !installed {
@@ -1654,6 +1676,8 @@ impl PollScope {
                 start_tick,
                 scope,
             });
+            #[cfg(feature = "sampler")]
+            crate::sampler::set_chain(state.current_chain());
         })
         .is_some();
         Self {
@@ -2159,6 +2183,8 @@ pub struct SpanSnapshot {
     pub line: u32,
     /// User-defined labels.
     pub tags: &'static [&'static str],
+    #[cfg_attr(not(feature = "sampler"), allow(dead_code))]
+    pub(crate) function: &'static str,
 }
 
 /// One root-local chain's observed values.
@@ -2251,6 +2277,10 @@ pub struct ThreadSnapshot {
     pub exited: bool,
 }
 
+/// Open path, return addresses, and number of samples.
+#[cfg(feature = "sampler")]
+pub(crate) type SampledStack = (Option<Arc<[u32]>>, Vec<usize>, u64);
+
 /// Best-effort view of published synchronous and async observations.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -2284,6 +2314,12 @@ pub struct Snapshot {
     pub heap_tracked: bool,
     /// Durations by declared input size, for each descriptor ID.
     pub(crate) sizes: BTreeMap<u32, Sizes>,
+    /// Sampled call stacks, with the descriptor path open at the time.
+    #[cfg(feature = "sampler")]
+    pub(crate) sampling: Vec<SampledStack>,
+    /// Samples per second, and samples that could not be kept.
+    #[cfg(feature = "sampler")]
+    pub(crate) sampler: (u32, u64),
     /// I/O calls by descriptor path.
     #[cfg(feature = "io-tracker")]
     pub(crate) io: Vec<(Arc<[u32]>, crate::io::Calls)>,
@@ -2358,6 +2394,8 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
             sizes_by_chain.entry(*chain).or_default().merge(sizes);
         }
     }
+    #[cfg(feature = "sampler")]
+    let sampling = crate::sampler::snapshot();
     // Copied after every observation above, so each chain ID resolves.
     let mut paths = ChainPaths::new(lock(&registry.chains).nodes.clone());
     let mut sizes = BTreeMap::<u32, Sizes>::new();
@@ -2490,6 +2528,7 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
                     file: symbol.file,
                     line: symbol.line,
                     tags: descriptor.tags,
+                    function: descriptor.function,
                 }
             })
             .collect(),
@@ -2508,6 +2547,17 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
         #[cfg(not(feature = "alloc-tracker"))]
         heap_tracked: false,
         sizes,
+        #[cfg(feature = "sampler")]
+        sampler: (sampling.rate, sampling.lost),
+        #[cfg(feature = "sampler")]
+        sampling: sampling
+            .stacks
+            .into_iter()
+            .map(|(stack, count)| {
+                let path = stack.chain.map(|chain| paths.get(chain));
+                (path, stack.frames, count)
+            })
+            .collect(),
         #[cfg(feature = "io-tracker")]
         io: io
             .into_iter()

@@ -73,6 +73,8 @@ pub fn flush() -> Result<PathBuf, ExportError> {
 fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
     #[cfg(feature = "io-tracker")]
     let _io_pause = crate::io::Pause::new();
+    #[cfg(feature = "sampler")]
+    let _sampler_pause = crate::sampler::Pause::new();
     let config = crate::config::configured().ok_or(ExportError::NotInitialized)?;
     let _lock = FLUSH_LOCK
         .lock()
@@ -107,6 +109,8 @@ fn flush_inner(at_exit: bool) -> Result<PathBuf, ExportError> {
 pub fn write_snapshot(snapshot: &Snapshot, config: &Config) -> Result<PathBuf, ExportError> {
     #[cfg(feature = "io-tracker")]
     let _io_pause = crate::io::Pause::new();
+    #[cfg(feature = "sampler")]
+    let _sampler_pause = crate::sampler::Pause::new();
     let view = ExportView::new(snapshot, config);
     match destination(&config.output)? {
         Destination::File(path) => write_atomically(&path, config.overwrite, |file| {
@@ -330,6 +334,7 @@ impl<'a> ExportView<'a> {
             ("memo", cfg!(feature = "memo")),
             ("dataflow", cfg!(feature = "dataflow")),
             ("io-tracker", cfg!(feature = "io-tracker")),
+            ("sampler", cfg!(feature = "sampler")),
         ] {
             if on {
                 features.push(name.to_owned());
@@ -380,6 +385,37 @@ impl<'a> ExportView<'a> {
                     && span.tags == tags
             })
             .map(|span| span.id)
+    }
+
+    #[cfg(feature = "sampler")]
+    fn sampling(&self, analysis: &mut profile::Analysis) {
+        let traced = self
+            .snapshot
+            .spans
+            .iter()
+            .filter(|span| !span.function.is_empty())
+            .map(|span| crate::sampler::Traced {
+                span: self.old_to_new[span.id as usize],
+                function: span.function,
+                file: span.file,
+            })
+            .collect::<Vec<_>>();
+        let stacks = self
+            .snapshot
+            .sampling
+            .iter()
+            .map(|(path, frames, count)| {
+                let path = path.as_ref().map(|path| remap(path, &self.old_to_new));
+                (path.map(Into::into), frames.clone(), *count)
+            })
+            .collect::<Vec<_>>();
+        crate::sampler::extend(
+            analysis,
+            &self.spans,
+            &stacks,
+            self.snapshot.sampler,
+            &traced,
+        );
     }
 
     /// Durations by declared input size, under the exported span IDs.
@@ -944,6 +980,8 @@ impl Serialize for ExportView<'_> {
             }
             crate::io::extend(&mut analysis, &self.spans, &self.chains, &calls);
         }
+        #[cfg(feature = "sampler")]
+        self.sampling(&mut analysis);
         #[cfg(feature = "ml")]
         crate::ml::extend(
             &mut analysis,

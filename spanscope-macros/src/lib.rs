@@ -432,7 +432,7 @@ mod enabled {
             static DESCRIPTOR: #runtime::__private::SpanDescriptor =
                 #runtime::__private::SpanDescriptor::new(
                     #name, file!(), line!(), &[#(#tags),*]
-                );
+                ).of_function(stringify!(#ident));
         };
         let returned = returned_future(signature)?;
         if returned.is_some()

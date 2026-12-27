@@ -73,6 +73,8 @@ mod parallelism;
 mod probe;
 #[cfg(feature = "enabled")]
 mod runtime;
+#[cfg(feature = "sampler")]
+mod sampler;
 #[cfg(feature = "enabled")]
 mod stats;
 
