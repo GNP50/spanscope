@@ -8,6 +8,8 @@
 | `memory` | Samples Linux process RSS at root entry and exit. |
 | `alloc-tracker` | Adds an opt-in `TrackingAllocator` wrapper for gross allocation counts and requested bytes; the application must install it as its global allocator. |
 | `viewer` | With `SPANSCOPE_OPEN=1`, emits the offline HTML alongside a runtime-exported profile and asks the system to open it. |
+| `io-tracker` | Counts the I/O calls of each function (reads, writes, file lookups, waits) with their bytes and time. Implies `enabled`; Linux with the GNU C library, and nothing elsewhere. |
+| `sampler` | Interrupts running threads 250 times per second to find untraced functions that take processor time. Implies `enabled`; same platforms. |
 | `ml` | Adds pattern analysis at export: run clustering, outlier runs, duration level shifts, growth-model fits against root metrics, and object churn, each with evidence-backed insights. |
 | `object-tracking` | Records field accesses and value changes of `#[derive(Tracked)]` instances passed to `#[trace(track(...))]` functions. Implies `enabled`. |
 | `dataflow` | Records the data that `#[trace(flow)]` functions declare to read and write, the dependencies between calls, and an estimate of what overlapping them could save. Implies `enabled`; add `object-tracking` to recognize `Tracked` instances. |

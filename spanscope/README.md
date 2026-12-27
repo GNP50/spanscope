@@ -59,8 +59,26 @@ With `memo`, `#[memo]` caches results of pure functions, independently of
 and `verify` switches, and per-instance `Cache` fields. With both features,
 export adds per-function counters in the profile's `memo.functions`.
 `#[trace(memo_probe)]` (only `enabled` needed) fingerprints arguments and
-results and reports memoization candidates in `memo.probes` and insights. The `memo`
+results and reports memoization candidates in `memo.probes` and insights, with the
+calls that a cache of 1, 16, or 64 results would have answered. The `memo`
 example and the `memo_hit` benchmark show usage and the cost of a hit.
+
+`#[trace(size = items.len())]`, or `spanscope::size!(n)` inside the function, declares
+the size of a call's input. Export fits the durations of single calls against it in
+`analysis.sections["growth"]` and reports growth above linear.
+
+With `io-tracker`, the crate wraps the I/O functions of the GNU C library on Linux and
+charges their calls, bytes, errors, and time to the innermost open span, in
+`analysis.sections["io"]`. System calls made without the C library, for example through
+`rustix` or `io_uring`, are not seen. With `sampler`, a thread interrupts the running
+threads `SAMPLER_RATE` times per second (250 by default, at most 1000, 0 to stop it) with
+`SIGPROF`, so it cannot be combined with another profiler that uses that signal. It
+costs about 3% at the default rate and starts with `ConfigBuilder::init` or
+`init_from_args`. `analysis.sections["sampling"]` then lists untraced functions that take
+processor time. Build with `debug = "line-tables-only"` to name them and with
+`-C force-frame-pointers=yes` to see their callers. The
+[hidden costs guide](https://github.com/GNP50/spanscope/blob/main/docs/hidden-costs.md)
+has the details, and the `hidden_costs` example shows all of it.
 
 To write a profile, initialize before the first span and flush after workers join:
 
@@ -82,8 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `ConfigBuilder::init` is required for file output. It resolves builder values
 over `SPANSCOPE_*` environment values over defaults. Supported keys are
 `OUTPUT`, `FORMAT` (`json`, `gzip`, `text`), `SAMPLE_RATE`, `MAX_ROOTS`,
-`SUBTRACT_OVERHEAD`,
-`AUTO_FLUSH`, `OVERWRITE`, `PROGRAM`, `VERSION`, and `GIT_SHA`.
+`SUBTRACT_OVERHEAD`, `SAMPLER_RATE`, `AUTO_FLUSH`, `OVERWRITE`, `PROGRAM`, `VERSION`, and `GIT_SHA`.
 `init_from_args(args)` recognizes the corresponding `--spanscope-*` flags and
 returns application arguments unchanged. Automatic flush defaults to on after
 explicit initialization and is best effort at normal process exit only; a forked
@@ -130,7 +147,7 @@ calls that do not contain each other. Small or uniform values are `weak`
 `approximate`. `SPANSCOPE_FLOW_LIMIT` (default 16,384) bounds the accesses of a root;
 beyond it the status is `truncated`. A call is complete only if all its data could be
 identified. Export adds `analysis.sections["parallelism"]`: pairs of sibling calls
-classified as `independent_observed`, `conflict`, or `unknown`, optimistic T1, T∞, and
+classified as `independent_observed`, `likely_independent` (a few cases in doubt), `conflict`, or `unknown`, optimistic T1, T∞, and
 per-core estimates for each root, and groups of calls without a conflict, from which
 come the `parallel.candidate` insights. None of this proves that code is safe to run at
 the same time. Outside a root nothing is hashed. Without the feature, the option is

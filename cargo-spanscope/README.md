@@ -26,8 +26,10 @@ cargo spanscope candidate.json \
   --output spanscope-report
 ```
 
-Supported metrics are `self`, `p99`, `calls`, and `alloc`. A threshold compares
-each routine matched by fully qualified name and source file. Percentage gates
+Supported metrics are `self`, `p99`, `calls`, `alloc`, and `wall`. A threshold compares
+each routine matched by fully qualified name and source file, except `wall`: that is
+the time during which at least one retained run was active, for the whole profile.
+Self times add up over threads, so only `wall` shows what running in parallel gained. Percentage gates
 skip baseline values of zero because their relative increase is undefined; new
 routines and newly nonzero metrics remain visible in the HTML comparison.
 `--summary` emits Markdown suitable for a CI job summary, including up to 50
@@ -35,7 +37,7 @@ violations. A failing gate exits unsuccessfully after writing both artifacts.
 
 `--summary` also works without a baseline. For a profile recorded with the
 `dataflow` feature it lists the ten groups of calls that could save the most time
-by overlapping: only groups with complete evidence, at least 10 observed cases for
+by overlapping: only groups with complete evidence or at most 5% of cases in doubt, at least 10 observed cases for
 each pair, no observed data conflict, and an estimated saving above 5% of the runs'
 active time. The savings are upper bounds, and the absence of an observed conflict
 does not prove independence:

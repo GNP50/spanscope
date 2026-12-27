@@ -23,9 +23,11 @@ The links have the full measurements and how they were taken.
 | Where the time goes: hotspots, slow tails, high variance | `#[spanscope::trace]` |
 | The same arguments come back again and again: [a cache could help](docs/memoization.md) | `#[spanscope::trace(memo_probe)]` |
 | Sibling calls showed no data conflict: [they may run in parallel](docs/data-flow.md) | `#[spanscope::trace(flow)]` and the `dataflow` feature |
-| Time grows like n² with the input: [an algorithm to replace](docs/patterns.md) | A `metric!` with the input size and the `ml` feature |
+| Time grows like n² with the input: [an algorithm to replace](docs/hidden-costs.md#growth-with-the-input) | `#[spanscope::trace(size = items.len())]` |
+| Time hides in a function without a span: [where to add one](docs/hidden-costs.md#untraced-functions) | The `sampler` feature (Linux) |
+| Many small reads, or the same file looked up again: [too many system calls](docs/hidden-costs.md#io-calls) | The `io-tracker` feature (Linux) |
 
-spanscope says how much it knows. Calls are reported as independent only when every observed case has complete evidence, and as `unknown` otherwise. Possible savings are upper bounds. Read the code before you act on a suggestion.
+spanscope says how much it knows. Calls are reported as independent only when every observed case has complete evidence. With a few cases in doubt they are `likely_independent`, with the number of those cases, and `unknown` otherwise. Possible savings are upper bounds. Read the code before you act on a suggestion.
 
 ## Quick start
 
@@ -101,6 +103,7 @@ Version 0.1.0 is an early release. The profile and its index are held in memory 
 | [The report](docs/report.md) | Every view, large profiles, CI regression gates, Perfetto and Speedscope export |
 | [Data flow and parallelism](docs/data-flow.md) | Declaring what functions read and write, and what the analysis cannot see |
 | [Memoization](docs/memoization.md) | Finding cache candidates, and the `#[memo]` cache |
+| [Hidden costs](docs/hidden-costs.md) | Untraced functions, I/O calls, growth with the input, repeated calls |
 | [Patterns across runs](docs/patterns.md) | Outliers, level shifts, growth fits |
 | [Object tracking](docs/objects.md) | Which calls change which instances and fields |
 | [C and C++](spanscope-c/README.md) | Macros, or `-finstrument-functions` to record every function without changing the source |

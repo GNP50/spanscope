@@ -759,10 +759,10 @@ pub struct MemoProbe {
     pub inconsistent_calls: u64,
     /// Repeated calls that a small cache would have answered, by its size. The first
     /// entry, a cache of one, counts repetitions in a row.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub small_caches: Vec<MemoCache>,
     /// Arguments with the most calls, first; only those seen more than once.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top_args: Vec<MemoArgument>,
 }
 

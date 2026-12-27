@@ -218,7 +218,11 @@
 .pair-conflict i { border-color:var(--danger); }.pair-unknown i { border-color:var(--warning); }.pair-independent_observed i { border-color:var(--accent); }.pair-likely_independent i { border-color:var(--highlight); }
 @media (max-width:600px) { .data-edge-list button { grid-template-columns:minmax(0,1fr) 110px; } }
 
+.compare-stats { grid-template-columns:repeat(6,minmax(0,1fr)); }.compare-stats > * { grid-column:span 2; }.compare-stats > :nth-child(-n+2) { grid-column:span 3; }
+@media (max-width:900px) { .compare-stats { grid-template-columns:minmax(0,1fr); }.compare-stats > *,.compare-stats > :nth-child(-n+2) { grid-column:auto; } }
+
 /* Hidden costs */
 .costs-share { display:grid; grid-template-columns:minmax(80px,1fr) 44px; gap:8px; align-items:center; }
 .costs-function { display:grid; gap:4px; }.costs-function code { overflow-wrap:anywhere; }.costs-function small { color:var(--muted); }
+.costs-more { margin:12px 18px; }
 .costs-origin { color:var(--muted); font-size:10px; }

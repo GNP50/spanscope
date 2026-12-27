@@ -1785,7 +1785,6 @@
         },
         "small_caches": {
           "description": "Repeated calls that a small cache would have answered, by its size. The first entry, a cache of one, counts repetitions in a row.",
-          "default": [],
           "type": "array",
           "items": {
             "$ref": "#/definitions/MemoCache"
@@ -1799,7 +1798,6 @@
         },
         "top_args": {
           "description": "Arguments with the most calls, first; only those seen more than once.",
-          "default": [],
           "type": "array",
           "items": {
             "$ref": "#/definitions/MemoArgument"

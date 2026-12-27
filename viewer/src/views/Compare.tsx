@@ -99,7 +99,7 @@ export function Compare({
           {warning}
         </div>
       ))}
-      <div className="stats-grid">
+      <div className="stats-grid compare-stats">
         <StatCard
           label="Elapsed time of all runs"
           value={hasRuns ? `${formatNs(comparison.baselineWallNs)} → ${formatNs(comparison.candidateWallNs)}` : '—'}

@@ -13,6 +13,8 @@ const ORIGIN_LABEL: Record<string, string> = {
   unknown: 'unknown source',
 };
 
+const functions = (count: number) => `${count} ${count === 1 ? 'function' : 'functions'}`;
+
 function Share({ value }: { value: number }) {
   return (
     <div className="costs-share">
@@ -54,9 +56,11 @@ function SamplingPanel({ index, sampling }: { index: ProfileIndex; sampling: Sam
             <tbody>
               {sampling.suggestions.map(item => (
                 <tr key={`${item.name}:${item.file}:${item.line}`}>
-                  <td className="costs-function">
-                    <code>{item.name}</code>
-                    <SourceLocation file={item.file} line={item.line} />
+                  <td>
+                    <div className="costs-function">
+                      <code>{item.name}</code>
+                      <SourceLocation file={item.file} line={item.line} />
+                    </div>
                   </td>
                   <td>
                     <Share value={item.share} />
@@ -76,7 +80,7 @@ function SamplingPanel({ index, sampling }: { index: ProfileIndex; sampling: Sam
         </div>
       )}
       {sampling.functions.length > 0 && (
-        <button className="graph-button" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button className="graph-button costs-more" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? 'Hide all sampled functions' : 'Show all sampled functions'}
         </button>
       )}
@@ -94,9 +98,11 @@ function SamplingPanel({ index, sampling }: { index: ProfileIndex; sampling: Sam
             <tbody>
               {sampling.functions.map(item => (
                 <tr key={`${item.name}:${item.file}:${item.line}`}>
-                  <td className="costs-function">
-                    {item.span === null ? <code>{item.name}</code> : <EntityLink entity={{ kind: 'span', id: item.span }}>{spanName(index, item.span)}</EntityLink>}
-                    <small>{item.file && `${item.file}:${item.line}`}</small>
+                  <td>
+                    <div className="costs-function">
+                      {item.span === null ? <code>{item.name}</code> : <EntityLink entity={{ kind: 'span', id: item.span }}>{spanName(index, item.span)}</EntityLink>}
+                      <small>{item.file && `${item.file}:${item.line}`}</small>
+                    </div>
                   </td>
                   <td className="costs-origin">{ORIGIN_LABEL[item.origin] ?? item.origin}</td>
                   <td>{formatPercent(share(item.ownSamples), 1)}</td>
@@ -236,7 +242,7 @@ function GrowthPanel({ index, growth }: { index: ProfileIndex; growth: CostData[
   const [selected, setSelected] = useState(0);
   const item = growth?.functions[Math.min(selected, growth.functions.length - 1)];
   return (
-    <Panel eyebrow="GROWTH PER CALL" title="How a call grows with its input" aside={growth ? `${growth.functions.length} functions declare a size` : undefined}>
+    <Panel eyebrow="GROWTH PER CALL" title="How a call grows with its input" aside={growth ? functions(growth.functions.length) : undefined}>
       {!growth || !item ? (
         <Empty>
           Declare the size of an input with <code>#[trace(size = items.len())]</code> to see how the duration of a call grows with it.
@@ -307,7 +313,7 @@ function ProbeRow({ index, probe }: { index: ProfileIndex; probe: ExactProbe }) 
 
 function ProbePanel({ index, probes }: { index: ProfileIndex; probes: ExactProbe[] }) {
   return (
-    <Panel eyebrow="REPEATED CALLS" title="Same arguments, computed again" aside={probes.length ? `${probes.length} probed functions` : undefined}>
+    <Panel eyebrow="REPEATED CALLS" title="Same arguments, computed again" aside={probes.length ? functions(probes.length) : undefined}>
       {probes.length === 0 ? (
         <Empty>
           Add <code>#[trace(memo_probe)]</code> to a function to count the calls that repeat earlier arguments.
@@ -362,7 +368,7 @@ export function Costs({ index }: { index: ProfileIndex }) {
   return (
     <div className="panel-stack">
       <div className="stats-grid">
-        <StatCard label="Functions to trace" value={sampling ? sampling.suggestions.length : '—'} detail="Untraced, 5% of processor time or more" accent />
+        <StatCard label="Functions to trace" value={sampling ? sampling.suggestions.length : '—'} detail="Untraced, with 5% of the time" accent />
         <StatCard label="Time in I/O calls" value={io ? formatNs(ioNs) : '—'} detail={io ? `${formatInteger(ioCalls)} calls · threads summed` : 'Needs io-tracker'} />
         <StatCard label="Steep growth" value={growth ? steep : '—'} detail="Functions that grow like n² or n³" tone={steep ? 'warn' : ''} />
         <StatCard label="Repeated work" value={probes.length ? formatNs(repeatedNs) : '—'} detail="Calls with arguments seen before" />
