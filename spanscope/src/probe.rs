@@ -27,9 +27,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Deterministic 64-bit fingerprint of a value's memo key.
 pub fn memo_fingerprint<T: MemoKey + ?Sized>(value: &T) -> u64 {
     // Fixed keys: the same value has the same fingerprint for the whole run.
-    let mut hasher = std::hash::DefaultHasher::new();
-    value.memo_key().hash(&mut hasher);
-    hasher.finish()
+    crate::runtime::uncharged(|| {
+        let mut hasher = std::hash::DefaultHasher::new();
+        value.memo_key().hash(&mut hasher);
+        hasher.finish()
+    })
 }
 
 #[derive(Default)]
@@ -92,6 +94,15 @@ pub fn probe_record(
     };
     #[cfg(feature = "alloc-tracker")]
     let _pause = crate::allocation::Pause::new();
+    crate::runtime::uncharged(|| observe(probe, (total_ns, self_ns), arguments, result));
+}
+
+fn observe(
+    probe: &'static MemoProbe,
+    (total_ns, self_ns): (u64, u64),
+    arguments: u64,
+    result: Option<u64>,
+) {
     probe.register();
     let mut state = lock(&probe.state);
     let state = state.get_or_insert_with(State::default);

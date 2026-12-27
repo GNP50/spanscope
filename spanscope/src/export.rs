@@ -352,6 +352,7 @@ impl<'a> ExportView<'a> {
                 pending_threads: self.snapshot.pending_threads.clone(),
                 rss_supported: self.snapshot.rss_supported,
                 heap_tracked: self.snapshot.heap_tracked,
+                span_cost: span_cost(self.snapshot.span_cost),
             },
         }
     }
@@ -401,7 +402,7 @@ impl<'a> ExportView<'a> {
             p50_ns: stats.percentile(50, 100), p90_ns: stats.percentile(90, 100),
             p99_ns: stats.percentile(99, 100), self_ns: stats.self_ns,
             self_time_kind: if stats.polls > 0 { profile::SelfTimeKind::Active } else { profile::SelfTimeKind::Synchronous },
-            active_ns: stats.active_ns, poll_count: stats.polls, cancelled: stats.cancelled,
+            overhead_ns: stats.overhead_ns, active_ns: stats.active_ns, poll_count: stats.polls, cancelled: stats.cancelled,
             alloc_bytes: stats.alloc_bytes, allocs: stats.allocs,
             histogram: profile::Histogram {
                 algorithm: "log2_16".into(),
@@ -778,6 +779,7 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
         mean_ns: chain.mean_ns,
         m2_ns2: chain.m2_ns2,
         self_ns: chain.self_ns,
+        overhead_ns: chain.overhead_ns,
         cancelled: chain.cancelled,
         active_ns: chain.active_ns,
         polls: chain.poll_count,
@@ -797,6 +799,15 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
             peak_buckets: chain.peak_histogram.iter().copied().collect(),
         },
     }
+}
+
+fn span_cost(cost: crate::runtime::SpanCost) -> Option<profile::SpanCost> {
+    (cost != crate::runtime::SpanCost::default()).then_some(profile::SpanCost {
+        inner_ns: cost.inner_ns,
+        outer_ns: cost.outer_ns,
+        root_inner_ns: cost.root_inner_ns,
+        root_outer_ns: cost.root_outer_ns,
+    })
 }
 
 fn chain_memory(memory: &MemoryStats) -> profile::ChainMemory {
@@ -899,8 +910,14 @@ impl Serialize for ExportView<'_> {
             .collect::<Vec<_>>();
         threads.sort_by_key(|thread| thread.id);
         output.serialize_field("threads", &threads)?;
-        #[allow(unused_mut)]
         let mut analysis = crate::analysis::analyze(&self.spans, &self.chains, &self.graph);
+        let cost = self.snapshot.span_cost;
+        let span_cost_ns = if self.snapshot.roots.is_empty() {
+            cost.inner_ns + cost.outer_ns
+        } else {
+            cost.root_inner_ns + cost.root_outer_ns
+        };
+        crate::analysis::tracing_cost(&mut analysis, &self.spans, &self.chains, span_cost_ns);
         #[cfg(feature = "ml")]
         crate::ml::extend(
             &mut analysis,

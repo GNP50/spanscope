@@ -133,33 +133,43 @@ fn unpublished_worker_span() {
 }
 
 #[test]
-fn snapshot_marks_idle_worker_with_unpublished_observations_pending() {
+fn snapshot_sees_the_calls_of_sleeping_threads_and_names_unfinished_ones() {
     use std::sync::{Arc, Barrier};
-    let started = Arc::new(Barrier::new(2));
-    let release = Arc::new(Barrier::new(2));
-    let worker_started = Arc::clone(&started);
-    let worker_release = Arc::clone(&release);
+    let step = Arc::new(Barrier::new(2));
+    let worker_step = Arc::clone(&step);
     let worker = std::thread::Builder::new()
         .name("publication-worker".to_owned())
         .spawn(move || {
             unpublished_worker_span();
-            worker_started.wait();
-            worker_release.wait();
+            worker_step.wait();
+            worker_step.wait();
+            let span = spanscope::span!("unfinished_worker_span");
+            worker_step.wait();
+            worker_step.wait();
+            drop(span);
         })
         .unwrap();
-    started.wait();
-    let partial = snapshot();
-    let thread = partial
-        .threads
-        .iter()
-        .find(|thread| thread.name.as_deref() == Some("publication-worker"))
-        .unwrap();
-    assert!(partial.pending_threads.contains(&thread.id));
-    // Another test can request an earlier epoch concurrently, causing this
-    // worker to publish before this snapshot. Pending is the reliable signal.
-    release.wait();
+    let state = || {
+        let profile = snapshot();
+        let mut threads = profile.threads.iter();
+        let thread = threads
+            .find(|thread| thread.name.as_deref() == Some("publication-worker"))
+            .unwrap();
+        let pending = profile.pending_threads.contains(&thread.id);
+        (pending, thread.busy_ns > 0, profile)
+    };
+    // The worker sleeps after one call and has not exited.
+    step.wait();
+    let (pending, busy, profile) = state();
+    assert_eq!(chain(&profile, "unpublished_worker_span").count, 1);
+    assert!(!pending && busy);
+    step.wait();
+    // Now it sleeps inside a call.
+    step.wait();
+    assert!(state().0);
+    step.wait();
     worker.join().unwrap();
-    let complete = snapshot();
-    assert_eq!(chain(&complete, "unpublished_worker_span").count, 1);
-    assert!(!complete.pending_threads.contains(&thread.id));
+    let (pending, _, profile) = state();
+    assert_eq!(chain(&profile, "unfinished_worker_span").count, 1);
+    assert!(!pending);
 }

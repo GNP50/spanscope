@@ -17,8 +17,19 @@ Use `handle.attach()` in a synchronous worker scope or `handle.wrap(future)`
 for a spawned future. A root retained while a propagation handle or attached
 child remains outstanding is marked incomplete. Call `handle.join_point()` in the
 parent right after it waited for the attached work: that records the join, which is
-never inferred. `snapshot()` shows completed
-published observations; sleeping threads may appear in `pending_threads`.
+never inferred. `snapshot()` contains every call that has ended on any thread,
+also on threads that sleep or never exit; `pending_threads` names the other
+threads that were still inside a call.
+
+Tracing a call costs a few hundred nanoseconds, most of it in the caller. The cost is
+measured on empty calls at the first span and left out of every `self_ns`, so
+a loop over many tiny functions does not look expensive by itself. Inclusive
+times, percentiles, and run durations stay raw clock readings; `overhead_ns` of each
+chain estimates how much of them is tracing, `meta.capture.span_cost` holds the
+measured cost, and the `capture.overhead` insight names functions that cost more to
+trace than to run. The estimate is deliberately low, does not cover async functions
+or contention between threads, and can be switched off with
+`SPANSCOPE_SUBTRACT_OVERHEAD=0`.
 
 With `memory`, Linux roots sample process RSS at entry and exit. With
 `alloc-tracker`, applications can explicitly install:
@@ -71,6 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `ConfigBuilder::init` is required for file output. It resolves builder values
 over `SPANSCOPE_*` environment values over defaults. Supported keys are
 `OUTPUT`, `FORMAT` (`json`, `gzip`, `text`), `SAMPLE_RATE`, `MAX_ROOTS`,
+`SUBTRACT_OVERHEAD`,
 `AUTO_FLUSH`, `OVERWRITE`, `PROGRAM`, `VERSION`, and `GIT_SHA`.
 `init_from_args(args)` recognizes the corresponding `--spanscope-*` flags and
 returns application arguments unchanged. Automatic flush defaults to on after

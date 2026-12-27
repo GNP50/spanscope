@@ -1,5 +1,7 @@
 //! Thread-local collector with poll-scoped async context.
 
+mod cost;
+
 use crate::evidence::Event;
 use crate::stats::{Memory, Stats};
 use std::cell::RefCell;
@@ -9,13 +11,12 @@ use std::marker::PhantomData;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const UNREGISTERED: u32 = u32::MAX;
-const BATCH_LIMIT: usize = 1024;
 const ROOT_EVIDENCE_LIMIT: usize = 4096;
 /// Spawns, joins, attachments, and polls kept for one root.
 const ROOT_EVENT_LIMIT: usize = 4 * ROOT_EVIDENCE_LIMIT;
@@ -79,6 +80,13 @@ impl SpanDescriptor {
             id: AtomicU32::new(UNREGISTERED),
             symbol: None,
         }
+    }
+
+    /// A descriptor that is never registered.
+    const fn with_id(id: u32) -> Self {
+        let mut descriptor = Self::new("", "", 0, &[]);
+        descriptor.id = AtomicU32::new(id);
+        descriptor
     }
 
     /// Creates a descriptor for the function at `address`. `resolve` runs at the
@@ -176,6 +184,8 @@ struct Observation {
     chain: u32,
     duration_ns: u64,
     self_ns: u64,
+    /// Estimated profiler time inside `duration_ns`.
+    overhead_ns: u64,
     cancelled: bool,
     active_ns: u64,
     polls: u64,
@@ -186,16 +196,43 @@ struct Observation {
 struct Published {
     stats: HashMap<u32, Stats>,
     busy_ns: u64,
-    epoch: u64,
     exited: bool,
-    has_active: bool,
+}
+
+impl Published {
+    fn observe(&mut self, observation: &Observation) {
+        let stats = self.stats.entry(observation.chain).or_default();
+        stats.observe(
+            observation.duration_ns,
+            observation.self_ns,
+            observation.cancelled,
+        );
+        stats.overhead_ns = stats.overhead_ns.saturating_add(observation.overhead_ns);
+        stats.active_ns = stats.active_ns.saturating_add(observation.active_ns);
+        stats.polls = stats.polls.saturating_add(observation.polls);
+        stats.observe_memory(&observation.memory);
+    }
 }
 
 struct Slot {
     id: u32,
     name: Option<String>,
-    requested: AtomicU64,
+    /// Whether a call is open on the thread.
+    active: AtomicBool,
+    /// Every completed call, added as it ends: a thread that then sleeps or never
+    /// exits hides nothing. Only a snapshot ever competes for this lock.
     published: Mutex<Published>,
+}
+
+impl Slot {
+    fn new(id: u32, name: Option<String>) -> Self {
+        Self {
+            id,
+            name,
+            active: AtomicBool::new(false),
+            published: Mutex::new(Published::default()),
+        }
+    }
 }
 
 struct Registry {
@@ -206,7 +243,6 @@ struct Registry {
     chains: Mutex<ChainTable>,
     roots: Mutex<RetainedRoots>,
     open_root_bytes: AtomicUsize,
-    next_epoch: AtomicU64,
     next_root: AtomicU64,
     /// Identifies propagation handles and attachments.
     next_link: AtomicU64,
@@ -256,7 +292,6 @@ fn registry() -> &'static Registry {
             chains: Mutex::new(ChainTable::default()),
             roots: Mutex::new(RetainedRoots::default()),
             open_root_bytes: AtomicUsize::new(0),
-            next_epoch: AtomicU64::new(0),
             next_root: AtomicU64::new(1),
             next_link: AtomicU64::new(1),
             sampled_out: AtomicU64::new(0),
@@ -512,7 +547,8 @@ pub(crate) fn record_flow(mut record: crate::dataflow::Record) {
     let _ = with_state(|state| {
         record.end_ns = state.tick(Instant::now());
         // Recording is not work of the traced function.
-        state.absorb_time(record.end_ns - record.start_ns);
+        let spent_ns = record.end_ns - record.start_ns;
+        state.absorb_time(spent_ns, spent_ns);
         let record = Arc::new(record);
         for root in state.current_roots() {
             let mut root = lock(root);
@@ -537,9 +573,22 @@ impl Drop for RootState {
     }
 }
 
+/// Runs work of the profiler inside a traced function without charging it.
+pub(crate) fn uncharged<R>(work: impl FnOnce() -> R) -> R {
+    let start = Instant::now();
+    let result = work();
+    let spent_ns = start.elapsed().as_nanos() as u64;
+    let _ = with_state(|state| state.absorb_time(spent_ns, spent_ns));
+    result
+}
+
 fn new_root(span: u32, thread: u32, start_ns: u64, invocation: u64) -> SharedRoot {
+    let sequence = registry().next_root.fetch_add(1, Ordering::Relaxed);
+    open_root(sequence, span, thread, start_ns, invocation)
+}
+
+fn open_root(sequence: u64, span: u32, thread: u32, start_ns: u64, invocation: u64) -> SharedRoot {
     let registry = registry();
-    let sequence = registry.next_root.fetch_add(1, Ordering::Relaxed);
     Arc::new(Mutex::new(RootState {
         uid: format!(
             "{:08x}-{:04x}-4000-8000-{:012x}",
@@ -659,6 +708,7 @@ struct InstalledContext {
     context: LogicalContext,
     base_depth: usize,
     child_ns: u64,
+    overhead_ns: u64,
     memory: Memory,
     timed: bool,
     start_tick: u64,
@@ -678,7 +728,10 @@ struct Frame {
     id: u64,
     chain: u32,
     start: Instant,
+    /// Time of completed children, with what tracing them cost this frame.
     child_ns: u64,
+    /// Estimated profiler time since `start`, including inside children.
+    overhead_ns: u64,
     closed_at: Option<Instant>,
     closed_cancelled: bool,
     root: bool,
@@ -696,12 +749,10 @@ struct ThreadState {
     frames: Vec<Frame>,
     active_roots: Vec<ActiveRoot>,
     contexts: Vec<InstalledContext>,
-    batch: Vec<Observation>,
     next_frame: u64,
     suppressed_depth: u32,
     random: u64,
-    busy_delta_ns: u64,
-    last_epoch: u64,
+    cost: cost::Cost,
     /// Last evidence time handed out; see [`ThreadState::tick`].
     clock: u64,
 }
@@ -711,26 +762,26 @@ impl ThreadState {
         let registry = registry();
         let mut slots = lock(&registry.slots);
         let id = u32::try_from(slots.len()).unwrap_or(UNREGISTERED);
-        let slot = Arc::new(Slot {
-            id,
-            name: std::thread::current().name().map(str::to_owned),
-            requested: AtomicU64::new(0),
-            published: Mutex::new(Published::default()),
-        });
+        let name = std::thread::current().name().map(str::to_owned);
+        let slot = Arc::new(Slot::new(id, name));
         slots.push(Arc::clone(&slot));
+        drop(slots);
+        Self::with_slot(slot, cost::estimate())
+    }
+
+    fn with_slot(slot: Arc<Slot>, cost: cost::Cost) -> Self {
+        let id = slot.id;
         Self {
             slot,
             intern: HashMap::new(),
             frames: Vec::new(),
             active_roots: Vec::new(),
             contexts: Vec::new(),
-            batch: Vec::with_capacity(BATCH_LIMIT),
             // Invocation IDs are unique in the process without a shared counter.
             next_frame: u64::from(id) << 40,
             suppressed_depth: 0,
-            random: registry.run_id ^ (u64::from(id) << 32) ^ 0xa076_1d64_78bd_642f,
-            busy_delta_ns: 0,
-            last_epoch: 0,
+            random: registry().run_id ^ (u64::from(id) << 32) ^ 0xa076_1d64_78bd_642f,
+            cost,
             clock: 0,
         }
     }
@@ -920,25 +971,7 @@ impl ThreadState {
             return GuardKind::Inactive;
         };
         let frame_id = self.next_invocation();
-        let start = Instant::now();
-        let start_tick = if root || self.current_roots().next().is_some() {
-            self.tick(start)
-        } else {
-            0
-        };
-        self.frames.push(Frame {
-            id: frame_id,
-            chain,
-            start,
-            child_ns: 0,
-            closed_at: None,
-            closed_cancelled: false,
-            root,
-            memory: Memory::default(),
-            parent: invocation,
-            start_tick,
-            end_tick: 0,
-        });
+        let start_tick = self.push_frame(frame_id, chain, invocation, root);
         if root {
             self.active_roots.push(ActiveRoot {
                 frame_id,
@@ -948,9 +981,36 @@ impl ThreadState {
         GuardKind::Active(frame_id)
     }
 
+    /// Opens a call and returns its evidence time, zero outside any root.
+    fn push_frame(&mut self, id: u64, chain: u32, parent: Option<u64>, root: bool) -> u64 {
+        let start = Instant::now();
+        let start_tick = if root || self.current_roots().next().is_some() {
+            self.tick(start)
+        } else {
+            0
+        };
+        if self.frames.is_empty() {
+            self.slot.active.store(true, Ordering::Relaxed);
+        }
+        self.frames.push(Frame {
+            id,
+            chain,
+            start,
+            child_ns: 0,
+            overhead_ns: 0,
+            closed_at: None,
+            closed_cancelled: false,
+            root,
+            memory: Memory::default(),
+            parent,
+            start_tick,
+            end_tick: 0,
+        });
+        start_tick
+    }
+
     fn finish(&mut self, frame_id: u64, cancelled: bool) {
         let now = Instant::now();
-        let mut finished_root = false;
         let mut completed_roots = Vec::new();
         let Some(position) = self.frames.iter().rposition(|frame| frame.id == frame_id) else {
             registry().dropped.fetch_add(1, Ordering::Relaxed);
@@ -974,20 +1034,30 @@ impl ThreadState {
             self.absorb_memory(&frame.memory);
             let end = frame.closed_at.expect("checked closure");
             let elapsed_ns = end.duration_since(frame.start).as_nanos() as u64;
-            let self_ns = elapsed_ns.saturating_sub(frame.child_ns);
-            self.absorb_time(elapsed_ns);
-            if self.frames.is_empty() && !self.contexts.iter().any(|context| context.timed) {
-                self.busy_delta_ns = self.busy_delta_ns.saturating_add(elapsed_ns);
-            }
-            self.batch.push(Observation {
-                chain: frame.chain,
-                duration_ns: elapsed_ns,
-                self_ns,
-                cancelled: frame.closed_cancelled,
-                active_ns: elapsed_ns,
-                polls: 0,
-                memory: frame.memory,
-            });
+            let cost = self.cost.of(frame.start_tick != 0);
+            let self_ns = elapsed_ns
+                .saturating_sub(frame.child_ns)
+                .saturating_sub(cost.inner_ns);
+            let overhead_ns = frame.overhead_ns.saturating_add(cost.inner_ns);
+            self.absorb_time(
+                elapsed_ns.saturating_add(cost.outer_ns),
+                overhead_ns.saturating_add(cost.outer_ns),
+            );
+            let outermost =
+                self.frames.is_empty() && !self.contexts.iter().any(|context| context.timed);
+            self.publish(
+                &Observation {
+                    chain: frame.chain,
+                    duration_ns: elapsed_ns,
+                    self_ns,
+                    overhead_ns: overhead_ns.min(elapsed_ns),
+                    cancelled: frame.closed_cancelled,
+                    active_ns: elapsed_ns,
+                    polls: 0,
+                    memory: frame.memory,
+                },
+                if outermost { elapsed_ns } else { 0 },
+            );
             if frame.start_tick != 0 {
                 let interval = Interval {
                     id: frame.id,
@@ -1002,7 +1072,6 @@ impl ThreadState {
                 }
             }
             if frame.root {
-                finished_root = true;
                 let Some(index) = self
                     .active_roots
                     .iter()
@@ -1020,18 +1089,10 @@ impl ThreadState {
                 ));
             }
         }
-        let requested = self.slot.requested.load(Ordering::Acquire);
-        let propagated = self
-            .contexts
-            .last()
-            .is_some_and(|context| !context.context.roots.is_empty());
-        if self.batch.len() >= BATCH_LIMIT
-            || requested > self.last_epoch
-            || finished_root
-            || propagated
-        {
-            self.publish(false);
+        if self.frames.is_empty() {
+            self.slot.active.store(false, Ordering::Relaxed);
         }
+        // After the aggregates above, so that a retained root always resolves.
         for (root, elapsed_ns, cancelled, memory) in completed_roots {
             finish_root(&root, elapsed_ns, cancelled, memory);
         }
@@ -1039,17 +1100,19 @@ impl ThreadState {
 
     /// Adds a finished child's inclusive time to whatever encloses it: the
     /// innermost frame opened inside the installed context, else that context.
-    fn absorb_time(&mut self, elapsed_ns: u64) {
+    /// `overhead_ns` of that time is the estimated work of the profiler.
+    fn absorb_time(&mut self, elapsed_ns: u64, overhead_ns: u64) {
         let base = self.contexts.last().map_or(0, |context| context.base_depth);
-        let child_ns = if self.frames.len() > base {
-            self.frames.last_mut().map(|frame| &mut frame.child_ns)
+        let enclosing = if self.frames.len() > base {
+            let frame = self.frames.last_mut();
+            frame.map(|frame| (&mut frame.child_ns, &mut frame.overhead_ns))
         } else {
-            self.contexts
-                .last_mut()
-                .map(|context| &mut context.child_ns)
+            let context = self.contexts.last_mut();
+            context.map(|context| (&mut context.child_ns, &mut context.overhead_ns))
         };
-        if let Some(child_ns) = child_ns {
-            *child_ns = child_ns.saturating_add(elapsed_ns);
+        if let Some((child, overhead)) = enclosing {
+            *child = child.saturating_add(elapsed_ns);
+            *overhead = overhead.saturating_add(overhead_ns);
         }
     }
 
@@ -1065,33 +1128,12 @@ impl ThreadState {
         }
     }
 
-    fn publish(&mut self, exited: bool) {
+    /// Makes one completed call visible to snapshots. `busy_ns` is its share of
+    /// the thread's outermost active time.
+    fn publish(&self, observation: &Observation, busy_ns: u64) {
         let mut published = lock(&self.slot.published);
-        for observation in self.batch.drain(..) {
-            published
-                .stats
-                .entry(observation.chain)
-                .or_default()
-                .observe(
-                    observation.duration_ns,
-                    observation.self_ns,
-                    observation.cancelled,
-                );
-            let stats = published
-                .stats
-                .get_mut(&observation.chain)
-                .expect("just inserted");
-            stats.active_ns = stats.active_ns.saturating_add(observation.active_ns);
-            stats.polls = stats.polls.saturating_add(observation.polls);
-            stats.observe_memory(&observation.memory);
-        }
-        published.busy_ns = published.busy_ns.saturating_add(self.busy_delta_ns);
-        self.busy_delta_ns = 0;
-        let epoch = self.slot.requested.load(Ordering::Acquire);
-        self.last_epoch = epoch;
-        published.epoch = epoch;
-        published.exited = exited;
-        published.has_active = !self.frames.is_empty();
+        published.observe(observation);
+        published.busy_ns = published.busy_ns.saturating_add(busy_ns);
     }
 
     fn metric(&mut self, name: &str, value: f64) {
@@ -1236,9 +1278,8 @@ impl Drop for ThreadOwner {
         #[cfg(feature = "alloc-tracker")]
         crate::allocation::set_active(false);
         let state = self.0.get_mut();
-        if catch_unwind(AssertUnwindSafe(|| state.publish(true))).is_err() {
-            registry().dropped.fetch_add(1, Ordering::Relaxed);
-        }
+        state.slot.active.store(false, Ordering::Relaxed);
+        lock(&state.slot.published).exited = true;
     }
 }
 
@@ -1380,6 +1421,7 @@ impl Propagation {
                 context: self.context.clone(),
                 base_depth: depth,
                 child_ns: 0,
+                overhead_ns: 0,
                 memory: Memory::default(),
                 timed: false,
                 start_tick,
@@ -1470,7 +1512,7 @@ impl Drop for AttachGuard {
             let _ = with_state(|state| {
                 if let Some(context) = state.uninstall(true) {
                     self.link.end.fetch_max(state.clock, Ordering::AcqRel);
-                    state.absorb_time(context.child_ns);
+                    state.absorb_time(context.child_ns, context.overhead_ns);
                 }
             });
         }
@@ -1540,6 +1582,7 @@ struct PollScope {
 struct Polled {
     active_ns: u64,
     self_ns: u64,
+    overhead_ns: u64,
     memory: Memory,
     /// Evidence time after the poll.
     end_tick: u64,
@@ -1556,6 +1599,7 @@ impl PollScope {
                 context,
                 base_depth: depth,
                 child_ns: 0,
+                overhead_ns: 0,
                 memory: Memory::default(),
                 timed: true,
                 start_tick,
@@ -1579,6 +1623,7 @@ impl PollScope {
         let unobserved = Polled {
             active_ns: elapsed,
             self_ns: elapsed,
+            overhead_ns: 0,
             memory: Memory::default(),
             end_tick: 0,
         };
@@ -1587,18 +1632,22 @@ impl PollScope {
         }
         with_state(|state| {
             let popped = state.uninstall(last);
-            let child = popped.as_ref().map_or(0, |ctx| ctx.child_ns);
+            let (child, overhead_ns) = popped
+                .as_ref()
+                .map_or((0, 0), |ctx| (ctx.child_ns, ctx.overhead_ns));
             let memory = popped
                 .as_ref()
                 .map_or_else(Memory::default, |ctx| ctx.memory);
             state.absorb_memory(&memory);
-            state.absorb_time(elapsed);
+            state.absorb_time(elapsed, overhead_ns);
             if state.frames.is_empty() && !state.contexts.iter().any(|context| context.timed) {
-                state.busy_delta_ns = state.busy_delta_ns.saturating_add(elapsed);
+                let mut published = lock(&state.slot.published);
+                published.busy_ns = published.busy_ns.saturating_add(elapsed);
             }
             Polled {
                 active_ns: elapsed,
                 self_ns: elapsed.saturating_sub(child),
+                overhead_ns,
                 memory,
                 end_tick: state.clock,
             }
@@ -1621,6 +1670,7 @@ struct FutureState {
     started: Instant,
     active_ns: u64,
     self_ns: u64,
+    overhead_ns: u64,
     polls: u64,
     memory: Memory,
     origin_thread: u32,
@@ -1658,8 +1708,9 @@ pub fn trace_future<F: Future>(
 impl<F: Future> TraceFuture<F> {
     fn start(&mut self) {
         let capture = registry();
-        let started = Instant::now();
+        // The first span of a thread sets up its state, which is not its own time.
         let mut context = capture_context();
+        let started = Instant::now();
         if context.chain.is_none() && !context.suppressed {
             let retained = with_state(|state| {
                 state.select(f64::from_bits(
@@ -1708,6 +1759,7 @@ impl<F: Future> TraceFuture<F> {
             started,
             active_ns: 0,
             self_ns: 0,
+            overhead_ns: 0,
             polls: 0,
             memory: Memory::default(),
             origin_thread,
@@ -1725,18 +1777,17 @@ impl<F: Future> TraceFuture<F> {
         if let (Some(chain), false) = (state.context.chain, state.context.suppressed) {
             let duration = state.started.elapsed().as_nanos() as u64;
             let recorded = with_state(|thread| {
-                thread.batch.push(Observation {
+                let observation = Observation {
                     chain,
                     duration_ns: duration,
                     self_ns: state.self_ns,
+                    overhead_ns: state.overhead_ns.min(state.active_ns),
                     cancelled,
                     active_ns: state.active_ns,
                     polls: state.polls,
                     memory: state.memory,
-                });
-                if thread.batch.len() >= BATCH_LIMIT || !state.context.roots.is_empty() {
-                    thread.publish(false);
-                }
+                };
+                thread.publish(&observation, 0);
                 thread.follow(state.last_tick);
                 thread.tick(Instant::now())
             });
@@ -1803,6 +1854,7 @@ impl<F: Future> Future for TraceFuture<F> {
         let polled = scope.finish(false);
         state.active_ns = state.active_ns.saturating_add(polled.active_ns);
         state.self_ns = state.self_ns.saturating_add(polled.self_ns);
+        state.overhead_ns = state.overhead_ns.saturating_add(polled.overhead_ns);
         state.memory.append(&polled.memory);
         state.last_tick = state.last_tick.max(polled.end_tick);
         let result = match result {
@@ -1894,7 +1946,9 @@ impl SpanGuard {
                 let state = owner.0.try_borrow().ok()?;
                 let frame = state.frames.iter().rev().find(|frame| frame.id == id)?;
                 let total = frame.start.elapsed().as_nanos() as u64;
-                Some((total, total.saturating_sub(frame.child_ns)))
+                let cost = state.cost.of(frame.start_tick != 0);
+                let own = total.saturating_sub(frame.child_ns);
+                Some((total, own.saturating_sub(cost.inner_ns)))
             })
             .ok()
             .flatten()
@@ -1967,7 +2021,7 @@ pub fn metric(name: &str, value: f64) {
     }));
 }
 
-/// A completed chain aggregate from all published thread batches.
+/// A completed chain aggregate from all threads.
 #[derive(Clone, Debug)]
 pub struct ChainSnapshot {
     /// Span IDs from root to leaf, in this snapshot's descriptor namespace.
@@ -1976,8 +2030,11 @@ pub struct ChainSnapshot {
     pub count: u64,
     /// Sum of inclusive wall durations.
     pub total_ns: u64,
-    /// Sum of exclusive synchronous wall or async active durations.
+    /// Sum of exclusive synchronous wall or async active durations, without the
+    /// estimated cost of tracing.
     pub self_ns: u64,
+    /// Estimated cost of tracing inside `total_ns`, from this call and its callees.
+    pub overhead_ns: u64,
     /// Minimum observed inclusive duration.
     pub min_ns: u64,
     /// Maximum observed inclusive duration.
@@ -2148,9 +2205,9 @@ pub struct Snapshot {
     pub roots: Vec<RootSnapshot>,
     /// Participating threads.
     pub threads: Vec<ThreadSnapshot>,
-    /// Thread IDs that had not acknowledged this request when copied.
+    /// Other threads inside a call that had not ended, so that it is missing here.
     pub pending_threads: Vec<u32>,
-    /// Thread IDs with an active span when their publication was copied.
+    /// Thread IDs with an open span, including the thread that took the snapshot.
     pub active_threads: Vec<u32>,
     /// Independent top-level sampling decisions that rejected a subtree.
     pub sampled_out_roots: u64,
@@ -2164,30 +2221,31 @@ pub struct Snapshot {
     pub rss_supported: bool,
     /// Whether an installed `TrackingAllocator` attributed heap operations.
     pub heap_tracked: bool,
+    /// Cost of tracing one call that was subtracted from exclusive times.
+    pub span_cost: SpanCost,
     /// Object-tracking counters, instances, and version history.
     #[cfg(feature = "object-tracking")]
     pub objects: crate::objects::ObjectSnapshot,
 }
 
-/// Captures all currently published observations without waiting for active threads.
+/// Captures every call that has ended on any thread, without waiting for others.
 ///
-/// The calling thread publishes its completed batch first. Other live threads
-/// acknowledge the request at their next safe point. Repeat after joining workers
-/// for a complete final result. Active invocations are not included.
+/// Calls still open are not included; `pending_threads` names the other threads
+/// that had one. Snapshot again after joining workers for a complete result.
 pub fn snapshot() -> Snapshot {
-    snapshot_inner(true)
+    let current = with_state(|state| state.slot.id);
+    snapshot_inner(current)
 }
 
 /// Called from the C exit hook after host thread-local state may be destroyed.
 pub(crate) fn snapshot_at_exit() -> Snapshot {
-    snapshot_inner(false)
+    snapshot_inner(None)
 }
 
-fn snapshot_inner(publish_current: bool) -> Snapshot {
+fn snapshot_inner(current: Option<u32>) -> Snapshot {
     #[cfg(feature = "alloc-tracker")]
     let _pause = crate::allocation::Pause::new();
     let registry = registry();
-    let epoch = registry.next_epoch.fetch_add(1, Ordering::AcqRel) + 1;
     // Completed roots are published after their owning thread's aggregate.
     // Copy roots first so every retained root can resolve against the later slot copy.
     let roots = lock(&registry.roots)
@@ -2196,16 +2254,6 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
         .cloned()
         .collect::<Vec<_>>();
     let slots = lock(&registry.slots).clone();
-    for slot in &slots {
-        slot.requested.fetch_max(epoch, Ordering::Release);
-    }
-    if publish_current {
-        let _ = THREAD.try_with(|owner| {
-            if let Ok(mut state) = owner.0.try_borrow_mut() {
-                state.publish(false);
-            }
-        });
-    }
     let mut merged: HashMap<u32, Stats> = HashMap::new();
     let mut threads = Vec::new();
     let mut pending_threads = Vec::new();
@@ -2218,11 +2266,11 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
             busy_ns: published.busy_ns,
             exited: published.exited,
         });
-        if !published.exited && published.epoch < epoch {
-            pending_threads.push(slot.id);
-        }
-        if published.has_active {
+        if slot.active.load(Ordering::Relaxed) {
             active_threads.push(slot.id);
+            if current != Some(slot.id) {
+                pending_threads.push(slot.id);
+            }
         }
         for (chain, stats) in &published.stats {
             merged.entry(*chain).or_default().merge(stats);
@@ -2242,6 +2290,7 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
             count: stats.count,
             total_ns: stats.total_ns,
             self_ns: stats.self_ns,
+            overhead_ns: stats.overhead_ns,
             min_ns: stats.min_ns,
             max_ns: stats.max_ns,
             mean_ns: stats.mean_ns,
@@ -2371,6 +2420,7 @@ fn snapshot_inner(publish_current: bool) -> Snapshot {
         heap_tracked: crate::allocation::observed(),
         #[cfg(not(feature = "alloc-tracker"))]
         heap_tracked: false,
+        span_cost: cost::estimate().into(),
         #[cfg(feature = "object-tracking")]
         objects,
     }
@@ -2406,6 +2456,8 @@ impl ChainPaths {
         Arc::clone(path)
     }
 }
+
+pub use cost::SpanCost;
 
 /// Changes the top-level subtree sampling probability for future entries.
 ///

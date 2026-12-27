@@ -37,6 +37,8 @@ pub struct Config {
     pub sample_rate: f64,
     /// Number of retained completed roots. A fixed byte budget can lower it.
     pub max_roots: usize,
+    /// Leave the estimated cost of tracing out of exclusive times.
+    pub subtract_overhead: bool,
     /// Register a best-effort normal-exit flush hook.
     pub auto_flush: bool,
     /// Atomically replace a previous output file.
@@ -68,6 +70,7 @@ pub struct ConfigBuilder {
     format: Option<OutputFormat>,
     sample_rate: Option<f64>,
     max_roots: Option<usize>,
+    subtract_overhead: Option<bool>,
     auto_flush: Option<bool>,
     overwrite: Option<bool>,
     program: Option<String>,
@@ -86,6 +89,18 @@ pub(crate) fn initialization_lock() -> MutexGuard<'static, ()> {
 
 pub(crate) fn configured() -> Option<&'static Config> {
     CONFIG.get()
+}
+
+/// The setting in force for a process that may not have called `init`.
+pub(crate) fn subtract_overhead() -> bool {
+    const KEY: &str = "SPANSCOPE_SUBTRACT_OVERHEAD";
+    configured().map_or_else(
+        || {
+            let value = env_value(KEY).ok().flatten();
+            value.is_none_or(|value| parse_bool(&value, KEY).unwrap_or(true))
+        },
+        |config| config.subtract_overhead,
+    )
 }
 
 fn env_value(key: &str) -> Result<Option<String>, ConfigError> {
@@ -131,6 +146,12 @@ impl ConfigBuilder {
     /// Sets the bounded root history size.
     pub fn max_roots(mut self, limit: usize) -> Self {
         self.max_roots = Some(limit);
+        self
+    }
+
+    /// Leaves the estimated cost of tracing out of exclusive times, or keeps it in.
+    pub fn subtract_overhead(mut self, enabled: bool) -> Self {
+        self.subtract_overhead = Some(enabled);
         self
     }
 
@@ -229,6 +250,11 @@ impl ConfigBuilder {
             format,
             sample_rate,
             max_roots,
+            subtract_overhead: boolean(
+                self.subtract_overhead,
+                "SPANSCOPE_SUBTRACT_OVERHEAD",
+                true,
+            )?,
             auto_flush: boolean(self.auto_flush, "SPANSCOPE_AUTO_FLUSH", true)?,
             overwrite: boolean(self.overwrite, "SPANSCOPE_OVERWRITE", true)?,
             program: match self.program {
@@ -270,7 +296,7 @@ impl ConfigBuilder {
 /// Parses `--spanscope-*` flags and returns all unrecognized arguments unchanged.
 ///
 /// Supported flags are `output`, `format`, `sample-rate`, `max-roots`,
-/// `auto-flush`, `overwrite`, `program`, `version`, and `git-sha`. Values may
+/// `subtract-overhead`, `auto-flush`, `overwrite`, `program`, `version`, and `git-sha`. Values may
 /// follow `=` or the flag in the next argument. `--` ends profiler parsing.
 pub fn init_from_args<I, S>(args: I) -> Result<Vec<String>, ConfigError>
 where
@@ -313,6 +339,7 @@ where
                     .parse()
                     .map_err(|_| ConfigError("invalid max-roots".into()))?,
             ),
+            "subtract-overhead" => builder.subtract_overhead(parse_bool(&value, key)?),
             "auto-flush" => builder.auto_flush(parse_bool(&value, key)?),
             "overwrite" => builder.overwrite(parse_bool(&value, key)?),
             "program" => builder.program(value),
