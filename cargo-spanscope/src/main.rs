@@ -35,7 +35,7 @@ struct ReportOutcome {
 }
 
 fn usage() -> &'static str {
-    "cargo spanscope <candidate.json|candidate.json.gz> [--baseline PROFILE] [--fail-if METRIC:+PERCENT%] [--summary FILE] [--export FORMAT:FILE] [--output DIR] [--open] [--inline-limit-mib N]\n\nCreates DIR/index.html. --baseline embeds an earlier profile for comparison. Repeat --fail-if with self, p99, calls, or alloc to fail a regression gate. --summary writes Markdown: the comparison, if any, and the leading groups of calls without an observed data conflict. Repeat --export with chrome, perfetto, or speedscope for interoperable traces."
+    "cargo spanscope <candidate.json|candidate.json.gz> [--baseline PROFILE] [--fail-if METRIC:+PERCENT%] [--summary FILE] [--export FORMAT:FILE] [--output DIR] [--open] [--inline-limit-mib N]\n\nCreates DIR/index.html. --baseline embeds an earlier profile for comparison. Repeat --fail-if with self, p99, calls, alloc, or wall (elapsed time of all runs) to fail a regression gate. --summary writes Markdown: the comparison, if any, and the leading groups of calls without an observed data conflict. Repeat --export with chrome, perfetto, or speedscope for interoperable traces."
 }
 
 fn parse_args() -> Result<Option<Options>, String> {
@@ -283,7 +283,10 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
         .map(|baseline| compare::evaluate(baseline, &profile, &options.fail_if))
         .unwrap_or_default();
     if let Some(summary) = &options.summary {
-        fs::write(summary, summarize(options, &profile, &violations))?;
+        fs::write(
+            summary,
+            summarize(options, baseline_profile.as_ref(), &profile, &violations),
+        )?;
     }
     for spec in &options.exports {
         interop::write(&profile, spec)?;
@@ -295,12 +298,17 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
 }
 
 /// Comparison with the baseline, if there is one, then the candidate calls.
-fn summarize(options: &Options, profile: &Profile, violations: &[Violation]) -> String {
+fn summarize(
+    options: &Options,
+    baseline: Option<&Profile>,
+    profile: &Profile,
+    violations: &[Violation],
+) -> String {
     let input = options.input.to_string_lossy();
-    let mut contents = match &options.baseline {
-        Some(baseline) => compare::markdown(
-            &baseline.to_string_lossy(),
-            &input,
+    let mut contents = match options.baseline.as_ref().zip(baseline) {
+        Some((path, baseline)) => compare::markdown(
+            (&path.to_string_lossy(), baseline),
+            (&input, profile),
             &options.fail_if,
             violations,
         ),

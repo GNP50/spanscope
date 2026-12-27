@@ -7,6 +7,8 @@ pub(crate) enum Metric {
     P99,
     Calls,
     AllocBytes,
+    /// Time during which at least one root ran, for the whole profile.
+    Wall,
 }
 
 impl Metric {
@@ -16,8 +18,9 @@ impl Metric {
             "p99" => Ok(Self::P99),
             "calls" => Ok(Self::Calls),
             "alloc" | "alloc_bytes" => Ok(Self::AllocBytes),
+            "wall" => Ok(Self::Wall),
             _ => Err(format!(
-                "unknown comparison metric {value:?}; expected self, p99, calls, or alloc"
+                "unknown comparison metric {value:?}; expected self, p99, calls, alloc, or wall"
             )),
         }
     }
@@ -28,6 +31,7 @@ impl Metric {
             Self::P99 => "p99",
             Self::Calls => "calls",
             Self::AllocBytes => "alloc",
+            Self::Wall => "wall",
         }
     }
 }
@@ -155,12 +159,53 @@ fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
         .collect()
 }
 
-fn value(routine: &Routine, metric: Metric) -> u128 {
+/// Value of a routine; `None` for a metric of the whole profile.
+fn value(routine: &Routine, metric: Metric) -> Option<u128> {
     match metric {
-        Metric::SelfTime => routine.self_ns,
-        Metric::P99 => routine.p99_ns,
-        Metric::Calls => routine.calls,
-        Metric::AllocBytes => routine.alloc_bytes,
+        Metric::SelfTime => Some(routine.self_ns),
+        Metric::P99 => Some(routine.p99_ns),
+        Metric::Calls => Some(routine.calls),
+        Metric::AllocBytes => Some(routine.alloc_bytes),
+        Metric::Wall => None,
+    }
+}
+
+/// Time during which at least one retained root ran. Self times of threads that
+/// work at once add up, so they hide what running in parallel gained.
+pub(crate) fn wall_ns(profile: &Profile) -> u128 {
+    let mut intervals = profile
+        .roots
+        .iter()
+        .map(|root| {
+            let start = root.t_start_ns;
+            (start, start.saturating_add(root.duration_ns))
+        })
+        .collect::<Vec<_>>();
+    intervals.sort_unstable();
+    let (mut total, mut reached) = (0, 0);
+    for (start, end) in intervals {
+        total += u128::from(end.saturating_sub(start.max(reached)));
+        reached = reached.max(end);
+    }
+    total
+}
+
+fn evicted(profile: &Profile) -> bool {
+    profile.meta.capture.evicted_roots > 0
+}
+
+/// Whether a rule fails. A percentage increase from zero is undefined.
+fn exceeds(rule: &GateRule, baseline: u128, candidate: u128) -> bool {
+    if baseline == 0 {
+        return false;
+    }
+    let threshold = baseline
+        .saturating_mul(10_000u128 + u128::from(rule.basis_points))
+        .div_ceil(10_000);
+    if rule.basis_points == 0 {
+        candidate > baseline
+    } else {
+        candidate >= threshold
     }
 }
 
@@ -177,22 +222,15 @@ pub(crate) fn evaluate(
             continue;
         };
         for rule in rules {
-            let baseline_value = value(baseline_routine, rule.metric);
-            let candidate_value = value(&candidate_routine, rule.metric);
-            // A percentage increase from zero is undefined. New/non-zero metrics remain
-            // visible in the HTML diff but do not fail percentage-only CI gates.
-            if baseline_value == 0 {
+            // New and non-zero metrics remain visible in the HTML diff but do not
+            // fail percentage-only CI gates.
+            let (Some(baseline_value), Some(candidate_value)) = (
+                value(baseline_routine, rule.metric),
+                value(&candidate_routine, rule.metric),
+            ) else {
                 continue;
-            }
-            let threshold = baseline_value
-                .saturating_mul(10_000u128 + u128::from(rule.basis_points))
-                .div_ceil(10_000);
-            let exceeded = if rule.basis_points == 0 {
-                candidate_value > baseline_value
-            } else {
-                candidate_value >= threshold
             };
-            if exceeded {
+            if exceeds(rule, baseline_value, candidate_value) {
                 violations.push(Violation {
                     routine: candidate_routine.name.clone(),
                     file: candidate_routine.file.clone(),
@@ -202,6 +240,19 @@ pub(crate) fn evaluate(
                     threshold_percent: rule.percent(),
                 });
             }
+        }
+    }
+    let (before, after) = (wall_ns(baseline), wall_ns(candidate));
+    for rule in rules.iter().filter(|rule| rule.metric == Metric::Wall) {
+        if exceeds(rule, before, after) {
+            violations.push(Violation {
+                routine: "all runs".into(),
+                file: String::new(),
+                metric: rule.metric,
+                baseline: before,
+                candidate: after,
+                threshold_percent: rule.percent(),
+            });
         }
     }
     violations.sort_by(|left, right| {
@@ -218,8 +269,8 @@ pub(crate) fn markdown_text(value: &str) -> String {
 }
 
 pub(crate) fn markdown(
-    baseline_name: &str,
-    candidate_name: &str,
+    (baseline_name, baseline): (&str, &Profile),
+    (candidate_name, candidate): (&str, &Profile),
     rules: &[GateRule],
     violations: &[Violation],
 ) -> String {
@@ -234,6 +285,22 @@ pub(crate) fn markdown(
         markdown_text(baseline_name),
         markdown_text(candidate_name)
     ));
+    let (before, after) = (wall_ns(baseline), wall_ns(candidate));
+    if before > 0 && after > 0 {
+        output.push_str(&format!(
+            "Elapsed time of all runs: {:.3} ms → {:.3} ms ({:+.1}%), {} → {} runs.{}\n\n",
+            before as f64 / 1e6,
+            after as f64 / 1e6,
+            after as f64 / before as f64 * 100.0 - 100.0,
+            baseline.roots.len(),
+            candidate.roots.len(),
+            if evicted(baseline) || evicted(candidate) {
+                " Runs that the recording limit evicted are missing from it."
+            } else {
+                ""
+            },
+        ));
+    }
     if rules.is_empty() {
         output.push_str("No failure thresholds were configured.\n");
         return output;
@@ -248,7 +315,7 @@ pub(crate) fn markdown(
     );
     output.push_str(".\n\n");
     if violations.is_empty() {
-        output.push_str("No routine exceeded a configured threshold.\n");
+        output.push_str("Nothing exceeded a configured threshold.\n");
     } else {
         output.push_str("| Routine | Metric | Baseline | Candidate | Delta | Threshold |\n");
         output.push_str("| --- | ---: | ---: | ---: | ---: | ---: |\n");

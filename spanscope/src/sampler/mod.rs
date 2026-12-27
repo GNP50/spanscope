@@ -93,6 +93,10 @@ impl Origin {
         {
             return Origin::Profiler;
         }
+        // Inlined functions have no path in their name.
+        if file.is_some_and(|file| file.starts_with(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))) {
+            return Origin::Profiler;
+        }
         let Some(file) = file.map(|file| file.replace('\\', "/")) else {
             return Origin::Unknown;
         };
@@ -255,6 +259,21 @@ impl Symbols {
     }
 }
 
+impl Symbols {
+    /// Paths relative to the working directory, like those of traced functions in a
+    /// program started by cargo. Line tables have absolute ones.
+    fn shorten_paths(&mut self) {
+        let Ok(current) = std::env::current_dir() else {
+            return;
+        };
+        for file in self.functions.iter_mut().filter_map(|at| at.file.as_mut()) {
+            if let Ok(relative) = std::path::Path::new(file).strip_prefix(&current) {
+                *file = relative.to_string_lossy().into_owned();
+            }
+        }
+    }
+}
+
 impl Function {
     fn new(name: &str, file: Option<&str>, traced: &[Traced<'_>]) -> Self {
         let span = traced
@@ -328,6 +347,7 @@ pub(crate) fn extend(
         .iter()
         .flat_map(|(_, frames, _)| frames.iter().enumerate().map(code_address));
     let mut symbols = Symbols::resolve(addresses, traced);
+    symbols.shorten_paths();
     let mut hidden = BTreeMap::<usize, Hidden>::new();
     let mut outside = 0;
     let mut incomplete = 0;
@@ -530,6 +550,8 @@ mod tests {
         );
         assert_eq!(of("/build/zlib/deflate.c"), Origin::Unknown);
         assert_eq!(Origin::of("memcpy", None), Origin::Unknown);
+        let own_source = concat!(env!("CARGO_MANIFEST_DIR"), "/src/io/hooks.rs");
+        assert_eq!(Origin::of("measure", Some(own_source)), Origin::Profiler);
         assert_eq!(
             Origin::of("spanscope::runtime::enter", Some("/x/a.rs")),
             Origin::Profiler

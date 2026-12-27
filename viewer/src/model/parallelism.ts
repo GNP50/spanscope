@@ -3,7 +3,7 @@ import type { ProfileIndex } from './types';
 
 /** Typed, defensive view of the `parallelism` analysis section. */
 
-export type PairClass = 'independent_observed' | 'conflict' | 'unknown';
+export type PairClass = 'independent_observed' | 'likely_independent' | 'conflict' | 'unknown';
 
 export interface SharedData {
   name: string;
@@ -39,6 +39,9 @@ export interface ParallelGroup {
   cases: number;
   conflictingCases: number;
   untracedCases: number;
+  /** Pair cases that prove nothing, out of `doubtfulOf`; 0 when every case is proven. */
+  doubtfulCases: number;
+  doubtfulOf: number;
   savedNs: number;
   savedByCores: Map<number, number>;
   rootShare: number;
@@ -82,8 +85,10 @@ const shared = (value: unknown): SharedData[] =>
     return { name: str(item.name), type: str(item.type), example: str(item.example), cases: num(item.cases) };
   });
 
-/** Anything but the two proven classes reads as unknown, never as independent. */
-const pairClass = (value: unknown): PairClass => (value === 'independent_observed' || value === 'conflict' ? value : 'unknown');
+const KNOWN_CLASSES: PairClass[] = ['independent_observed', 'likely_independent', 'conflict'];
+
+/** Anything but the known classes reads as unknown, never as independent. */
+const pairClass = (value: unknown): PairClass => KNOWN_CLASSES.find(known => known === value) ?? 'unknown';
 
 export function parseParallelism(index: ProfileIndex): Parallelism | null {
   const section = index.profile.analysis.sections.parallelism;
@@ -133,6 +138,8 @@ export function parseParallelism(index: ProfileIndex): Parallelism | null {
         cases: num(group.cases),
         conflictingCases: num(group.conflicting_cases),
         untracedCases: num(group.untraced_cases),
+        doubtfulCases: num(group.doubtful_cases),
+        doubtfulOf: num(group.doubtful_of),
         savedNs: num(group.saved_ns),
         savedByCores: new Map(list(group.saved_by_cores).map(item => [num(object(item).cores), num(object(item).saved_ns)] as const)),
         rootShare: num(group.root_share),

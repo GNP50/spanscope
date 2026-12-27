@@ -86,6 +86,10 @@ required-features = ["object-tracking"]
 name = "independent_branches"
 required-features = ["dataflow", "object-tracking"]
 
+[[example]]
+name = "hidden_costs"
+required-features = ["io-tracker", "sampler"]
+
 [[test]]
 name = "profile_contract"
 required-features = ["serialization"]

@@ -15,6 +15,15 @@ use std::collections::BTreeMap;
 
 /// What a call is for, which decides how to read its numbers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// Unused where there are no wrappers.
+#[cfg_attr(
+    not(all(
+        target_os = "linux",
+        target_env = "gnu",
+        not(target_feature = "crt-static")
+    )),
+    allow(dead_code)
+)]
 pub(crate) enum Kind {
     Read,
     Write,

@@ -19,7 +19,7 @@ function Metric({
 }: {
   baseline: RoutineMeasurement | null;
   candidate: RoutineMeasurement | null;
-  field: 'selfNs' | 'p99Ns' | 'calls' | 'allocBytes';
+  field: 'selfNs' | 'meanNs' | 'p99Ns' | 'calls' | 'allocBytes';
   format: (value: bigint) => string;
 }) {
   const before = baseline?.[field] ?? 0n;
@@ -74,6 +74,8 @@ export function Compare({
     );
   }
   const totalDelta = formatDelta(comparison.baselineSelfNs, comparison.candidateSelfNs);
+  const hasRuns = comparison.baselineRuns > 0 && comparison.candidateRuns > 0;
+  const wallDelta = formatDelta(comparison.baselineWallNs, comparison.candidateWallNs);
   return (
     <div className="panel-stack">
       <section className="compare-files">
@@ -99,11 +101,17 @@ export function Compare({
       ))}
       <div className="stats-grid">
         <StatCard
-          label="Total active self time"
+          label="Elapsed time of all runs"
+          value={hasRuns ? `${formatNs(comparison.baselineWallNs)} → ${formatNs(comparison.candidateWallNs)}` : '—'}
+          detail={hasRuns ? wallDelta.text : 'A profile has no retained run'}
+          tone={hasRuns ? `delta-${wallDelta.kind}` : undefined}
+          accent
+        />
+        <StatCard
+          label="Active self time, threads summed"
           value={`${formatNs(comparison.baselineSelfNs)} → ${formatNs(comparison.candidateSelfNs)}`}
           detail={totalDelta.text}
           tone={`delta-${totalDelta.kind}`}
-          accent
         />
         <StatCard label="Observed calls" value={formatInteger(comparison.candidateCalls)} detail={`Baseline ${formatInteger(comparison.baselineCalls)}`} />
         <StatCard label="Potential regressions" value={comparison.regressions} detail="Self time increased by at least 5%" />
@@ -116,6 +124,7 @@ export function Compare({
         <div className="compare-table-head">
           <span>Routine</span>
           <span>Self active</span>
+          <span>Mean call</span>
           <span>P99 wall</span>
           <span>Calls</span>
           <span>Allocated</span>
@@ -140,6 +149,7 @@ export function Compare({
                   {!row.candidate && <em>REMOVED</em>}
                 </span>
                 <Metric baseline={row.baseline} candidate={row.candidate} field="selfNs" format={formatNs} />
+                <Metric baseline={row.baseline} candidate={row.candidate} field="meanNs" format={formatNs} />
                 <Metric baseline={row.baseline} candidate={row.candidate} field="p99Ns" format={formatNs} />
                 <Metric baseline={row.baseline} candidate={row.candidate} field="calls" format={formatInteger} />
                 <Metric baseline={row.baseline} candidate={row.candidate} field="allocBytes" format={formatBytes} />
@@ -149,7 +159,8 @@ export function Compare({
         </div>
         {rows.length === 0 && <div className="no-results">No routines match this filter.</div>}
         <Note>
-          Routine identity uses the fully qualified name and source file. P99 is reconstructed from mergeable histogram buckets. Aggregate deltas are
+          Elapsed time counts the moments when at least one run was active, so it shows what running on several threads gained; self times add up over
+          threads and do not. Mean call and P99 are durations of one call with its callees. Routine identity uses the fully qualified name and source file. P99 is reconstructed from mergeable histogram buckets. Aggregate deltas are
           observed values and are not rescaled for sampling. Routine names open the candidate's routine view.
         </Note>
       </Panel>

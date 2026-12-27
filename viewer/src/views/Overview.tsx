@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { asNumber, formatBytes, formatInteger, formatNs, hasHeapData, leafSpan, memoryTotals, rootName, spanShortName, type ExactChain, type ProfileIndex } from '../model';
 import { escapeHtml } from 'skeinmap';
+import { hasCosts } from '../model/costs';
 import { useProfile } from '../store';
 import { Empty, Note, Panel, StatCard } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
@@ -71,6 +72,7 @@ export function Overview({ index, chains }: { index: ProfileIndex; chains: Exact
     ...(index.profile.analysis.sections.clusters
       ? [{ view: 'patterns' as const, title: 'Which runs behave differently?', detail: 'Shapes, outliers, shifts and growth →' }]
       : []),
+    ...(hasCosts(index) ? [{ view: 'costs' as const, title: 'What costs time out of sight?', detail: 'Untraced functions, I/O, growth and repeated calls →' }] : []),
     { view: 'dependencies' as const, title: 'Who calls whom?', detail: 'Interactive graph and direct edges →' },
     ...(index.profile.analysis.sections.parallelism?.status === 'complete'
       ? [{ view: 'parallelism' as const, title: 'Which calls did not conflict?', detail: 'Sibling groups and upper bounds by core count →' }]
@@ -123,6 +125,12 @@ export function Overview({ index, chains }: { index: ProfileIndex; chains: Exact
             <span>Evicted roots</span>
             <strong>{formatInteger(capture.evicted_roots)}</strong>
           </div>
+          {capture.span_cost && (
+            <div className="health-row" title="Estimated on this computer and left out of self times; durations of calls still contain it">
+              <span>Tracing cost per call</span>
+              <strong>{formatNs(asNumber(capture.span_cost.inner_ns) + asNumber(capture.span_cost.outer_ns))}</strong>
+            </div>
+          )}
           {objects && (
             <div className="health-row">
               <span>Dropped object instances</span>

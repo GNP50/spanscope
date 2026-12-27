@@ -314,7 +314,7 @@
           "type": "boolean"
         },
         "pending_threads": {
-          "description": "Thread IDs without an acknowledged checkpoint for this epoch.",
+          "description": "Other threads inside a call that had not ended, so that it is missing.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -340,8 +340,19 @@
           "minimum": 0.0
         },
         "snapshot_complete": {
-          "description": "Whether all requested participants acknowledged this snapshot epoch.",
+          "description": "Whether no other thread was inside a call when the snapshot was taken.",
           "type": "boolean"
+        },
+        "span_cost": {
+          "description": "Cost of tracing that was left out of exclusive times; absent when it was not.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SpanCost"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -446,6 +457,12 @@
         },
         "min_ns": {
           "description": "Minimum observed duration, or zero for an empty aggregate.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "overhead_ns": {
+          "description": "Estimated cost of tracing inside `active_ns`, from this call and its callees. `self_ns` already leaves it out.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
@@ -1571,6 +1588,62 @@
         }
       }
     },
+    "MemoArgument": {
+      "description": "One often repeated argument value of a probed span.",
+      "type": "object",
+      "required": [
+        "calls",
+        "fingerprint",
+        "self_ns"
+      ],
+      "properties": {
+        "calls": {
+          "description": "Calls with it.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "fingerprint": {
+          "description": "64-bit fingerprint in hexadecimal.",
+          "type": "string"
+        },
+        "self_ns": {
+          "description": "Exclusive time of these calls.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "value": {
+          "description": "Shortened `Debug` text; only with `memo_probe(values)`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "MemoCache": {
+      "description": "What a cache of the most recently used arguments would have answered.",
+      "type": "object",
+      "required": [
+        "entries",
+        "hits"
+      ],
+      "properties": {
+        "entries": {
+          "description": "Entries of the cache, shared by all threads.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "hits": {
+          "description": "Calls it would have answered.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
     "MemoFunction": {
       "description": "Cache counters of one `#[memo]` function, summed over its caches.",
       "type": "object",
@@ -1710,11 +1783,27 @@
           "format": "uint64",
           "minimum": 0.0
         },
+        "small_caches": {
+          "description": "Repeated calls that a small cache would have answered, by its size. The first entry, a cache of one, counts repetitions in a row.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MemoCache"
+          }
+        },
         "span": {
           "description": "Probed span.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0.0
+        },
+        "top_args": {
+          "description": "Arguments with the most calls, first; only those seen more than once.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MemoArgument"
+          }
         },
         "total_ns": {
           "description": "Inclusive wall time of all calls.",
@@ -2184,6 +2273,42 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "SpanCost": {
+      "description": "Estimated nanoseconds that tracing adds to one synchronous call, measured on empty calls at startup.\n\nExclusive times leave it out. Inclusive times, percentiles, and intervals are raw clock readings and still contain it; see `Chain::overhead_ns`.",
+      "type": "object",
+      "required": [
+        "inner_ns",
+        "outer_ns",
+        "root_inner_ns",
+        "root_outer_ns"
+      ],
+      "properties": {
+        "inner_ns": {
+          "description": "Part inside the call's own duration.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "outer_ns": {
+          "description": "Part in the caller, around the call.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "root_inner_ns": {
+          "description": "`inner_ns` for calls under a root, which records their intervals too.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "root_outer_ns": {
+          "description": "`outer_ns` for calls under a root.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
         }
       }
     },
