@@ -235,13 +235,17 @@ def validate_parallelism(profile):
             expected = "conflict"
             require(pair["conflicts"], "conflict without its data")
         else:
-            expected = "unknown" if any(pair[field] for field in doubts) else "independent_observed"
+            doubtful = min(sum(pair[field] for field in doubts), pair["cases"])
+            likely = pair["cases"] >= 10 and doubtful <= 0.05 * pair["cases"]
+            expected = "independent_observed" if not doubtful else "likely_independent" if likely else "unknown"
         require(pair["class"] == expected, "class does not follow from the evidence")
         require(pair["conflicting_cases"] <= pair["cases"], "more conflicts than cases")
     for group in data["groups"]:
         for member in group["members"]:
             span = spans[member["span"]]
             require((member["name"], member["file"], member["line"]) == (span["name"], span["file"], span["line"]), "wrong member location")
+        expected = "likely_independent" if group["doubtful_cases"] else "independent_observed"
+        require(group["class"] == expected, "group hides doubtful cases")
         require(group["candidate"] == (group["cases"] >= 10 and group["root_share"] > 0.05), "wrong candidate flag")
     for insight in profile["analysis"]["insights"]:
         if insight["kind"] == "parallel.candidate":
@@ -324,6 +328,7 @@ def main():
     pair_of = lambda p, kind: next(pair for pair in section(p)["pairs"] if pair["class"] == kind)
     parallel_mutations = [
         ("unknown pair called independent", lambda p: pair_of(p, "unknown").update({"class": "independent_observed"})),
+        ("hidden doubtful cases", lambda p: section(p)["groups"][0].update(doubtful_cases=1)),
         ("conflict without data", lambda p: pair_of(p, "conflict").update(conflicts=[])),
         ("schedule beyond the critical path", lambda p: section(p)["roots"][0]["by_cores"][0].update(duration_ns=1)),
         ("candidate with few cases", lambda p: section(p)["groups"][0].update(cases=9)),
