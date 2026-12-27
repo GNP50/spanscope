@@ -154,14 +154,12 @@ fn fit(points: &[Point], basis: fn(f64) -> f64) -> Fit {
         (squares.sum::<f64>() / samples.len() as f64).sqrt()
     };
     let determinant = s * sff - sf * sf;
-    let both = (determinant > f64::EPSILON * s * sff).then(|| {
-        (
-            (sy * sff - sfy * sf) / determinant,
-            (s * sfy - sf * sy) / determinant,
-        )
-    });
+    let both = (determinant > f64::EPSILON * s * sff).then_some((
+        (sy * sff - sfy * sf) / determinant,
+        (s * sfy - sf * sy) / determinant,
+    ));
     let constant = (sy / s, 0.0);
-    let proportional = (sff > 0.0).then(|| (0.0, sfy / sff));
+    let proportional = (sff > 0.0).then_some((0.0, sfy / sff));
     both.into_iter()
         .chain(proportional)
         .chain([constant])
