@@ -757,6 +757,38 @@ pub struct MemoProbe {
     pub inconsistent_args: u64,
     /// Repeated calls whose result differed from the first call with the same arguments.
     pub inconsistent_calls: u64,
+    /// Repeated calls that a small cache would have answered, by its size. The first
+    /// entry, a cache of one, counts repetitions in a row.
+    #[serde(default)]
+    pub small_caches: Vec<MemoCache>,
+    /// Arguments with the most calls, first; only those seen more than once.
+    #[serde(default)]
+    pub top_args: Vec<MemoArgument>,
+}
+
+/// What a cache of the most recently used arguments would have answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MemoCache {
+    /// Entries of the cache, shared by all threads.
+    pub entries: u32,
+    /// Calls it would have answered.
+    pub hits: u64,
+}
+
+/// One often repeated argument value of a probed span.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MemoArgument {
+    /// 64-bit fingerprint in hexadecimal.
+    pub fingerprint: String,
+    /// Calls with it.
+    pub calls: u64,
+    /// Exclusive time of these calls.
+    pub self_ns: u64,
+    /// Shortened `Debug` text; only with `memo_probe(values)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// Tracked instances, field counters, and access sites from `#[trace(track(...))]`.

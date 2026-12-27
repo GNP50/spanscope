@@ -3,6 +3,7 @@
 mod cost;
 
 use crate::evidence::Event;
+use crate::growth::Sizes;
 use crate::stats::{Memory, Stats};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -195,6 +196,8 @@ struct Observation {
 #[derive(Default)]
 struct Published {
     stats: HashMap<u32, Stats>,
+    /// By chain, for calls that declared the size of their input.
+    sizes: HashMap<u32, Sizes>,
     busy_ns: u64,
     exited: bool,
 }
@@ -735,6 +738,8 @@ struct Frame {
     closed_at: Option<Instant>,
     closed_cancelled: bool,
     root: bool,
+    /// Declared input size.
+    size: Option<u64>,
     memory: Memory,
     parent: Option<u64>,
     /// Bounds on the evidence clock; zero outside any root.
@@ -1001,6 +1006,7 @@ impl ThreadState {
             closed_at: None,
             closed_cancelled: false,
             root,
+            size: None,
             memory: Memory::default(),
             parent,
             start_tick,
@@ -1058,6 +1064,11 @@ impl ThreadState {
                 },
                 if outermost { elapsed_ns } else { 0 },
             );
+            if let Some(size) = frame.size {
+                let mut published = lock(&self.slot.published);
+                let sizes = published.sizes.entry(frame.chain).or_default();
+                sizes.observe(size, elapsed_ns.saturating_sub(overhead_ns));
+            }
             if frame.start_tick != 0 {
                 let interval = Interval {
                     id: frame.id,
@@ -2008,6 +2019,18 @@ pub fn outcome(value: String) {
     let _ = with_state(|state| state.outcome(value));
 }
 
+/// Declares the input size of the innermost open synchronous call.
+pub fn size(value: u64) {
+    let _ = with_state(|state| {
+        let base = state.contexts.last().map_or(0, |ctx| ctx.base_depth);
+        if state.suppressed_depth == 0 && state.frames.len() > base {
+            if let Some(frame) = state.frames.last_mut() {
+                frame.size = Some(value);
+            }
+        }
+    });
+}
+
 /// Attaches one finite metric to active root calls on this thread.
 pub fn metric(name: &str, value: f64) {
     #[cfg(feature = "alloc-tracker")]
@@ -2221,6 +2244,8 @@ pub struct Snapshot {
     pub rss_supported: bool,
     /// Whether an installed `TrackingAllocator` attributed heap operations.
     pub heap_tracked: bool,
+    /// Durations by declared input size, for each descriptor ID.
+    pub(crate) sizes: BTreeMap<u32, Sizes>,
     /// Cost of tracing one call that was subtracted from exclusive times.
     pub span_cost: SpanCost,
     /// Object-tracking counters, instances, and version history.
@@ -2255,6 +2280,7 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
         .collect::<Vec<_>>();
     let slots = lock(&registry.slots).clone();
     let mut merged: HashMap<u32, Stats> = HashMap::new();
+    let mut sizes_by_chain: HashMap<u32, Sizes> = HashMap::new();
     let mut threads = Vec::new();
     let mut pending_threads = Vec::new();
     let mut active_threads = Vec::new();
@@ -2275,9 +2301,17 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
         for (chain, stats) in &published.stats {
             merged.entry(*chain).or_default().merge(stats);
         }
+        for (chain, sizes) in &published.sizes {
+            sizes_by_chain.entry(*chain).or_default().merge(sizes);
+        }
     }
     // Copied after every observation above, so each chain ID resolves.
     let mut paths = ChainPaths::new(lock(&registry.chains).nodes.clone());
+    let mut sizes = BTreeMap::<u32, Sizes>::new();
+    for (chain, of_chain) in &sizes_by_chain {
+        let span = paths.nodes[*chain as usize].span;
+        sizes.entry(span).or_default().merge(of_chain);
+    }
     let mut chains = merged
         .into_iter()
         .map(|(chain, stats)| (paths.get(chain), stats))
@@ -2420,6 +2454,7 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
         heap_tracked: crate::allocation::observed(),
         #[cfg(not(feature = "alloc-tracker"))]
         heap_tracked: false,
+        sizes,
         span_cost: cost::estimate().into(),
         #[cfg(feature = "object-tracking")]
         objects,

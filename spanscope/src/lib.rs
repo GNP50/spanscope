@@ -59,6 +59,8 @@ mod dataflow;
 mod evidence;
 #[cfg(feature = "enabled")]
 pub mod export;
+#[cfg(feature = "enabled")]
+mod growth;
 #[cfg(feature = "viewer")]
 mod host_viewer;
 #[cfg(feature = "ml")]
@@ -165,6 +167,36 @@ macro_rules! metric {
     }};
 }
 
+/// Declares the input size of the innermost open synchronous span.
+///
+/// Export fits how the duration of single calls grows with it, so one run is
+/// enough. `#[trace(size = expr)]` does the same for a function. The last value of
+/// a call counts. In disabled mode the argument is not evaluated.
+///
+/// ```
+/// fn parse(input: &str) {
+///     let _span = spanscope::span!("parse");
+///     spanscope::size!(input.len());
+/// }
+/// parse("1,2,3");
+/// ```
+#[cfg(feature = "enabled")]
+#[macro_export]
+macro_rules! size {
+    ($value:expr) => {{
+        $crate::__private::size(($value) as u64)
+    }};
+}
+
+#[cfg(not(feature = "enabled"))]
+/// Records nothing when collection is disabled.
+#[macro_export]
+macro_rules! size {
+    ($value:expr) => {{
+        ()
+    }};
+}
+
 /// Records a bounded string attribute on every active root call.
 ///
 /// In disabled mode neither argument is evaluated.
@@ -222,8 +254,8 @@ pub mod __private {
     pub use crate::dataflow::{levels as flow_identity, FlowCall, Identify, Place, NOWHERE};
     #[cfg(feature = "object-tracking")]
     pub use crate::objects::{observe, Access, FieldSite, Observed, TrackCall};
-    pub use crate::probe::{memo_fingerprint, probe_record, MemoProbe};
+    pub use crate::probe::{memo_fingerprint, probe_record, probe_value, MemoProbe};
     pub use crate::runtime::{
-        attribute, enter, metric, outcome, trace_future, SpanDescriptor, SpanGuard, Symbol,
+        attribute, enter, metric, outcome, size, trace_future, SpanDescriptor, SpanGuard, Symbol,
     };
 }

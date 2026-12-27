@@ -252,7 +252,7 @@ impl Stats {
     }
 }
 
-fn bucket_upper(value: u64) -> u64 {
+pub(crate) fn bucket_upper(value: u64) -> u64 {
     if value <= 16 {
         return value;
     }

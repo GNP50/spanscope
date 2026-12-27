@@ -377,6 +377,16 @@ impl<'a> ExportView<'a> {
             .map(|span| span.id)
     }
 
+    /// Durations by declared input size, under the exported span IDs.
+    fn sizes(&self) -> BTreeMap<u32, crate::growth::Sizes> {
+        let mut sizes = BTreeMap::<u32, crate::growth::Sizes>::new();
+        for (span, observed) in &self.snapshot.sizes {
+            let span = self.old_to_new[*span as usize];
+            sizes.entry(span).or_default().merge(observed);
+        }
+        sizes
+    }
+
     fn memo(&self) -> Option<profile::Memo> {
         #[cfg(feature = "memo")]
         let functions = crate::memo::profile_functions();
@@ -918,6 +928,8 @@ impl Serialize for ExportView<'_> {
             cost.root_inner_ns + cost.root_outer_ns
         };
         crate::analysis::tracing_cost(&mut analysis, &self.spans, &self.chains, span_cost_ns);
+        let sizes = self.sizes();
+        crate::growth::extend(&mut analysis, &self.spans, &sizes);
         #[cfg(feature = "ml")]
         crate::ml::extend(
             &mut analysis,
