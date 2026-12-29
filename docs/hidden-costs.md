@@ -18,7 +18,7 @@ debug = "line-tables-only"   # names and lines; does not slow the program down
 RUSTFLAGS="-C force-frame-pointers=yes" cargo run --release
 ```
 
-Without line tables the sampler cannot tell your code from its dependencies. Without frame pointers it still sees the function that was running, but often not its callers; the report counts those stacks and says so. The sampler starts with `ConfigBuilder::init` or `init_from_args`. `SPANSCOPE_SAMPLER_RATE` changes the rate, up to 1000 per second, and `0` turns it off. The default slowed a busy test program down by about 3%.
+Without line tables the sampler cannot tell your code from its dependencies. For an async program prefer `debug = 1`: line tables leave out the names of inlined async functions, and the time of one without `#[trace]` then goes to the function that awaits it. Without frame pointers it still sees the function that was running, but often not its callers; the report counts those stacks and says so. The sampler starts with `ConfigBuilder::init` or `init_from_args`. `SPANSCOPE_SAMPLER_RATE` changes the rate, up to 1000 per second, and `0` turns it off. The default slowed a busy test program down by about 3%.
 
 It runs on Linux with the GNU C library (x86-64 and ARM64) and needs no privileges. It uses the `SIGPROF` signal, so do not combine it with another profiler that does. Waiting threads are not sampled: use the I/O calls below to find waiting. At least 100 samples, less than half a second of work, are needed for a suggestion.
 

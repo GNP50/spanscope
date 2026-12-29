@@ -8,6 +8,9 @@
 
 use spanscope::config::{ConfigBuilder, OutputFormat};
 use spanscope::profile::{AnalysisStatus, Profile};
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Waker};
 use std::time::{Duration, Instant};
 
 fn spin(duration: Duration) {
@@ -43,11 +46,19 @@ fn load<T: Into<Duration>, F: Fn(Duration)>(time: T, work: F) {
     part();
 }
 
+/// Line tables call an inlined async body `{async_block#0}`, without the function.
+#[spanscope::trace(name = "sampler.answer")]
+async fn answer() {
+    spin(Duration::from_micros(1_500));
+}
+
 #[spanscope::trace(root, name = "sampler.run")]
 fn run() {
     hidden_hot();
     known();
     load(Duration::from_micros(1_500), spin as fn(Duration));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(pin!(answer()).poll(&mut context).is_ready());
     // Not running: no samples.
     std::thread::sleep(Duration::from_millis(4));
 }
@@ -112,11 +123,13 @@ fn untraced_time_gets_a_name() {
         assert!((0.10..0.45).contains(&share("known")));
         assert_eq!(function("known").unwrap()["span"], span("sampler.known"));
         assert!(function("hidden_hot").unwrap()["span"].is_null());
+        assert_eq!(function("answer").unwrap()["span"], span("sampler.answer"));
         assert!(data["outside_spans"].as_u64().unwrap() < samples / 5);
     }
     for function in functions {
         // The instances of a generic function are one, and it is traced.
         let name = function["name"].as_str().unwrap();
+        assert!(!name.contains("{async"), "{name}");
         if function["origin"] == "program" && (name.contains("load") || name.contains("{closure")) {
             assert_eq!(function["span"], span("sampler.load"), "{name}");
         }
@@ -125,7 +138,7 @@ fn untraced_time_gets_a_name() {
     assert!(!suggestions.is_empty());
     for suggestion in suggestions {
         let name = suggestion["name"].as_str().unwrap();
-        let traced = ["known", "run", "load", "{closure"];
+        let traced = ["known", "run", "load", "answer", "{closure"];
         assert!(!traced.iter().any(|traced| name.contains(traced)), "{name}");
         assert!(suggestion["file"].as_str().unwrap().ends_with("sampler.rs"));
     }
