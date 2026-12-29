@@ -38,6 +38,11 @@ mod collect {
 
     pub(crate) fn set_chain(_chain: Option<u32>) {}
 
+    #[cfg(test)]
+    pub(crate) fn sampled_chain() -> Option<Option<u32>> {
+        Some(None)
+    }
+
     pub(crate) fn start(_rate: u32) -> bool {
         false
     }

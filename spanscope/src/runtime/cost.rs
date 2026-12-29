@@ -129,13 +129,7 @@ fn measure(observed: bool) -> CallCost {
     }
 }
 
-#[cfg(all(
-    test,
-    feature = "sampler",
-    target_os = "linux",
-    target_env = "gnu",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(test, feature = "sampler"))]
 mod tests {
     use super::*;
 
