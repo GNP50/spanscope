@@ -194,8 +194,8 @@ fn streams_share_a_track_and_its_threads() {
     });
     assert_eq!(chain(&profile, &["work"])["count"], 5);
     assert_eq!(chain(&profile, &["work"])["total_ns"], 1_000);
-    // Two at a time at most, besides the track itself.
-    assert_eq!(profile["threads"].as_array().unwrap().len(), 3);
+    // Two at a time at most. A track without events of its own is no thread.
+    assert_eq!(profile["threads"].as_array().unwrap().len(), 2);
     assert_eq!(dropped(&profile), 0);
 }
 

@@ -107,6 +107,26 @@ stored, so calls that come while it is open wait for the same work. A promise th
 dropped. `memoStats("eta")` and `memoClear("eta")` address a function by name.
 
 </TabItem>
+<TabItem label="Go">
+
+```go
+var etas = spanscope.NewMemo[etaKey, float64]("eta",
+	spanscope.MaxEntries(32),              // or MaxBytes(512 << 20)
+	spanscope.ClearWhenFull(),             // otherwise it stores no more
+	spanscope.Toggle("APP_ETA_CACHE"),
+	spanscope.VerifyWith("APP_ETA_VERIFY"), // or Verify()
+)
+
+func eta(ctx context.Context, key etaKey) (float64, error) {
+	return etas.Get(ctx, key, func() (float64, error) { /* ... */ })
+}
+```
+
+The key is compared by its content, so it can hold slices, maps, and pointers to structs. All
+callers get the same result: do not change what it points to. Errors are not stored, and nil
+only with `KeepNil()`. `etas.Stats()` and `etas.Clear()` work without a profile too.
+
+</TabItem>
 </Tabs>
 
 The profile counts hits, misses, and what was dropped, and every run gets the attribute

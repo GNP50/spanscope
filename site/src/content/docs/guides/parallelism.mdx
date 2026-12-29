@@ -49,6 +49,17 @@ trace({ flow: { reads: ["rows", "this.scale"], writes: ["state"], result: true }
 ```
 
 </TabItem>
+<TabItem label="Go">
+
+Go tells no package what a function reads, so name everything. Give a pointer to a value that
+the function replaces: `Writes` and `Updates` look at it again at the end.
+
+```go
+_, span := spanscope.Start(ctx, "step", spanscope.Reads("rows", rows), spanscope.Updates("state", &state))
+defer span.End(spanscope.Result(&out))
+```
+
+</TabItem>
 </Tabs>
 
 ## What the report says

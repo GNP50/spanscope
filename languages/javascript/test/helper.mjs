@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 export const dist = new URL("../dist/", import.meta.url);
 export const path = (name) => fileURLToPath(new URL(name, dist));
 
-export const folder = () => mkdtempSync(join(tmpdir(), "spanscope-"));
+/** Without links in its path, which macOS has: tools replace them by what they point to. */
+export const folder = () => mkdtempSync(join(realpathSync(tmpdir()), "spanscope-"));
 
 /** Runs Node and returns what it wrote, how it ended, and the profile if there is one. */
 export async function node(args, { env = {}, cwd = folder(), during } = {}) {

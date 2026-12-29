@@ -38,6 +38,19 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    ```
 
    </TabItem>
+   <TabItem label="Go">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_go.py
+   go mod init first
+   go mod edit -replace github.com/GNP50/spanscope/languages/go=./spanscope/languages/go
+   go get github.com/GNP50/spanscope/languages/go
+   ```
+
+   It links a C library, so it also needs a C compiler: gcc or Clang, on Windows MinGW.
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -79,6 +92,13 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    ```
 
    </TabItem>
+   <TabItem label="Go">
+
+   ```sh
+   go run first.go
+   ```
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -113,6 +133,13 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    ```
 
    </TabItem>
+   <TabItem label="Go">
+
+   ```sh
+   go run github.com/GNP50/spanscope/languages/go/cmd/spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -130,4 +157,4 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
 - [The report](/spanscope/guides/report/): what every view shows.
 - The page of your language, for what is special there: [Rust](/spanscope/languages/rust/),
   [Python](/spanscope/languages/python/), [JavaScript and TypeScript](/spanscope/languages/javascript/),
-  [C and C++](/spanscope/languages/c/).
+  [Go](/spanscope/languages/go/), [C and C++](/spanscope/languages/c/).

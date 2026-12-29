@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 
+import build_go
 import build_javascript
 import build_python
 
@@ -109,6 +110,15 @@ def javascript(path, _):
     return ["node", path]
 
 
+def go(path, folder):
+    if not getattr(go, "is_ready", False):
+        build_go.copy_library("release")
+        go.is_ready = True
+    program = folder / (path.stem + ".exe")
+    subprocess.run(["go", "build", "-o", program, path.name], cwd=path.parent, check=True)
+    return [program]
+
+
 def c(path, folder):
     once("cargo", "build", "--release", "--quiet", "--locked", "-p", "spanscope-c")
     program = folder / path.stem
@@ -119,7 +129,7 @@ def c(path, folder):
 
 
 # Language: returns the command that runs an example.
-RUNNERS = {"rust": rust, "python": python, "javascript": javascript, "c": c}
+RUNNERS = {"rust": rust, "python": python, "javascript": javascript, "go": go, "c": c}
 
 
 def play(language, path, reports):

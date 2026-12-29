@@ -18,6 +18,9 @@ __pycache__/
 /languages/python/build/
 *.egg-info/
 
+# The libraries that the Go module links; `scripts/build_go.py` copies them.
+/languages/go/lib/
+
 # What `scripts/build_javascript.py` makes.
 /languages/javascript/node_modules/
 /languages/javascript/dist/

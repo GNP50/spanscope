@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 
+import build_go
 import build_javascript
 import build_python
 
@@ -66,11 +67,19 @@ def javascript(_):
     return ["node", str(FOLDER / "javascript/scenarios.mjs")]
 
 
+def go(_):
+    build_go.copy_library("release")
+    program = ROOT / "target/conformance" / ("go.exe" if os.name == "nt" else "go")
+    subprocess.run(["go", "build", "-o", program, "."], cwd=FOLDER / "go", check=True)
+    return [str(program)]
+
+
 # Language: the command that plays a scenario, whose name is appended.
 PROGRAMS = {
     "rust": rust,
     "python": python,
     "javascript": javascript,
+    "go": go,
 }
 
 

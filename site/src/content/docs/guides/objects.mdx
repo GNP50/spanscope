@@ -48,6 +48,13 @@ long as it lives. Private `#fields` cannot be read from outside, and getters are
 reads and writes are not counted.
 
 </TabItem>
+<TabItem label="Go">
+
+Give a pointer to `Track`. The tag `spanscope:"id"` marks the field that names an object, and
+`spanscope:"-"` one to leave out. Without an identity an object is recognized by its address.
+Unexported fields are compared too. Single reads and writes are not counted.
+
+</TabItem>
 </Tabs>
 
 Changes made in a function that watches nothing are noticed at the next call that does, but

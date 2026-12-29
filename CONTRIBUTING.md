@@ -84,6 +84,14 @@ npm run check
 npm run build:testing && npm test      # with a clock that the tests control
 ```
 
+The Go module, in `languages/go` with Go 1.26 or later and a C compiler:
+
+```sh
+python3 scripts/build_go.py            # the library, for this machine
+gofmt -l . && go vet ./...
+go test ./... && go test -race .
+```
+
 The viewer:
 
 ```sh

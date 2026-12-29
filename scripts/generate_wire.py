@@ -57,8 +57,20 @@ def typescript(groups):
     return lines
 
 
+def go(groups):
+    # One declaration each: gofmt would align the values of a common one.
+    lines = [f"// {NOTE} DO NOT EDIT.".replace("Generated", "Code generated", 1), "",
+             "// Package wire has the numbers of the event format.", "package wire"]
+    for group, values in groups:
+        for name, value, text in values:
+            name = pascal(full(group, name))
+            lines += ["", f"// {name}: {text}", f"const {name} = {value}"]
+    return lines
+
+
 # Each package adds its own file here.
 TARGETS = {
+    "languages/go/internal/wire/wire.go": go,
     "languages/javascript/src/wire.ts": typescript,
     "languages/python/src/spanscope/_wire.py": python,
 }

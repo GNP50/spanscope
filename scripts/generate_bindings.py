@@ -41,6 +41,18 @@ def react_native(library, out):
         "--library", library, "--ts-dir", out)
 
 
+def go(library, out):
+    """`uniffi-bindgen-go` is not in the registry: cargo compiles its tag for UniFFI 0.31 once."""
+    tools = ROOT / "target/tools"
+    tool = tools / "bin" / ("uniffi-bindgen-go" + (".exe" if platform.system() == "Windows" else ""))
+    if not tool.exists():
+        run("cargo", "install", "--quiet", "uniffi-bindgen-go", "--locked", "--root", tools,
+            "--git", "https://github.com/NordSecurity/uniffi-bindgen-go",
+            "--tag", "v0.7.1+v0.31.0")
+    # Formats with gofmt.
+    run(tool, "--library", library, "--out-dir", out)
+
+
 # Language: what generates it, and the files to keep with their place in the repository.
 LANGUAGES = {
     "python": (official("python"), {
@@ -49,6 +61,10 @@ LANGUAGES = {
     "javascript": (react_native, {
         "spanscope_ffi.ts": "languages/javascript/src/ffi/spanscope_ffi.ts",
         "spanscope_ffi-ffi.ts": "languages/javascript/src/ffi/spanscope_ffi-ffi.ts",
+    }),
+    "go": (go, {
+        "spanscope_ffi/spanscope_ffi.go": "languages/go/internal/ffi/spanscope_ffi.go",
+        "spanscope_ffi/spanscope_ffi.h": "languages/go/internal/ffi/spanscope_ffi.h",
     }),
 }
 

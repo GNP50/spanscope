@@ -81,5 +81,22 @@
       "wait": "Join these waits with Promise.all.",
       "async": "One thread runs all JavaScript code, so Promise.all overlaps only calls that wait. Calls that compute need worker_threads, which copy their data unless it is in a SharedArrayBuffer."
     }
+  },
+  "go": {
+    "name": "Go",
+    "trace": "spanscope.Start",
+    "size": "spanscope.Size(len(items))",
+    "memo_probe": "spanscope.Arguments(…)",
+    "memo_probe_result": "spanscope.Result(&out)",
+    "memo_probe_values": "spanscope.ShowArguments()",
+    "flow": "spanscope.Reads and Writes",
+    "track": "spanscope.Track(object)",
+    "purity": "with the option spanscope.Verify() of a Memo",
+    "hidden": ["package variables", "closures", "objects reached through another pointer"],
+    "contention": "starting goroutines, locks, the garbage collector, or caches",
+    "overlap": {
+      "wait": "Start them with a spanscope.Group, and wait for it before you use their results.",
+      "threads": "Start them with a spanscope.Group, and wait for it before you use their results."
+    }
   }
 }

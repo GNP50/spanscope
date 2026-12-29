@@ -8,6 +8,7 @@ sidebar:
 ```sh
 spanscope report PROFILE... [options]      # Python
 npx spanscope report PROFILE... [options]  # JavaScript
+go run github.com/GNP50/spanscope/languages/go/cmd/spanscope report PROFILE... [options]  # Go
 cargo spanscope PROFILE... [options]       # Rust and C
 ```
 

@@ -21,7 +21,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
-use stream::Stream;
 
 /// Latest time of any event, which is the only clock there is.
 static LATEST: AtomicU64 = AtomicU64::new(0);
@@ -33,7 +32,7 @@ static COST: Mutex<Option<SpanCost>> = Mutex::new(None);
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CACHES: Mutex<BTreeMap<u32, MemoFunction>> = Mutex::new(BTreeMap::new());
 
-type Track = Arc<Mutex<Stream>>;
+type Track = Arc<Mutex<stream::Track>>;
 static TRACKS: RwLock<Vec<Option<Track>>> = RwLock::new(Vec::new());
 
 /// Why a call into the engine did nothing.
@@ -103,10 +102,10 @@ pub fn open_track(name: Option<String>) -> Result<u32, Refused> {
     if !is_collecting() {
         return Err(Refused::NotCollecting);
     }
-    let stream = Arc::new(Mutex::new(Stream::new(name)));
+    let track = Arc::new(Mutex::new(stream::Track::new(name)));
     let mut tracks = TRACKS.write().unwrap_or_else(PoisonError::into_inner);
     let id = u32::try_from(tracks.len()).map_err(|_| Refused::UnknownTrack)?;
-    tracks.push(Some(stream));
+    tracks.push(Some(track));
     Ok(id)
 }
 
@@ -190,6 +189,6 @@ pub fn flush(current: Option<u32>, now_ns: u64) -> Result<PathBuf, crate::export
     LATEST.fetch_max(now_ns, Ordering::Relaxed);
     let current = current
         .and_then(|id| track(id).ok())
-        .map(|stream| lock(&stream).id());
+        .and_then(|track| lock(&track).id());
     crate::export::flush(current)
 }

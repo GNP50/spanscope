@@ -89,11 +89,39 @@ struct Open {
     data: Option<Box<Data>>,
 }
 
-pub(super) struct Stream {
+struct Stream {
     state: ThreadState<Clock>,
     open: Vec<Open>,
     sites: Vec<&'static SpanDescriptor>,
     flow: Option<Flow>,
+}
+
+/// What one package buffer carries. Its own stream begins with the first event of it, so
+/// that a track which only carries other streams is no thread.
+pub(super) struct Track {
+    name: Option<String>,
+    stream: Option<Stream>,
+}
+
+impl Track {
+    pub(super) fn new(name: Option<String>) -> Self {
+        Self { name, stream: None }
+    }
+
+    pub(super) fn id(&self) -> Option<u32> {
+        self.stream.as_ref().map(Stream::id)
+    }
+
+    pub(super) fn close(&mut self) {
+        if let Some(stream) = &mut self.stream {
+            stream.close();
+        }
+    }
+
+    fn stream(&mut self) -> &mut Stream {
+        self.stream
+            .get_or_insert_with(|| Stream::new(self.name.take()))
+    }
 }
 
 struct OpenTask {
@@ -127,7 +155,7 @@ fn shared<R>(work: impl FnOnce(&mut Shared) -> R) -> R {
 }
 
 /// Splits a block into records, whose clock started at `origin`. Returns the latest time.
-pub(super) fn read(track: &mut Stream, block: &[u8], origin: u64) -> u64 {
+pub(super) fn read(track: &mut Track, block: &[u8], origin: u64) -> u64 {
     let mut other: Option<(u64, Box<Stream>)> = None;
     let (mut rest, mut latest) = (block, 0);
     while let Some((record, tail)) = rest.split_first_chunk::<RECORD_SIZE>() {
@@ -170,7 +198,14 @@ pub(super) fn read(track: &mut Stream, block: &[u8], origin: u64) -> u64 {
         }
         let stream = match &mut other {
             Some((_, stream)) => stream,
-            None => &mut *track,
+            // Caches belong to no thread.
+            None if event.kind == kind::MEMO => {
+                if count_cache(event.site, event.call, event.value).is_none() {
+                    drop_records(1);
+                }
+                continue;
+            }
+            None => track.stream(),
         };
         if stream.handle(&event).is_none() {
             drop_records(1);
@@ -211,7 +246,7 @@ fn switch(event: &Event<'_>) -> Option<(u64, Box<Stream>)> {
 }
 
 impl Stream {
-    pub(super) fn new(name: Option<String>) -> Self {
+    fn new(name: Option<String>) -> Self {
         Self {
             state: ThreadState::new(Clock::default(), name, super::cost().into()),
             open: Vec::new(),
@@ -220,7 +255,7 @@ impl Stream {
         }
     }
 
-    pub(super) fn id(&self) -> u32 {
+    fn id(&self) -> u32 {
         self.state.id()
     }
 
@@ -232,7 +267,7 @@ impl Stream {
         }
     }
 
-    pub(super) fn close(&mut self) {
+    fn close(&mut self) {
         self.abandon();
         self.state.close();
     }

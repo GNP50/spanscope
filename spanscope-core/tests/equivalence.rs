@@ -61,6 +61,13 @@ fn play(seed: u64, recorder: &mut impl Recorder) -> u64 {
         Some(Open::Call(id) | Open::Poll(id) | Open::Attached(_, id)) => *id,
         None => 0,
     };
+    // A thread gets its number with its first event, a guard's when it starts.
+    for lane in 0..LANES {
+        last += 1;
+        recorder.enter(lane, at, 0, last, 0, false);
+        recorder.exit(lane, at + 1, last, false);
+        at += 1;
+    }
     for step in 0..6_000 {
         at += 1 + random.next(5_000);
         let lane = random.next(LANES as u64) as usize;

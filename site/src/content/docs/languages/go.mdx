@@ -1,0 +1,147 @@
+---
+title: Go
+description: Goroutines, iterators, programs without marks, web servers, and cgo.
+sidebar:
+  order: 4
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+The module links a compiled library, which is not in the Git repository, so build it once. That
+needs Rust 1.85 and Python 3:
+
+```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+python3 spanscope/scripts/build_go.py
+go mod edit -replace github.com/GNP50/spanscope/languages/go=./spanscope/languages/go
+go get github.com/GNP50/spanscope/languages/go
+```
+
+You need Go 1.26 or later and a C compiler for cgo: gcc or Clang, and on Windows MinGW-w64, not
+that of Visual Studio. For that, Rust needs `rustup target add x86_64-pc-windows-gnu`. On Alpine
+build with `-tags musl`. With `CGO_ENABLED=0`, as in many cross-compilations, your program
+compiles too: it gives one warning and runs without a profile.
+
+<Reports language="go" />
+
+## What you can mark
+
+```go
+func load(ctx context.Context, name string) (rows []Row, err error) {
+	ctx, span := spanscope.Start(ctx, "load")
+	defer span.EndErr(&err)
+	// ...
+}
+```
+
+The span travels in the context, so give `ctx` on to everything that the function calls. A call
+that gets a context without a span appears as work of its own. `End` can be deferred with `Result` and
+`Error`; `EndErr(&err)` is short for the second. A run then ends as `ok` or `error`, and a call
+that ends with `context.Canceled`, `context.DeadlineExceeded`, or a panic counts as cancelled.
+The panic goes on.
+
+One name is one function, so give each a name that is constant and different.
+
+`Trace1`, `Trace2`, and `Trace3` wrap a function with that many arguments:
+
+```go
+var area = spanscope.Trace2("area", func(a, b float64) float64 { return a * b }, spanscope.MemoProbe())
+```
+
+## Goroutines
+
+```go
+group, ctx := spanscope.NewGroup(ctx)          // like errgroup, with SetLimit
+group.Go(func(ctx context.Context) error { return download(ctx, page) })
+err := group.Wait()
+
+task := spanscope.Go(ctx, func(ctx context.Context) { log(ctx) })
+task.Wait()
+```
+
+With a plain `go` statement or a pool of workers a call still finds its caller through the
+context. spanscope just does not know whether the caller waited, and says so: it reports pairs
+of calls as `unknown` instead of independent. `Propagate`, `Attach`, and `Join` declare it for
+work that goes through a channel.
+
+A goroutine counts from its start to its end, *with* the time it waits for a channel, a lock, or
+the network: Go does not tell a program when it stops one. For the processor time use
+`go tool pprof`. The option `Labels()` gives its samples the names of your spans.
+
+`Seq` and `Seq2` measure an iterator without the body of the loop that uses it.
+
+## Write the profile
+
+Go runs nothing when a program ends, so `defer spanscope.Flush()` at the start of `main`.
+`os.Exit` and `log.Fatal` skip deferred calls: call `Flush` before them. `Flush` can run several times;
+each one writes everything until then.
+
+## Without marks
+
+```sh
+go install github.com/GNP50/spanscope/languages/go/cmd/spanscope   # in your module
+spanscope run ./cmd/server --its --arguments
+spanscope run -include github.com/yuin/goldmark/... .  # a dependency instead
+```
+
+This builds the program with a span in each function of its module, through `go build -overlay`.
+Your files stay as they are. It follows `go` statements, and `os.Exit`, `log.Fatal`, Ctrl+C, and
+a panic in `main` still write the profile. Functions that call nothing and have no loop are left
+out. A panic in another goroutine ends the program without one.
+
+Each call costs more than it seems, because Go no longer builds small functions into their
+callers. Two libraries, compared with `runtime/pprof`:
+
+| Program | Alone | Measured | Calls | Same among the 10 with the most time |
+| --- | --- | --- | --- | --- |
+| goldmark 1.8.8, Markdown | 0.2 s | 6.5 s | 14 million | 5 |
+| goja, JavaScript | 0.2 s | 9.7 s | 24 million | 7 |
+
+Both consist of tiny functions, the hardest case. There, find the area with `pprof`, and mark a
+few functions by hand. (Go 1.27.5, one recording each; `pprof` watched 10 and 20 times as much
+work, to get enough samples.)
+
+## Web servers
+
+```go
+http.ListenAndServe(":8080", spanhttp.Handler(mux)) // languages/go/spanhttp
+```
+
+Each request is a run, with method and path as attributes and the status as outcome. With
+`http.ServeMux` the path is the pattern, such as `/orders/{id}`, so that similar requests are
+compared.
+
+## Which values it can compare
+
+`Arguments`, `Reads`, `Track`, and the key of a `Memo` read numbers, strings, slices, arrays,
+maps, times, structs with their unexported fields, and what pointers lead to. Functions,
+channels, and values that contain themselves are *unobservable*. No method of yours runs.
+
+Another goroutine must not change a value while it is read. That is a data race in your program
+that the marks can make visible.
+
+## What a span costs
+
+Time of one call, inside a run, including the time to hand over the events. A plain call takes
+2 ns. Median of 5 rounds with Go 1.27.5 on a Xeon at 2.10 GHz:
+
+| Mark | Time |
+| --- | --- |
+| `Start` and `End` | 330 ns |
+| the same on 4 processors at once | 170 ns |
+| `Size` | 430 ns |
+| `Arguments` and `Result`, one integer | 1,500 ns |
+| `Reads` and `Result`, one integer | 1,840 ns |
+| `Memo`, a hit | 370 ns |
+| `Go` and `Wait` | 3,540 ns |
+
+Measure on your machine with `go test -bench .` in `languages/go`.
+
+## Limits
+
+- Profiles hold no memory, I/O calls, or untraced functions.
+- On processors other than amd64 and arm64 nothing is recorded.
+- A crash, `SIGKILL`, and a panic outside `main` lose the profile.
+
+<Features language="go" />
