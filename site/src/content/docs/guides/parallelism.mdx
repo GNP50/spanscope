@@ -60,6 +60,50 @@ defer span.End(spanscope.Result(&out))
 ```
 
 </TabItem>
+<TabItem label="Java">
+
+`flow = true` reads every parameter, but not `this`, and writes the result. It does not know
+which arguments a method changes, so name those. Once you name one, only what you name counts:
+
+```java
+@Trace(reads = {"rows", "this.scale"}, writes = "state")
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+`flow = true` reads every parameter, but not `this`, and writes the result. It does not know
+which arguments a function changes, so name those. Once you name one, only what you name counts:
+
+```kotlin
+@Trace(reads = ["rows", "this.scale"], writes = ["state"])
+```
+
+</TabItem>
+<TabItem label="C#">
+
+`Flow = true` reads every parameter, but not `this`, and writes the result. It does not know
+which arguments a method changes, so name those. Once you name one, only what you name counts:
+
+```csharp
+[Trace(Reads = ["rows", "this.Scale"], Writes = ["state"])]
+public void Step(double[] rows, State state) { /* ... */ }
+```
+
+</TabItem>
+<TabItem label="Ruby">
+
+`flow: true` reads every parameter and takes the result as new data. Otherwise name them;
+`writes` are looked at again when the method returns.
+
+```ruby
+trace flow: { reads: [:rows, :state], writes: [:state], result: true }
+def step(rows, state) = ...
+```
+
+`"self.rows"` and `"@rows"` name a part of the object.
+
+</TabItem>
 </Tabs>
 
 ## What the report says

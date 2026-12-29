@@ -55,6 +55,38 @@ Give a pointer to `Track`. The tag `spanscope:"id"` marks the field that names a
 Unexported fields are compared too. Single reads and writes are not counted.
 
 </TabItem>
+<TabItem label="Java">
+
+`@Tracked(id = "number", skip = {"scratch"})` names the field that identifies an object and those
+to leave out. Without it an object is recognized as long as it lives. Private fields are read
+too, static and transient ones are not, and no method of your classes runs. Single reads and
+writes are not counted.
+
+</TabItem>
+<TabItem label="Kotlin">
+
+`@Tracked(id = "number", skip = ["scratch"])` names the property that identifies an object and
+those to leave out. Without it an object is recognized as long as it lives. The fields behind the
+properties are read, so no getter runs. Single reads and writes are not counted.
+
+</TabItem>
+<TabItem label="C#">
+
+`[Trace(Track = ["cart"])]` compares the argument before and after the call. `[Identity]` marks
+the field or property that names an object, and `[NotObserved]` one to leave out. Without an
+identity an object is recognized as long as it lives. Private fields are read too, and the
+fields behind properties, so no getter runs. Single reads and writes are not counted. It does
+not work in a trimmed or Native AOT program.
+
+</TabItem>
+<TabItem label="Ruby">
+
+`trace track: [:cart]` compares the argument before and after the call. `Struct`, `Data`, and
+objects of any class are read through their fields and instance variables. Say which attribute
+names an object with `Spanscope.tracked(Cart, id: :number, skip: [:cached])`; without it an
+object is recognized by its identity. Single reads and writes are not counted.
+
+</TabItem>
 </Tabs>
 
 Changes made in a function that watches nothing are noticed at the next call that does, but

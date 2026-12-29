@@ -59,6 +59,17 @@ jobs:
         with:
           go-version: "1.27"
           cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: "3.4"
+      - run: gem install ffi --no-document
       - run: python -m pip install -r scripts/requirements.txt
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
@@ -70,7 +81,7 @@ jobs:
       - run: python scripts/generate_wire.py --check
       - run: python scripts/generate_bindings.py --check
       - run: python scripts/check_ffi.py
-      - run: python scripts/check_conformance.py rust python javascript go
+      - run: python scripts/check_conformance.py rust python javascript go java kotlin csharp ruby
       - run: cargo install cargo-expand --version 1.0.118 --locked
       - run: python scripts/check_disabled_expansion.py
 
@@ -198,6 +209,146 @@ jobs:
         env:
           CGO_ENABLED: "0"
         working-directory: languages/go
+
+  jvm:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        java: ["17", "21", "25"]
+        include:
+          - { os: ubuntu-24.04-arm, java: "21" }
+          - { os: macos-26-intel, java: "21" }
+          - { os: windows-latest, java: "21" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - run: python scripts/build_jvm.py
+      # What a user does, away from the clone: a Gradle project for each language.
+      - run: |
+          # On Windows Java does not understand the paths of this shell.
+          clone=$(pwd -W 2>/dev/null || pwd)
+          agent="$clone/target/maven/io/github/gnp50/spanscope-agent/0.1.0/spanscope-agent-0.1.0.jar"
+          for language in java kotlin; do
+            project="$RUNNER_TEMP/installed-$language"
+            if [ "$language" = java ]; then
+              plugins='application'
+              main='First'
+              source=site/examples/java/first.java
+            else
+              plugins='kotlin("jvm") version "2.4.21"; application'
+              main='first.FirstKt'
+              source=site/examples/kotlin/first.kt
+            fi
+            mkdir -p "$project/src/main/$language"
+            cp "$source" "$project/src/main/$language/"
+            cat > "$project/build.gradle.kts" <<EOF
+          plugins { $plugins }
+          repositories {
+              maven("$clone/target/maven")
+              mavenCentral()
+          }
+          val agent = configurations.create("agent")
+          dependencies {
+              implementation("io.github.gnp50:spanscope-$language:0.1.0")
+              agent("io.github.gnp50:spanscope-agent:0.1.0")
+          }
+          application { mainClass = "$main" }
+          tasks.named<JavaExec>("run") { jvmArgs("-javaagent:\${agent.singleFile}") }
+          EOF
+            languages/jvm/gradlew -p "$project" --console=plain run
+            (cd "$project" && java -jar "$agent" report spanscope.json --output report --no-open)
+          done
+        shell: bash
+      - run: ./gradlew test
+        working-directory: languages/jvm
+        shell: bash
+
+  dotnet:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - run: python scripts/build_dotnet.py
+      - run: dotnet test -c Release languages/dotnet/tests/Spanscope.Tests
+      - run: python scripts/check_conformance.py csharp
+      - run: python scripts/check_examples.py csharp
+      # What a user does, away from the clone.
+      - run: |
+          for project in Spanscope Spanscope.AspNetCore Spanscope.Tool; do
+            dotnet pack languages/dotnet/src/$project -o target/nuget
+          done
+          feed="$(pwd -W 2>/dev/null || pwd)/target/nuget"
+          dotnet new console -o "$RUNNER_TEMP/first"
+          cp site/examples/csharp/first.cs "$RUNNER_TEMP/first/Program.cs"
+          cd "$RUNNER_TEMP/first"
+          dotnet add package spanscope-csharp --source "$feed"
+          dotnet run -c Release
+          dotnet tool install spanscope-csharp-tool --tool-path tool --add-source "$feed"
+          ./tool/spanscope report spanscope.json --output report --no-open
+        shell: bash
+
+  ruby:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        ruby: ["3.3", "3.4", "4.0"]
+        include:
+          - { os: ubuntu-24.04-arm, ruby: "3.4" }
+          - { os: macos-latest, ruby: "3.4" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+      - run: gem install ffi async minitest rack --no-document
+      - run: python scripts/build_ruby.py
+      - run: ruby -I lib -e 'Dir["test/test_*.rb"].each { require File.expand_path(_1) }'
+        working-directory: languages/ruby
+        shell: bash
+      - run: python scripts/check_conformance.py ruby
+      - run: python scripts/check_examples.py ruby
+      # What a user does, away from the clone.
+      - run: |
+          gem install target/gems/*.gem --no-document
+          cp site/examples/ruby/first.rb "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          ruby first.rb
+          spanscope report spanscope.json --output report --no-open
+        shell: bash
 
   viewer:
     runs-on: ubuntu-latest

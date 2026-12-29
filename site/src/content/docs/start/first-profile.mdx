@@ -51,6 +51,100 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    It links a C library, so it also needs a C compiler: gcc or Clang, on Windows MinGW.
 
    </TabItem>
+   <TabItem label="Java">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_jvm.py
+   ```
+
+   That needs JDK 17 or later, and builds a Maven repository in the clone. Put this into
+   `build.gradle.kts`, and the program of the next step into `src/main/java/First.java`:
+
+   ```kotlin
+   plugins { application }
+
+   repositories {
+       maven("spanscope/target/maven")
+       mavenCentral()
+   }
+
+   val agent = configurations.create("agent")
+
+   dependencies {
+       implementation("io.github.gnp50:spanscope-java:0.1.0")
+       agent("io.github.gnp50:spanscope-agent:0.1.0")
+   }
+
+   application { mainClass = "First" }
+
+   tasks.named<JavaExec>("run") { jvmArgs("-javaagent:${agent.singleFile}") }
+   ```
+
+   </TabItem>
+   <TabItem label="Kotlin">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_jvm.py
+   ```
+
+   That needs JDK 17 or later, and builds a Maven repository in the clone. Put this into
+   `build.gradle.kts`, and the program of the next step into `src/main/kotlin/first.kt`:
+
+   ```kotlin
+   plugins {
+       kotlin("jvm") version "2.4.21"
+       application
+   }
+
+   repositories {
+       maven("spanscope/target/maven")
+       mavenCentral()
+   }
+
+   val agent = configurations.create("agent")
+
+   dependencies {
+       implementation("io.github.gnp50:spanscope-kotlin:0.1.0")
+       agent("io.github.gnp50:spanscope-agent:0.1.0")
+   }
+
+   application { mainClass = "first.FirstKt" }
+
+   tasks.named<JavaExec>("run") { jvmArgs("-javaagent:${agent.singleFile}") }
+   ```
+
+   </TabItem>
+   <TabItem label="C#">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_dotnet.py
+   dotnet pack spanscope/languages/dotnet/src/Spanscope -o spanscope/target/nuget
+   dotnet pack spanscope/languages/dotnet/src/Spanscope.Tool -o spanscope/target/nuget
+   dotnet nuget add source "$PWD/spanscope/target/nuget" --name spanscope
+   dotnet tool install --global spanscope-csharp-tool
+   dotnet new console -o first
+   cd first
+   dotnet add package spanscope-csharp
+   ```
+
+   That needs the .NET 10 SDK and Python 3. Put the program of the next step into `Program.cs`.
+
+   </TabItem>
+   <TabItem label="Ruby">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_ruby.py
+   gem install spanscope/target/gems/spanscope-ruby-0.1.0-*.gem
+   ```
+
+   Building the gem needs Ruby 3.3 or later, Rust, and Python 3. Put the program of the next
+   step into `first.rb`.
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -99,6 +193,34 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    ```
 
    </TabItem>
+   <TabItem label="Java">
+
+   ```sh
+   gradle run
+   ```
+
+   </TabItem>
+   <TabItem label="Kotlin">
+
+   ```sh
+   gradle run
+   ```
+
+   </TabItem>
+   <TabItem label="C#">
+
+   ```sh
+   dotnet run -c Release
+   ```
+
+   </TabItem>
+   <TabItem label="Ruby">
+
+   ```sh
+   ruby first.rb
+   ```
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -140,6 +262,36 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    ```
 
    </TabItem>
+   <TabItem label="Java">
+
+   ```sh
+   java -jar spanscope/target/maven/io/github/gnp50/spanscope-agent/0.1.0/spanscope-agent-0.1.0.jar \
+     report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Kotlin">
+
+   ```sh
+   java -jar spanscope/target/maven/io/github/gnp50/spanscope-agent/0.1.0/spanscope-agent-0.1.0.jar \
+     report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="C#">
+
+   ```sh
+   spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Ruby">
+
+   ```sh
+   spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -157,4 +309,6 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
 - [The report](/spanscope/guides/report/): what every view shows.
 - The page of your language, for what is special there: [Rust](/spanscope/languages/rust/),
   [Python](/spanscope/languages/python/), [JavaScript and TypeScript](/spanscope/languages/javascript/),
-  [Go](/spanscope/languages/go/), [C and C++](/spanscope/languages/c/).
+  [Go](/spanscope/languages/go/),
+  [Java](/spanscope/languages/java/), [Kotlin](/spanscope/languages/kotlin/),
+  [C#](/spanscope/languages/csharp/), [Ruby](/spanscope/languages/ruby/), [C and C++](/spanscope/languages/c/).

@@ -35,6 +35,17 @@ jobs:
         with:
           go-version: "1.27"
           cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: "3.4"
+      - run: gem install ffi async --no-document
       - run: python scripts/check_readme.py
       - run: python scripts/check_examples.py --reports site/public/reports
       - run: npm ci

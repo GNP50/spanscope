@@ -61,6 +61,32 @@ Set `SPANSCOPE_ENABLED=0`. `Start` then returns the context it got and a nil spa
 do nothing. A `Memo` still caches.
 
 </TabItem>
+<TabItem label="Java">
+
+Set `SPANSCOPE_ENABLED=0`. The agent then changes no method, and nothing is loaded or recorded. A
+`Memo` still caches.
+
+</TabItem>
+<TabItem label="Kotlin">
+
+Set `SPANSCOPE_ENABLED=0`. The agent then changes no method, and nothing is loaded or recorded. A
+`Memo` still caches.
+
+</TabItem>
+<TabItem label="C#">
+
+Set `SPANSCOPE_ENABLED=0`. The methods stay changed, but each check returns at once, and nothing
+is loaded or recorded. A `Memo` still caches. To build without the changes, use
+`dotnet build -p:SpanscopeWeave=false`: then `[Trace]` does nothing, while `Spanscope.Span` still
+records.
+
+</TabItem>
+<TabItem label="Ruby">
+
+Set `SPANSCOPE_ENABLED=0`. `trace` then leaves methods as they are, and `Spanscope.span` only
+runs its block. A `memo` still caches.
+
+</TabItem>
 <TabItem label="C">
 
 Compile with `-DSPANSCOPE_DISABLED`. The macros then expand to nothing, and you do not need

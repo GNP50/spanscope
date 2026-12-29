@@ -92,6 +92,27 @@ gofmt -l . && go vet ./...
 go test ./... && go test -race .
 ```
 
+The Java and Kotlin packages, in `languages/jvm` with JDK 17 or later:
+
+```sh
+python3 scripts/build_jvm.py           # the library, for this machine, and target/maven
+./gradlew test
+```
+
+The C# packages, in `languages/dotnet` with the .NET 10 SDK:
+
+```sh
+python3 scripts/build_dotnet.py        # the library, for this machine, and the weaver
+dotnet test -c Release tests/Spanscope.Tests
+```
+
+The Ruby package, in `languages/ruby` with Ruby 3.3 or later and `gem install ffi async minitest rack`:
+
+```sh
+python3 scripts/build_ruby.py          # the library, for this machine, and target/gems
+ruby -I lib -e 'Dir["test/test_*.rb"].each { require File.expand_path(_1) }'
+```
+
 The viewer:
 
 ```sh

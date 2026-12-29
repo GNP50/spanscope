@@ -2,7 +2,7 @@
 
 [![GitHub stars](https://img.shields.io/github/stars/GNP50/spanscope?style=social)](https://github.com/GNP50/spanscope/stargazers)
 
-**A profiler for Rust, Python, JavaScript, Go, and C that suggests what to change, not only where the time goes.** Mark the functions you care about, run your program, and open an offline HTML report. It points to calls you could cache, calls that look independent enough to run in parallel, and functions whose time grows quadratically.
+**A profiler for Rust, Python, JavaScript, Go, Java, Kotlin, C#, Ruby, and C that suggests what to change, not only where the time goes.** Mark the functions you care about, run your program, and open an offline HTML report. It points to calls you could cache, calls that look independent enough to run in parallel, and functions whose time grows quadratically.
 
 ![The Parallelism view: four sibling functions showed no data conflict, and overlapping them could save at most 53% of the time of their runs](docs/images/parallelism.png)
 
@@ -24,6 +24,10 @@ The links have the full measurements and how they were taken.
 | Python 3.10+ | `pip install "spanscope-python @ git+https://github.com/GNP50/spanscope@multilanguage#subdirectory=languages/python"` | [Python](https://gnp50.github.io/spanscope/languages/python/) |
 | Node.js 22.15+, TypeScript | `python3 scripts/build_javascript.py`, in a clone, then `npm install` the package it makes | [JavaScript](https://gnp50.github.io/spanscope/languages/javascript/) |
 | Go 1.26+ | `python3 scripts/build_go.py`, in a clone, then `go mod edit -replace` to it | [Go](https://gnp50.github.io/spanscope/languages/go/) |
+| Java 17+ | `python3 scripts/build_jvm.py`, in a clone, then add the Maven repository it makes | [Java](https://gnp50.github.io/spanscope/languages/java/) |
+| Kotlin 2.2+ | the same | [Kotlin](https://gnp50.github.io/spanscope/languages/kotlin/) |
+| C#, .NET 10 | `python3 scripts/build_dotnet.py` and `dotnet pack`, in a clone, then `dotnet add package` from that folder | [C#](https://gnp50.github.io/spanscope/languages/csharp/) |
+| Ruby 3.3+ | `python3 scripts/build_ruby.py`, in a clone, then `gem install` the gem it makes | [Ruby](https://gnp50.github.io/spanscope/languages/ruby/) |
 | C and C++ | `cargo build --release -p spanscope-c`, in a clone | [C](https://gnp50.github.io/spanscope/languages/c/) |
 
 spanscope is not in the package registries yet. Installing from Git compiles the engine, so it needs Rust for every language.
@@ -34,7 +38,7 @@ All languages share one engine and one report. The same marks give the same resu
 
 | Finding | How to ask |
 | --- | --- |
-| Where the time goes: hotspots, slow tails, high variance | Mark functions, or run `spanscope run` with a Python, JavaScript, or Go program |
+| Where the time goes: hotspots, slow tails, high variance | Mark functions, or run `spanscope run` with a Python, JavaScript, Go, or Ruby program, or the Java agent's `run`, or build a C# program with `-p:SpanscopeAutomatic=true` |
 | The same arguments come back again and again | [Compare the arguments](https://gnp50.github.io/spanscope/guides/cache/) |
 | Calls next to each other share no data: they may run in parallel | [Declare what they read and write](https://gnp50.github.io/spanscope/guides/parallelism/) |
 | Time grows like n² with the input | [Declare the size of the input](https://gnp50.github.io/spanscope/guides/growth/) |
@@ -164,6 +168,110 @@ func addUp(ctx context.Context, numbers []int) (sum int) {
 </details>
 
 <details>
+<summary>Java</summary>
+
+```java
+import io.github.gnp50.spanscope.Spanscope;
+import io.github.gnp50.spanscope.Trace;
+import java.util.List;
+
+class First {
+    public static void main(String[] arguments) {
+        System.out.println(run(List.of("10", "20", "12")));
+    }
+
+    @Trace(root = true)
+    static int run(List<String> lines) {
+        Spanscope.metric("lines", lines.size());
+        return addUp(parse(lines));
+    }
+
+    @Trace
+    static List<Integer> parse(List<String> lines) {
+        return lines.stream().map(Integer::parseInt).toList();
+    }
+
+    @Trace
+    static int addUp(List<Integer> numbers) {
+        return numbers.stream().mapToInt(number -> number).sum();
+    }
+}
+```
+
+</details>
+
+<details>
+<summary>Kotlin</summary>
+
+```kotlin
+package first
+
+import io.github.gnp50.spanscope.Spanscope
+import io.github.gnp50.spanscope.Trace
+
+fun main() = println(run(listOf("10", "20", "12")))
+
+@Trace(root = true)
+fun run(lines: List<String>): Int {
+    Spanscope.metric("lines", lines.size.toDouble())
+    return addUp(parse(lines))
+}
+
+@Trace
+fun parse(lines: List<String>) = lines.map(String::toInt)
+
+@Trace
+fun addUp(numbers: List<Int>) = numbers.sum()
+```
+
+</details>
+
+<details>
+<summary>C#</summary>
+
+```csharp
+using GNP50.Spanscope;
+
+Console.WriteLine(Run(["10", "20", "12"]));
+
+[Trace(Root = true)]
+static int Run(string[] lines)
+{
+    Spanscope.Metric("lines", lines.Length);
+    return AddUp(Parse(lines));
+}
+
+[Trace]
+static int[] Parse(string[] lines) => lines.Select(int.Parse).ToArray();
+
+[Trace]
+static int AddUp(int[] numbers) => numbers.Sum();
+```
+
+</details>
+
+<details>
+<summary>Ruby</summary>
+
+```ruby
+require "spanscope"
+extend Spanscope::Trace
+
+trace root: true
+def run(lines)
+  numbers = Spanscope.span("parse") { lines.map { Integer(_1) } }
+  Spanscope.metric("lines", lines.size)
+  add_up(numbers)
+end
+
+trace def add_up(numbers) = numbers.sum
+
+puts run(%w[10 20 12])
+```
+
+</details>
+
+<details>
 <summary>C</summary>
 
 ```c
@@ -198,7 +306,8 @@ int main(void) {
 
 </details>
 
-**2. Run it.** The profile, `spanscope.json`, is written when the program ends.
+**2. Run it.** The profile, `spanscope.json`, is written when the program ends. Java and Kotlin
+programs need the agent for `@Trace`: `java -javaagent:spanscope-agent-0.1.0.jar …`.
 
 **3. Open the report**, and start from **Insights**:
 
@@ -209,6 +318,9 @@ cargo spanscope spanscope.json --open
 spanscope report spanscope.json --open                                            # Python
 npx spanscope report spanscope.json --open                                        # JavaScript
 go run github.com/GNP50/spanscope/languages/go/cmd/spanscope report spanscope.json --open   # Go
+java -jar spanscope-agent-0.1.0.jar report spanscope.json --open                  # Java and Kotlin
+spanscope report spanscope.json --open                                            # C#
+spanscope report spanscope.json --open                                            # Ruby
 ```
 
 [Your first profile](https://gnp50.github.io/spanscope/start/first-profile/) goes through this step by step.
@@ -223,7 +335,7 @@ cargo run --release -p cargo-spanscope -- profile.json --output report --open
 
 ## When to use something else
 
-- **Small functions called very often.** Recording a call costs about 150 ns in Rust on an i7-7700, and about 330 ns in Go, 430 ns in JavaScript, and 820 ns in Python on a 2.1 GHz Xeon. In functions that take about that long, the measurement distorts the result. Start with a sampling profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the hot spot.
+- **Small functions called very often.** Recording a call costs about 150 ns in Rust on an i7-7700, and about 225 ns in Java and Kotlin (JDK 21), 330 ns in Go, 430 ns in JavaScript, 820 ns in Python, 190 ns in C#, and 900 ns in Ruby 3.3 on a 2.1 GHz Xeon. In functions that take about that long, the measurement distorts the result. Start with a sampling profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the hot spot.
 - **A first look at a large codebase you do not know.** In most languages you choose and mark the functions by hand. Use a sampling profiler to find the area, then mark that part.
 
 Version 0.1.0 is an early release. The profile and its index are held in memory by the browser, so very large profiles can be slow or fail to open.

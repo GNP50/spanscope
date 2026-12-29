@@ -42,7 +42,7 @@ the same in every language:
 - A full cache keeps what it has (`skip`). With `clear` it starts again from empty.
 - No lock is held while the function runs. Two threads may compute the same result; the first
   one is kept.
-- An empty result (`None`, `Err`, `null`) is not stored, unless you ask for it.
+- An empty result (`None`, `Err`, `null`, `nil`) is not stored, unless you ask for it.
 - `toggle` names an environment variable that switches the cache off when it is `0`.
 - `verify` computes every hit again and fails when the result differs. Use it in tests.
 
@@ -125,6 +125,81 @@ func eta(ctx context.Context, key etaKey) (float64, error) {
 The key is compared by its content, so it can hold slices, maps, and pointers to structs. All
 callers get the same result: do not change what it points to. Errors are not stored, and nil
 only with `KeepNil()`. `etas.Stats()` and `etas.Clear()` work without a profile too.
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+static final Memo<Grid> ETAS = Memo.named("eta")
+        .maxEntries(32)             // or maxBytes(512L << 20)
+        .clearWhenFull()            // otherwise it stores no more
+        .toggle("APP_ETA_CACHE")
+        .verify("APP_ETA_VERIFY")   // or verify()
+        .build();
+
+static Grid eta(Fiber fiber, double frequency) {
+    return ETAS.get(() -> solve(fiber, frequency), fiber.length, frequency);
+}
+```
+
+The key, after the work, is compared by its content. All callers get the same object: do not
+change it. Exceptions are not stored, and `null` only with `keepNull()`. `ETAS.stats()` and
+`ETAS.clear()` work without a profile too.
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin
+private val etas = Memo.named("eta")
+    .maxEntries(32)             // or maxBytes(512L shl 20)
+    .clearWhenFull()            // otherwise it stores no more
+    .toggle("APP_ETA_CACHE")
+    .verify("APP_ETA_VERIFY")   // or verify()
+    .build<Grid>()
+
+fun eta(fiber: Fiber, frequency: Double): Grid =
+    etas(fiber.length, frequency) { solve(fiber, frequency) }
+```
+
+The call of `etas` needs `import io.github.gnp50.spanscope.kotlin.invoke`. The key is compared by
+its content. All callers get the same object: do not change it. Exceptions are not stored, and
+`null` only with `keepNull()`. The function cannot suspend.
+
+</TabItem>
+<TabItem label="C#">
+
+```csharp
+static readonly Memo<Grid> Etas = new("eta",
+    maxEntries: 32,                      // or maxBytes: 512L << 20
+    clearWhenFull: true,                 // otherwise it stores no more
+    toggle: "APP_ETA_CACHE",
+    verifyVariable: "APP_ETA_VERIFY");   // or verify: true
+
+static Grid Eta(Fiber fiber, double frequency) =>
+    Etas.Get(() => Solve(fiber, frequency), fiber.Length, frequency);
+```
+
+The key, after the work, is compared by its content. All callers get the same object: do not
+change it. Exceptions are not stored, and `null` only with `keepNull: true`. `Etas.Stats()` and
+`Etas.Clear()` work without a profile too. A trimmed or Native AOT program cannot compare
+objects as keys.
+
+</TabItem>
+<TabItem label="Ruby">
+
+```ruby
+memo max_entries: 32,            # or max_bytes: 512 << 20
+     on_full: :clear,            # otherwise it stores no more
+     toggle: "APP_ETA_CACHE",
+     verify: "APP_ETA_VERIFY"    # or verify: true
+def self.eta(fiber_length, frequency) = solve(fiber_length, frequency)
+```
+
+The arguments are compared by their content. On an instance method, say what the result depends
+on: `memo key: ->(x) { [@rate, x] }`. All callers get the same object: do not change it.
+Exceptions are not stored, and `nil` only with `cache_none: true`. `Spanscope.memo_stats(name)`
+and `Spanscope.memo_clear(name)` work without a profile too. Together with `trace`, write both
+in front of the `def`.
 
 </TabItem>
 </Tabs>
