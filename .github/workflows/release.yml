@@ -16,7 +16,7 @@ on:
         type: boolean
         default: true
       registries:
-        description: "What to publish, comma-separated: pypi, npm, crates, nuget, rubygems, maven, go, github"
+        description: "What to publish, comma-separated: pypi, npm, crates, nuget, rubygems, maven, go, swift, github"
         type: string
         default: ""
 
@@ -56,7 +56,7 @@ jobs:
           names=$(echo "$REGISTRIES" | tr -d ' ')
           for name in $(echo "$names" | tr ',' ' '); do
             case "$name" in
-              pypi|npm|crates|nuget|rubygems|maven|go|github) ;;
+              pypi|npm|crates|nuget|rubygems|maven|go|swift|github) ;;
               *) echo "::error::unknown registry: $name"; exit 1 ;;
             esac
           done
@@ -135,7 +135,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: packages
+          pattern: packages*
+          merge-multiple: true
           path: packages
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -147,6 +148,7 @@ jobs:
             packages/csharp/*.nupkg
             packages/ruby/*.gem
             packages/c/*.tar.gz
+            packages/swift/*
 
   pypi:
     needs: [check, attest]
@@ -329,5 +331,39 @@ jobs:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
 
-  # Swift has no package yet. Its XCFramework comes from `scripts/build_packages.py`, and it
-  # is released by a Git tag, like Go: add a job here with the same conditions.
+  # SwiftPM takes a package from a tag and reads only a manifest at the root of the repository.
+  # The tag holds one, on a commit that is on no branch, and the release of that tag holds the
+  # engine that the manifest downloads.
+  swift:
+    needs: [check, attest]
+    if: needs.check.outputs.publish == 'true' && contains(needs.check.outputs.registries, ',swift,')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-swift
+          path: packages
+      - run: |
+          engine=packages/swift/spanscope_ffiFFI
+          linux="$engine-linux-$VERSION.artifactbundle.zip"
+          macos="$engine-macos-$VERSION.xcframework.zip"
+          python3 scripts/build_swift.py --manifest \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION" "$linux" "$macos" \
+            > Package.swift
+          git add Package.swift
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -m "build(swift): manifest of $VERSION"
+          git tag "$VERSION"
+          git push origin "refs/tags/$VERSION"
+          gh release create "$VERSION" "$linux" "$macos" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "spanscope for Swift $VERSION" --notes "See CHANGELOG.md."
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}

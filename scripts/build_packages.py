@@ -7,8 +7,8 @@ Each package holds the libraries of the platforms that are in `--native`; `--req
 fails when one that the language supports is missing, as a release does. The result of each
 language is in `target/artifacts/<language>`. Nothing is published.
 
-Swift has no package yet: add its platforms here and a builder like the others, which makes an
-XCFramework from the static libraries, and add it to `check_install.py` and to the workflows.
+Swift takes the static libraries. Only a Mac can build its XCFramework, so the workflows
+build this one package on macOS; elsewhere it holds the Linux libraries alone.
 """
 import argparse
 import io
@@ -22,6 +22,7 @@ import tarfile
 import time
 import zipfile
 
+import notices
 import set_version
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +53,9 @@ NAMES = {
     "ruby": dict(zip(UNIX, [
         "x86_64-linux", "aarch64-linux", "x86_64-linux-musl", "aarch64-linux-musl",
         "x86_64-darwin", "arm64-darwin"])),
+    # The Linux ones are for glibc; Swift has no image for Alpine.
+    "swift": dict(zip(["linux-x64", "linux-arm64", "macos-x64", "macos-arm64"],
+                      ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64"])),
     # `spanscope-c` has no release for Windows: Microsoft's compiler is not tested.
     "c": dict(zip(UNIX, UNIX)),
 }
@@ -145,7 +149,40 @@ def build_c(found, out):
             archive.add(ROOT / "spanscope-c/README.md", f"{name}/README.md")
 
 
-BUILDERS = {"python": build_python, "javascript": build_javascript, "go": build_go,
+def build_swift(found, out):
+    """The sources with the engine in them, and the engine alone for each system, which the
+    manifest of a release downloads (`build_swift.py --manifest`)."""
+    package = ROOT / "languages/swift"
+    shutil.rmtree(package / "artifacts", ignore_errors=True)
+    if sys.platform != "darwin":
+        found = {name: folder for name, folder in found.items() if name.startswith("linux")}
+    script("build_swift.py",
+           *libraries("swift", found, lambda f: f / "static/libspanscope_ffi.a"))
+    version = set_version.current()
+    name = f"spanscope-swift-{version}"
+    listed = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "."],
+        cwd=package, text=True).splitlines()
+    notices.write(out / "THIRD-PARTY-NOTICES.md")
+    with tarfile.open(out / f"{name}.tar.gz", "w:gz") as archive:
+        for path in sorted(listed):
+            if (package / path).is_file() and not path.startswith("Benchmarks/"):
+                archive.add(package / path, f"{name}/{path}")
+        archive.add(package / "artifacts", f"{name}/artifacts")
+        archive.add(out / "THIRD-PARTY-NOTICES.md", f"{name}/THIRD-PARTY-NOTICES.md")
+    (out / "THIRD-PARTY-NOTICES.md").unlink()
+    for system, folder in (("linux", "artifactbundle"), ("macos", "xcframework")):
+        binary = package / f"artifacts/spanscope_ffiFFI.{folder}"
+        if not binary.is_dir():
+            continue
+        with zipfile.ZipFile(out / f"spanscope_ffiFFI-{system}-{version}.{folder}.zip", "w",
+                             zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(binary.rglob("*")):
+                if path.is_file():
+                    archive.write(path, f"{binary.name}/{path.relative_to(binary).as_posix()}")
+
+
+BUILDERS = {"swift": build_swift, "python": build_python, "javascript": build_javascript, "go": build_go,
             "jvm": build_jvm, "csharp": build_dotnet, "ruby": build_ruby, "c": build_c}
 
 
@@ -160,7 +197,7 @@ def main():
         parser.error(f"unknown language: {', '.join(sorted(unknown))}")
     native = options.native.resolve()
     for language in options.languages or BUILDERS:
-        need = "static" if language == "go" else "c" if language == "c" else "lib"
+        need = "static" if language in ("go", "swift") else "c" if language == "c" else "lib"
         found = {platform: native / platform for platform in NAMES[language]
                  if (native / platform / need).is_dir()}
         missing = [platform for platform in NAMES[language] if platform not in found]

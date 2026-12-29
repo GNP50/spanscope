@@ -55,6 +55,17 @@ def check(language, folder, require_all):
             require(path, entries, *licenses, *notices)
             if language != "c":
                 assert len(libraries(entries)) == 1, f"{path.name}: {libraries(entries)}"
+    elif language == "swift":
+        path, = folder.glob(f"spanscope-swift-{set_version.current()}.tar.gz")
+        entries = names(path)
+        require(path, entries, *licenses, *notices, r"/Package\.swift$", r"/include/")
+        found = libraries(entries)
+        assert len(found) >= 2 or not require_all, found
+        zips = sorted(folder.glob("*.zip"))
+        assert len(zips) == 2 or not require_all, zips
+        assert zips, "swift: no file with the engine alone"
+        for path in zips:
+            assert libraries(names(path)), f"{path.name}: no library"
     elif language == "javascript":
         path, = folder.glob(f"*-{set_version.current()}.tgz")
         entries = names(path)

@@ -6,7 +6,7 @@
 PACKAGES is the folder that `build_packages.py` wrote for that language. The check needs
 only this file and the examples: it works in an empty folder, removes Rust from the `PATH`,
 and caches nothing from earlier installations. The languages are `python`, `javascript`,
-`go`, `java`, `kotlin`, `csharp`, `ruby`, and `c`.
+`go`, `java`, `kotlin`, `csharp`, `ruby`, `swift`, and `c`.
 """
 import argparse
 import json
@@ -146,6 +146,30 @@ def install_ruby(packages, examples, folder, env):
     return ["ruby", gems / "bin/spanscope"]
 
 
+def install_swift(packages, examples, folder, env):
+    archive, = packages.glob("spanscope-swift-*[0-9].tar.gz")
+    with tarfile.open(archive) as unpacked:
+        unpacked.extractall(folder, filter="data")
+    # The folder names the package, as the address of the repository does for a release.
+    (folder / archive.name.removesuffix(".tar.gz")).rename(folder / "spanscope")
+    program = folder / "first"
+    (program / "Sources/First").mkdir(parents=True)
+    shutil.copy(examples / "swift/first.swift", program / "Sources/First")
+    (program / "Package.swift").write_text("""// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "first",
+    platforms: [.macOS(.v13)],
+    dependencies: [.package(path: "../spanscope")],
+    targets: [.executableTarget(
+        name: "First", dependencies: [.product(name: "Spanscope", package: "spanscope")])])
+""")
+    run("swift", "build", cwd=program, env=env)
+    run("swift", "run", "First", cwd=program, env=env)
+    return ["swift", "run", "--package-path", program, "spanscope-cli"]
+
+
 def install_c(packages, examples, folder, env):
     system = {"Darwin": "macos", "Linux": "linux"}[platform.system()]
     machine = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}[
@@ -168,6 +192,7 @@ INSTALLERS = {
     "python": install_python, "javascript": install_javascript, "go": install_go,
     "java": lambda *a: install_jvm("java", *a), "kotlin": lambda *a: install_jvm("kotlin", *a),
     "csharp": install_dotnet, "ruby": install_ruby, "c": install_c,
+    "swift": install_swift,
 }
 
 

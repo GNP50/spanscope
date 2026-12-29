@@ -24,7 +24,6 @@ SHARED = [
     "scripts/notices.py", "scripts/set_version.py", ".github/workflows/ci.yml",
     ".github/workflows/native.yml", ".github/workflows/packages.yml",
 ]
-# Swift comes here once it has a package: its paths, and below how to install it.
 PATHS = {
     "python": ["languages/python/", "conformance/python/", "conformance/languages/python.json",
                "site/examples/python/", "scripts/build_python.py"],
@@ -40,6 +39,8 @@ PATHS = {
                "site/examples/csharp/", "scripts/build_dotnet.py"],
     "ruby": ["languages/ruby/", "conformance/ruby/", "conformance/languages/ruby.json",
              "site/examples/ruby/", "scripts/build_ruby.py"],
+    "swift": ["languages/swift/", "conformance/swift/", "conformance/languages/swift.json",
+              "site/examples/swift/", "scripts/build_swift.py"],
     "c": ["spanscope-c/", "spanscope/", "spanscope-macros/", "cargo-spanscope/",
           "site/examples/c/"],
 }
@@ -47,6 +48,8 @@ EVERY_SYSTEM = ["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "macos-26-i
                 "windows-latest"]
 # Ruby has not been tried on Windows, and the C library has no release for it.
 UNIX_ONLY = {"ruby", "c"}
+# Swift is not built for Windows, and needs Xcode 26 on macOS.
+SYSTEMS = {"swift": ["ubuntu-latest", "ubuntu-24.04-arm", "macos-26"]}
 # What the installation check names each language.
 CHECKS = {"jvm": ["java", "kotlin"]}
 # Language: Alpine image, and the packages it needs besides.
@@ -73,9 +76,11 @@ def plan(languages):
     install, musl = [], []
     for language in languages:
         for check in CHECKS.get(language, [language]):
-            systems = [s for s in EVERY_SYSTEM
-                       if not (check in UNIX_ONLY and s.startswith("windows"))]
+            systems = SYSTEMS.get(check) or [
+                s for s in EVERY_SYSTEM if not (check in UNIX_ONLY and s.startswith("windows"))]
             install += [{"language": check, "packages": language, "os": s} for s in systems]
+            if check not in ALPINE:
+                continue
             image, needs = ALPINE[check]
             musl += [{"language": check, "packages": language, "image": image,
                       "needs": needs, "os": s} for s in ("ubuntu-latest", "ubuntu-24.04-arm")]

@@ -13,7 +13,8 @@ each is separate.
 
 1. Settings > Environments > New environment `release`. Add *required reviewers*, and limit
    deployments to the branch `main`. The workflow refuses to publish without a reviewer.
-2. If tags are protected by a rule, let GitHub Actions create `v*` and `languages/go/v*`.
+2. If tags are protected by a rule, let GitHub Actions create `v*`, `languages/go/v*`, and the tags
+   of Swift, which are the bare version.
 
 **At the registries**
 
@@ -35,6 +36,7 @@ owner `GNP50`, repository `spanscope`, workflow `release.yml`, environment `rele
 | RubyGems | An account, then a *pending trusted publisher* for `spanscope-ruby` |
 | Maven Central | An account on central.sonatype.com with the namespace `io.github.gnp50` verified, a user token, and a GPG key whose public part is on a key server. Secrets in the environment `release`: `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY` (ASCII armored), `MAVEN_GPG_PASSPHRASE` |
 | Go | Nothing. The workflow pushes the tag `languages/go/v<version>` on a commit that holds the libraries |
+| Swift | Nothing. SwiftPM takes packages from Git: the workflow pushes the tag `<version>`, without `v`, on a commit that holds a manifest at the root, and makes a release with the engine |
 | GitHub | Nothing. The C archives go on a release with the tag `v<version>` |
 
 The package name of a first release that was published by hand cannot be published again by
@@ -59,17 +61,22 @@ on, the path of the Go module needs the suffix `/v2`.
 
 ## What is shipped
 
-| Platform | Python, npm, JVM, .NET | Ruby | Go | C |
-| --- | --- | --- | --- | --- |
-| Linux x64 and arm64, glibc 2.28 or later | yes | yes | yes | yes |
-| Linux x64 and arm64, musl | yes | yes | yes, `-tags musl` | yes |
-| macOS x64 (10.12) and arm64 (11.0) | yes | yes | yes | yes |
-| Windows x64 | yes | no, never tried | yes, with MinGW-w64 | no, Microsoft's compiler is not tested |
+| Platform | Python, npm, JVM, .NET | Ruby | Go | Swift | C |
+| --- | --- | --- | --- | --- | --- |
+| Linux x64 and arm64, glibc 2.28 or later | yes | yes | yes | yes | yes |
+| Linux x64 and arm64, musl | yes | yes | yes, `-tags musl` | no | yes |
+| macOS x64 (10.12) and arm64 (11.0) | yes | yes | yes | yes, the package needs macOS 13 | yes |
+| Windows x64 | yes | no, never tried | yes, with MinGW-w64 | no | no, Microsoft's compiler is not tested |
 
 `scripts/build_native.py` compiles the libraries and fails above 5 MB for a shared one. The
 files built by the workflow get a build attestation: `gh attestation verify FILE --repo
 GNP50/spanscope`. The licenses of the linked Rust crates are in
 `THIRD-PARTY-NOTICES-RUST.md`.
+
+The Swift package is built on macOS, because only Xcode makes the XCFramework
+(`packages.yml`, job `swift`). The Linux library of Swift is linked into programs, so it needs
+the glibc it was built for. The package has not been built or run on macOS yet: run CI and a
+rehearsal before the first release.
 
 ## Rehearsing on one machine
 
@@ -82,9 +89,3 @@ python3 scripts/check_install.py python target/artifacts/python
 
 A library built this way needs the glibc of the machine. To build for old systems, run
 `build_native.py` in an image such as `quay.io/pypa/manylinux_2_28_x86_64`.
-
-## Swift
-
-There is no Swift package yet. It needs an XCFramework made from the static libraries for
-Apple platforms: a builder in `scripts/build_packages.py`, an installation check in
-`scripts/check_install.py`, its paths in `scripts/ci_plan.py`, and a job in `release.yml`.

@@ -382,6 +382,57 @@ jobs:
           spanscope report spanscope.json --output report --no-open
         shell: bash
 
+  swift:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.languages), 'swift')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        swift: ["6.2", "6.4"]
+        include:
+          - { os: ubuntu-24.04-arm, swift: "6.4" }
+          # The Swift of its Xcode.
+          - { os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.14.2
+        if: runner.os == 'Linux'
+        with:
+          swift-version: ${{ matrix.swift }}
+      - run: python scripts/build_swift.py
+      - run: swift test
+        working-directory: languages/swift
+      - run: python scripts/check_conformance.py swift
+      - run: python scripts/check_examples.py swift
+      # What a user does, away from the clone.
+      - run: |
+          clone=$PWD
+          mkdir -p "$RUNNER_TEMP/first/Sources/First"
+          cp site/examples/swift/first.swift "$RUNNER_TEMP/first/Sources/First"
+          cd "$RUNNER_TEMP/first"
+          cat > Package.swift <<EOF
+          // swift-tools-version: 6.2
+          import PackageDescription
+
+          let package = Package(
+              name: "first",
+              platforms: [.macOS(.v13)],
+              dependencies: [.package(path: "$clone/languages/swift")],
+              targets: [.executableTarget(
+                  name: "First", dependencies: [.product(name: "Spanscope", package: "swift")])])
+          EOF
+          swift run First
+          swift run spanscope-cli report spanscope.json --output report --no-open
+
   viewer:
     runs-on: ubuntu-latest
     steps:
