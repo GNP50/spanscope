@@ -70,13 +70,24 @@ pub(crate) fn of(runtime: Option<&Runtime>) -> &'static Language {
     languages.get(name).unwrap_or(&languages["other"])
 }
 
+#[cfg(feature = "enabled")]
+static DECLARED: OnceLock<Runtime> = OnceLock::new();
+
+/// For a language that records through the Rust runtime instead of sending events.
+/// The first declaration counts.
+#[cfg(feature = "enabled")]
+pub fn declare_runtime(runtime: Runtime) {
+    let _ = DECLARED.set(runtime);
+}
+
 /// The runtime of this process; `None` for Rust.
 #[cfg(feature = "enabled")]
 pub(crate) fn runtime() -> Option<&'static Runtime> {
     #[cfg(feature = "ingest")]
-    return crate::ingest::runtime();
+    let sent = crate::ingest::runtime();
     #[cfg(not(feature = "ingest"))]
-    None
+    let sent = None;
+    sent.or_else(|| DECLARED.get())
 }
 
 /// The language of this process.

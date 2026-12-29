@@ -132,6 +132,27 @@ def swift(_):
     return [swift_program()]
 
 
+@functools.lru_cache
+def c_program():
+    """spanscope-c on the clock of the program, and the program that uses it."""
+    target = ROOT / "target/conformance/c-library"
+    environment = {**os.environ, "RUSTFLAGS": "--cfg spanscope_fake_clock"}
+    subprocess.run(["cargo", "build", "--release", "--quiet", "--locked", "--package", "spanscope-c",
+                    "--features", "spanscope-c/ml",
+                    "--target-dir", target], cwd=ROOT, env=environment, check=True)
+    program = ROOT / "target/conformance/c"
+    system = ["-ldl"] if sys.platform.startswith("linux") else []
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", "-g",
+                    "-I", ROOT / "spanscope-c/include", FOLDER / "c/scenarios.c",
+                    target / "release/libspanscope_c.a", "-lpthread", "-lm", *system, "-o", program],
+                   check=True)
+    return str(program)
+
+
+def c(_):
+    return [c_program()]
+
+
 # Both write the same package name into the profile, and get the same advice.
 TEXTS["kotlin"] = TEXTS["java"]
 
@@ -147,6 +168,8 @@ PROGRAMS = {
     "kotlin": kotlin,
     "swift": swift,
 }
+if os.name != "nt":
+    PROGRAMS["c"] = c
 
 
 def neutral_text(text, language):
@@ -298,7 +321,11 @@ def main():
     for language in options.languages or PROGRAMS:
         about = json.loads((FOLDER / "languages" / f"{language}.json").read_text(encoding="utf-8"))
         assert set(about["features"]) == features, f"{language}: features of conformance/features.json"
+        skipped = about.get("skipped", {})
         for path in paths:
+            if path.stem in skipped:
+                print(f"{language} {path.stem}: skipped, {skipped[path.stem]}")
+                continue
             scenario = json.loads(path.read_text(encoding="utf-8"))
             exceptions = [exception for exception in about["differences"]
                           if path.stem in exception["scenarios"] or "*" in exception["scenarios"]]

@@ -81,6 +81,17 @@ impl Program {
         Self { directory, binary }
     }
 
+    fn run_without_profile(&self, environment: &[(&str, &str)]) -> std::process::Output {
+        let _ = std::fs::remove_file(self.profile_path());
+        let output = Command::new(&self.binary)
+            .env("SPANSCOPE_OUTPUT", self.profile_path())
+            .envs(environment.iter().copied())
+            .output()
+            .unwrap();
+        assert!(!self.profile_path().exists());
+        output
+    }
+
     fn profile_path(&self) -> PathBuf {
         self.directory.join("profile.json")
     }
@@ -166,6 +177,99 @@ fn unusual_calls_are_harmless() {
     assert_eq!(root["metrics"]["copied"], 7.0);
     assert_eq!(root["attributes"]["bytes"], "caf\u{fffd}");
     assert_eq!(root["outcome"], "done");
+}
+
+/// Sanitizer flags, if the compiler can link with them.
+fn sanitizers(compiler: &str) -> &'static [&'static str] {
+    const FLAGS: &[&str] = &["-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let source = directory.join("probe.c");
+    std::fs::write(&source, "int main(void) { return 0; }\n").unwrap();
+    let supported = Command::new(compiler)
+        .args(FLAGS)
+        .arg(&source)
+        .arg("-o")
+        .arg(directory.join("probe"))
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if supported {
+        FLAGS
+    } else {
+        &[]
+    }
+}
+
+fn span_name<'a>(profile: &'a Value, id: &Value) -> &'a str {
+    let spans = profile["spans"].as_array().unwrap();
+    let span = spans.iter().find(|span| span["id"] == *id).unwrap();
+    span["name"].as_str().unwrap()
+}
+
+#[test]
+fn declarations_are_memory_safe() {
+    let compiler = compiler();
+    let mut flags = vec!["-std=c11", "-D_POSIX_C_SOURCE=200809L"];
+    flags.extend(sanitizers(&compiler));
+    let program = Program::compile("tests/declarations.c", &compiler, &flags, true);
+    let profile = program.run(&[], &[]);
+    assert_chain(&profile, "run > grow", 2, 0);
+    assert_chain(&profile, "run > jumps > abandoned", 2, 2);
+    // `count` and `items` changed in both runs.
+    let instances = profile["objects"]["instances"].as_array().unwrap();
+    assert!(!instances.is_empty());
+    assert!(instances
+        .iter()
+        .all(|instance| instance["field_changes"]["count"].as_u64() > Some(0)));
+    let memo = &profile["memo"];
+    let cache = &memo["functions"][0];
+    assert_eq!(cache["name"], "cached");
+    assert_eq!(
+        cache["hits"].as_u64().unwrap() + cache["misses"].as_u64().unwrap(),
+        20
+    );
+    assert!(cache["evictions"].as_u64() > Some(0));
+    assert!(cache["entries"].as_u64() <= Some(4));
+    let probes = memo["probes"].as_array().unwrap();
+    assert_eq!(probes.len(), 1);
+    assert_eq!(span_name(&profile, &probes[0]["span"]), "strange");
+    assert_eq!(probes[0]["calls"], 2);
+    assert_eq!(probes[0]["untracked_calls"], 2);
+
+    let off = program.run_without_profile(&[("SPANSCOPE_ENABLED", "0")]);
+    assert!(off.status.success(), "{off:?}");
+    assert_eq!(String::from_utf8_lossy(&off.stderr), "");
+}
+
+#[test]
+fn cpp_helpers_record_the_same() {
+    let compiler = std::env::var("CXX").unwrap_or_else(|_| "c++".into());
+    let mut flags = vec!["-std=c++17"];
+    flags.extend(sanitizers(&compiler));
+    let program = Program::compile("tests/declarations.cpp", &compiler, &flags, true);
+    let profile = program.run(&[], &[]);
+    let probes = profile["memo"]["probes"].as_array().unwrap();
+    assert_eq!(probes.len(), 2);
+    for probe in probes {
+        assert_eq!(probe["calls"], 3);
+        assert_eq!(probe["repeated_calls"], 2);
+        assert_eq!(probe["inconsistent_calls"], 0);
+        assert_eq!(probe["untracked_calls"], 0);
+    }
+    assert_eq!(profile["objects"]["instances"][0]["field_changes"]["x"], 1);
+    assert_eq!(profile["meta"]["runtime"]["language"], "c");
+}
+
+#[test]
+fn disabled_declarations_need_no_library() {
+    let cpp = std::env::var("CXX").unwrap_or_else(|_| "c++".into());
+    for (source, compiler, standard) in [
+        ("tests/declarations.c", compiler(), "-std=c11"),
+        ("tests/declarations.cpp", cpp, "-std=c++17"),
+    ] {
+        let flags = [standard, "-DSPANSCOPE_DISABLED"];
+        let program = Program::compile(source, &compiler, &flags, false);
+        assert!(Command::new(&program.binary).status().unwrap().success());
+    }
 }
 
 #[test]

@@ -167,5 +167,25 @@
       "threads": "Start them in Spanscope::Thread objects, and join these before you use their results.",
       "waits": "Only one thread runs Ruby code at a time: threads and fibers overlap calls that wait, while calls that compute need processes or Ractors, which copy their data."
     }
+  },
+  "c": {
+    "name": "C",
+    "trace": "SPANSCOPE_SPAN",
+    "size": "SPANSCOPE_SIZE(n)",
+    "memo_probe": "SPANSCOPE_PROBE_ARG(…)",
+    "memo_probe_result": "SPANSCOPE_PROBE_CHECK() and SPANSCOPE_PROBE_RETURN(…)",
+    "memo_probe_values": "memo_probe with values",
+    "flow": "SPANSCOPE_READS and SPANSCOPE_WRITES",
+    "track": "SPANSCOPE_TRACK(…)",
+    "purity": "by computing cached results again now and then",
+    "hidden": [
+      "global and static variables",
+      "memory reached through another pointer"
+    ],
+    "contention": "starting threads, locks, the allocator, or caches",
+    "overlap": {
+      "wait": "Start them on other threads and join these before you use their results.",
+      "threads": "Start them on other threads, carrying a context from spanscope_context_capture(), and join these before you use their results."
+    }
   }
 }

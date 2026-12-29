@@ -38,3 +38,11 @@ pub fn probe_record(
     let _pause = crate::allocation::Pause::new();
     uncharged(|| probe::observe(probe, times, arguments, result));
 }
+
+/// Counts one completed call whose result the program did not declare; for C.
+pub fn probe_unreadable(probe: &'static MemoProbe, guard: &SpanGuard) {
+    let Some(times) = guard.elapsed() else {
+        return;
+    };
+    uncharged(|| probe::unobservable(probe, times));
+}

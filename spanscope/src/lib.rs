@@ -251,8 +251,11 @@ pub mod __private {
     pub use crate::dataflow::{levels as flow_identity, FlowCall, Identify, Place, NOWHERE};
     #[cfg(feature = "object-tracking")]
     pub use crate::objects::{observe, Access, FieldSite, Observed, TrackCall};
-    pub use crate::probe::{memo_fingerprint, probe_record, probe_value, MemoProbe};
+    pub use crate::probe::{
+        memo_fingerprint, probe_record, probe_unreadable, probe_value, MemoProbe,
+    };
     pub use crate::runtime::{
-        attribute, enter, metric, outcome, size, trace_future, SpanDescriptor, SpanGuard, Symbol,
+        attribute, enter, metric, outcome, set_thread_namer, size, trace_future, SpanDescriptor,
+        SpanGuard, Symbol,
     };
 }

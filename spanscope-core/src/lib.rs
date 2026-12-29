@@ -44,6 +44,9 @@ pub mod ingest;
 pub mod io;
 #[cfg(any(feature = "enabled", feature = "report"))]
 mod language;
+#[cfg(feature = "enabled")]
+#[doc(hidden)]
+pub use language::declare_runtime;
 #[cfg(feature = "ml")]
 mod ml;
 #[cfg(feature = "object-tracking")]

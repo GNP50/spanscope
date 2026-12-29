@@ -4,6 +4,8 @@
 //! library also provides the hooks that GCC and Clang call from code compiled
 //! with `-finstrument-functions`, so such a program needs no source changes.
 
+mod cache;
+mod data;
 mod functions;
 mod process;
 mod stack;
@@ -16,6 +18,12 @@ use std::ffi::{c_char, c_double, c_int, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+pub use cache::{spanscope_cache_get, spanscope_cache_put, Cache};
+pub use data::{
+    spanscope_probe_arg, spanscope_probe_check, spanscope_probe_return, spanscope_reads,
+    spanscope_size, spanscope_state_field, spanscope_state_id, spanscope_track_begin,
+    spanscope_track_end, spanscope_writes, Data, State,
+};
 pub use functions::{__cyg_profile_func_enter, __cyg_profile_func_exit};
 
 /// `spanscope_site` in the header.
@@ -143,7 +151,8 @@ pub unsafe extern "C" fn spanscope_enter(site: *mut Site) -> u64 {
     let opened = stack::open(Owner::Token(token), |_| {
         // SAFETY: forwarded contract.
         let descriptor = unsafe { descriptor(site) };
-        Kind::Span(engine::enter(descriptor, site.root != 0))
+        let guard = engine::enter(descriptor, site.root != 0);
+        Kind::Span(data::Frame::new(guard, descriptor))
     });
     if opened {
         token
@@ -243,4 +252,23 @@ pub unsafe extern "C" fn spanscope_context_release(context: *mut Context) {
             drop(unsafe { Box::from_raw(context) });
         });
     }
+}
+
+/// See `spanscope.h`.
+///
+/// # Safety
+/// `context` must be null or a captured context that was not released.
+#[no_mangle]
+pub unsafe extern "C" fn spanscope_context_join(context: *const Context) {
+    // SAFETY: null or live by contract.
+    if let (Some(context), true) = (unsafe { context.as_ref() }, process::collecting()) {
+        stack::quietly(|| context.0.join_point());
+    }
+}
+
+/// Lets the conformance program say how long its calls take.
+#[cfg(spanscope_fake_clock)]
+#[no_mangle]
+pub extern "C" fn spanscope_clock_advance(nanoseconds: u64) {
+    spanscope::clock::advance(nanoseconds);
 }

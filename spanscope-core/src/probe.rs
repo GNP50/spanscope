@@ -139,8 +139,7 @@ pub fn shortened(arguments: &dyn Debug) -> String {
     text.0
 }
 
-/// Records a completed call whose arguments could not be read.
-#[cfg(feature = "ingest")]
+/// Records a completed call whose arguments or result could not be read.
 pub fn unobservable(probe: &'static MemoProbe, (total_ns, self_ns): (u64, u64)) {
     probe.register();
     let mut state = lock(&probe.state);

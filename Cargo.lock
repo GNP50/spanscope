@@ -953,6 +953,7 @@ dependencies = [
  "libc",
  "serde_json",
  "spanscope",
+ "spanscope-core",
 ]
 
 [[package]]

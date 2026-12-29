@@ -23,12 +23,20 @@ type State = ThreadState<Thread>;
 
 struct ThreadOwner(RefCell<State>);
 
+static NAME_THREAD: std::sync::OnceLock<fn() -> Option<String>> = std::sync::OnceLock::new();
+
+/// Names the threads that Rust did not start, for C. Call it before the first event.
+pub fn set_thread_namer(namer: fn() -> Option<String>) {
+    let _ = NAME_THREAD.set(namer);
+}
+
 impl ThreadOwner {
     fn new() -> Self {
         Rust::install();
         #[cfg(feature = "io-tracker")]
         crate::io::keep_linked();
         let name = std::thread::current().name().map(str::to_owned);
+        let name = name.or_else(|| NAME_THREAD.get().and_then(|namer| namer()));
         Self(RefCell::new(State::new(Thread, name, cost())))
     }
 }

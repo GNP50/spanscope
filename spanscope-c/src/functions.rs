@@ -1,5 +1,6 @@
 //! Hooks for `-finstrument-functions`, and names for the addresses they report.
 
+use crate::data::Frame;
 use crate::stack::{self, Kind, Owner};
 use spanscope::__private::{enter, SpanDescriptor, Symbol};
 use std::cell::Cell;
@@ -68,7 +69,8 @@ pub extern "C" fn __cyg_profile_func_enter(function: *mut c_void, call_site: *mu
         if depth >= MAX_DEPTH.load(Ordering::Relaxed) {
             return Kind::Skipped;
         }
-        Kind::Span(enter(descriptor(function), depth == 0))
+        let descriptor = descriptor(function);
+        Kind::Span(Frame::new(enter(descriptor, depth == 0), descriptor))
     });
 }
 
