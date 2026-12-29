@@ -32,10 +32,10 @@ spanscope-macros = { path = "../spanscope-macros", version = "=0.1.0", default-f
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
-flate2 = { version = "1.1.10", optional = true }
-libc = { version = "0.2.189", optional = true }
-# 0.3.77 needs a newer compiler than the MSRV.
-backtrace = { version = ">=0.3.75, <0.3.77", optional = true }
+flate2 = { version = "1.0.28", optional = true }
+libc = { version = "0.2.155", optional = true }
+# Cargo.lock stays below 0.3.77, which needs a newer compiler than the MSRV.
+backtrace = { version = "0.3.71", optional = true }
 
 [dev-dependencies]
 trybuild.workspace = true

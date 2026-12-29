@@ -4,6 +4,8 @@ version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
+    # The manifests ask for the oldest versions that work; only Cargo.lock moves on.
+    versioning-strategy: lockfile-only
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
@@ -17,6 +19,8 @@ updates:
       # Newer releases need a compiler newer than the MSRV (Rust 1.85).
       - dependency-name: trybuild
         versions: ["> 1.0.119"]
+      - dependency-name: backtrace
+        versions: [">= 0.3.77"]
 
   - package-ecosystem: npm
     directory: /viewer
