@@ -132,6 +132,25 @@ public final class Span extends Frame implements AutoCloseable {
         }
     }
 
+    /** For the methods that the agent changes: the tracked arguments, and the places that access them. */
+    public void track(Object[] objects, List<Data.Access> accesses) {
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                data().track(this, objects, accesses);
+            }
+        } finally {
+            Allocations.release(held);
+        }
+    }
+
+    /** For the code that the agent inserts: the method reached one of those places. */
+    public void accessed(int access) {
+        if (data != null) {
+            data.accessed(access);
+        }
+    }
+
     /** Returns its argument, which is the result of the call. */
     public <T> T result(T value) {
         Local held = Allocations.hold();

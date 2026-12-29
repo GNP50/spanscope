@@ -351,12 +351,12 @@ public final class Scenarios {
     @Tracked(id = "id")
     static final class Cart {
         final int id;
-        final int[] items;
+        final List<Integer> items;
         int total;
 
         Cart(int id) {
             this.id = id;
-            items = new int[] {id, 20, 30};
+            items = List.of(id, 20, 30);
         }
     }
 
@@ -380,7 +380,7 @@ public final class Scenarios {
         @Trace(name = "reprice", track = "cart")
         static void reprice(Cart cart) {
             advance(200);
-            cart.total = IntStream.of(cart.items).sum();
+            cart.total = cart.items.stream().mapToInt(Integer::intValue).sum();
         }
 
         @Trace(name = "audit", track = "cart")

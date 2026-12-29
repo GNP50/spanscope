@@ -35,6 +35,7 @@ import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.analysis.AnalyzerException;
 
 /** Puts the calls of spanscope into methods while they are loaded. */
 final class Transformer implements ClassFileTransformer {
@@ -54,7 +55,7 @@ final class Transformer implements ClassFileTransformer {
 
     /** What to do with a method. */
     private record Plan(int place, boolean isMarked, boolean readsArguments, boolean readsResult,
-            boolean isSuspending) {}
+            boolean isSuspending, String[] tracked, List<String> parameters) {}
 
     @Override
     public byte[] transform(ClassLoader loader, String name, Class<?> before, ProtectionDomain domain, byte[] code) {
@@ -122,8 +123,15 @@ final class Transformer implements ClassFileTransformer {
         if (plans.isEmpty()) {
             return null;
         }
+        boolean isTracking = plans.values().stream().anyMatch(plan -> plan.tracked.length > 0);
+        if (isTracking) {
+            // The methods are marked before they are changed, so the class is read with its frames.
+            type = new ClassNode();
+            reader.accept(type, ClassReader.EXPAND_FRAMES);
+            markAccesses(loader, type, plans);
+        }
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+        ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
                     String[] exceptions) {
@@ -131,8 +139,29 @@ final class Transformer implements ClassFileTransformer {
                 Plan plan = plans.get(name + descriptor);
                 return plan == null ? inner : new Method(inner, access, name, descriptor, plan, isWhole);
             }
-        }, ClassReader.EXPAND_FRAMES);
+        };
+        if (isTracking) {
+            type.accept(visitor);
+        } else {
+            reader.accept(visitor, ClassReader.EXPAND_FRAMES);
+        }
         return writer.toByteArray();
+    }
+
+    /** Where the tracked arguments are read and written. Without it they are still compared. */
+    private static void markAccesses(ClassLoader loader, ClassNode type, Map<String, Plan> plans) {
+        Accesses accesses = new Accesses(loader);
+        for (MethodNode method : type.methods) {
+            Plan plan = plans.get(method.name + method.desc);
+            if (plan != null && plan.tracked.length > 0) {
+                try {
+                    accesses.mark(type, method, plan.place, plan.tracked, plan.parameters);
+                } catch (AnalyzerException | RuntimeException error) {
+                    Collector.warn(type.name.replace('/', '.') + "." + method.name
+                            + ": single reads and writes are not counted: " + error);
+                }
+            }
+        }
     }
 
     private Plan plan(ClassLoader loader, ClassNode type, MethodNode method, boolean isWhole) {
@@ -158,10 +187,14 @@ final class Transformer implements ClassFileTransformer {
         boolean isMain = method.name.equals("main") && isEntry(loader, type, method);
         String name = options != null && !options.name().isEmpty() ? options.name()
                 : displayName(type.name, method.name);
+        List<String> parameters = parameters(method, isSuspending);
         int place = Place.add(name, Site.file(type.name.replace('/', '.'), type.sourceFile), line(method), options,
-                options != null ? options.root() : isMain, parameters(method, isSuspending));
+                options != null ? options.root() : isMain, parameters);
+        // A constructor tracks an object that is not there yet, and a suspend function tracks nothing.
+        String[] tracked = options == null || isSuspending || method.name.equals("<init>") ? new String[0]
+                : options.track();
         return new Plan(place, options != null, Place.readsArguments(options), Place.readsResult(options),
-                isSuspending);
+                isSuspending, tracked, parameters);
     }
 
     /** Whether a method with the name main is where a program begins. */
@@ -415,6 +448,11 @@ final class Transformer implements ClassFileTransformer {
 
         @Override
         public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
+            if (owner.equals(Accesses.MARK)) {
+                loadLocal(span);
+                call(PLACE.getInternalName(), "touch", "(I" + SPAN + ")V");
+                return;
+            }
             if (isWhole) {
                 Tasks.connect(this, owner, name, descriptor);
             }

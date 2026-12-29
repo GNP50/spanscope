@@ -7,6 +7,7 @@ dependencies {
     // The program brings its own coroutines, or needs none.
     implementation(project(":spanscope-kotlin")) { exclude(group = "org.jetbrains.kotlinx") }
     implementation("org.ow2.asm:asm-commons:9.10.1")
+    implementation("org.ow2.asm:asm-analysis:9.10.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     testImplementation("com.google.code.gson:gson:2.13.2")
 }

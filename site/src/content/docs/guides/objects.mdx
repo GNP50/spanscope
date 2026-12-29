@@ -59,15 +59,27 @@ Unexported fields are compared too. Single reads and writes are not counted.
 
 `@Tracked(id = "number", skip = {"scratch"})` names the field that identifies an object and those
 to leave out. Without it an object is recognized as long as it lives. Private fields are read
-too, static and transient ones are not, and no method of your classes runs. Single reads and
-writes are not counted.
+too, static and transient ones are not, and no method of your classes runs.
+
+With the agent, a method marked `@Trace(track = …)` also counts its single reads, writes, and
+method calls on the fields of the argument, with their lines, as Rust does. Only the code of the
+method counts: not what lambdas, local classes, or other methods do, and not what goes through a
+local variable. An element of a list is reached by a method, so it counts as a call, as does the
+accessor of a record. `++` on a field of a boxed type is not counted as a write.
 
 </TabItem>
 <TabItem label="Kotlin">
 
 `@Tracked(id = "number", skip = ["scratch"])` names the property that identifies an object and
 those to leave out. Without it an object is recognized as long as it lives. The fields behind the
-properties are read, so no getter runs. Single reads and writes are not counted.
+properties are read, so no getter runs.
+
+With the agent, a function also counts its single accesses, as in Java. A
+property without its own getter or setter counts as a field, one with them as a method, and an
+extension function as a call on its receiver. The compiled code of `x.total += 2` is that of
+`x.total = x.total + 2`, so a change in place also counts a read. `list[0]` is a call of `get`.
+`a?.total` counts nothing when `a` is null. What an inline function such as `sumOf` does with a
+property counts as reading it.
 
 </TabItem>
 <TabItem label="C#">

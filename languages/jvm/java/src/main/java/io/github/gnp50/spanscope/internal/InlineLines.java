@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
  * Kotlin copies an inline function to where it is called and gives the copy lines behind the end
  * of the file. The class file says which line of the caller each of them stands for.
  */
-final class InlineLines {
+public final class InlineLines {
     private InlineLines() {}
 
     static int outside(StackWalker.StackFrame frame) {
@@ -27,7 +27,7 @@ final class InlineLines {
     }
 
     /** `text` has a table with lines like {@code 26#1:338,12}: line 26 stands for 12 from 338 on. */
-    static int outside(String text, int line) {
+    public static int outside(String text, int line) {
         int start = text.indexOf("*S KotlinDebug\n");
         int from = text.indexOf("*L\n", start);
         int end = text.indexOf("*E\n", from);

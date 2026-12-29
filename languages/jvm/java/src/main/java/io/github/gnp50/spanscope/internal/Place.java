@@ -17,6 +17,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class Place {
     private static final List<Place> ALL = new CopyOnWriteArrayList<>();
 
+    /** How a field was reached. */
+    public static final int READ = Wire.ACCESS_READ, WRITE = Wire.ACCESS_WRITE,
+            CALL = Wire.ACCESS_CALL;
+
     private final String name;
     private final String file;
     private final int line;
@@ -26,6 +30,8 @@ public final class Place {
     private final List<String> parameters;
     private volatile Site site;
     private volatile Declared declared;
+    /** Filled while the method is changed, before it can run. */
+    private final List<Data.Access> accesses = new CopyOnWriteArrayList<>();
 
     /** The options in the form that each call needs. */
     private record Declared(Path size, boolean isProbing, Path[] key, List<Item> data, Path[] track) {}
@@ -46,6 +52,20 @@ public final class Place {
         this.options = options;
         this.isRoot = isRoot;
         this.parameters = parameters;
+    }
+
+    /** Remembers a place that accesses a field of the tracked argument `argument`, and returns its number. */
+    public static synchronized int access(int place, int argument, String path, int how, int line) {
+        List<Data.Access> accesses = ALL.get(place).accesses;
+        accesses.add(new Data.Access(argument, path, how, line));
+        return accesses.size() - 1;
+    }
+
+    /** The code of a method reaches its place number `access`. */
+    public static void touch(int access, Span span) {
+        if (span != null) {
+            span.accessed(access);
+        }
     }
 
     /** Whether the code must hand over the arguments. */
@@ -239,8 +259,8 @@ public final class Place {
             }
             span.flow(data);
         }
-        for (Path one : declared.track) {
-            span.track(one.in(values));
+        if (declared.track.length > 0) {
+            span.track(Arrays.stream(declared.track).map(one -> one.in(values)).toArray(), accesses);
         }
     }
 

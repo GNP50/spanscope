@@ -214,6 +214,9 @@ def neutral(profile, language):
     def entry(key, item):
         if key in ("file", "line"):
             return DROPPED
+        # Lines of a version of an object: how many must be the same, not which.
+        if key == "lines":
+            return len(item)
         if key == "fingerprint" and isinstance(item, str):
             return prints.setdefault(item, f"value {len(prints)}")
         # Names of types, as in `Vec<f64>` and `list`.

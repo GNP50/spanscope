@@ -174,6 +174,19 @@ public class Frame {
         }
     }
 
+    /** An {@code ACCESS} record, whose last field is not a time. */
+    final void access(int path, long count, long where) {
+        Recorder recorder = local.recorder;
+        if (recorder == null) {
+            return;
+        }
+        synchronized (recorder) {
+            if (!hasEnded) {
+                recorder.put(local.stream, KIND_ACCESS, path, id, count, where);
+            }
+        }
+    }
+
     final void payload(int head, int site, byte[] content, int length) {
         Recorder recorder = local.recorder;
         if (recorder == null) {

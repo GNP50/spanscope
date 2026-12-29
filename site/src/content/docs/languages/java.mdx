@@ -183,6 +183,11 @@ Xeon at 2.10 GHz with 4 processors, measured from Kotlin. Without a mark the cal
 
 The program is `conformance/jvm/src/main/kotlin/conformance/Overhead.kt`.
 
+A method with `track` also [counts its accesses to fields](/spanscope/guides/objects/). Without
+`track` no code is added for this. With it, on the same machine, a call that reaches one field
+took 2,630 ns instead of 2,270 ns, and one that reads a field 1,000 times 2,330 ns instead of
+1,960 ns: the cost is that of reporting the call, not of each access.
+
 ## Limits
 
 - Of memory, profiles hold only the [allocated bytes](#what-was-allocated). They hold no I/O

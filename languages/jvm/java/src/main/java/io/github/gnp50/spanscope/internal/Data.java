@@ -11,11 +11,20 @@ public final class Data {
     /** One value that a call uses. */
     public record Datum(String name, Object value, boolean isRead, boolean isWritten) {}
 
+    /** A place in the code of a method that reaches a field of what the method tracks. */
+    public record Access(int argument, String path, int how, int line) {}
+
     private static final int MAX_TEXT = 1000;
 
     private boolean isProbed;
     private List<Datum> written;
     private List<Object> tracked;
+    /** How many arguments have been sent to be compared. */
+    private int sent;
+    /** The places that reach fields, how often, and which argument sent each marked one is. */
+    private List<Access> accesses;
+    private long[] counts;
+    private int[] positions;
     private boolean hasResult;
     private Object result;
 
@@ -59,8 +68,42 @@ public final class Data {
             tracked = new ArrayList<>(1);
         }
         tracked.add(object);
-        track(frame, 0, object);
+        if (track(frame, 0, object)) {
+            sent++;
+        }
         frame.worked(start);
+    }
+
+    /** The arguments that the method marks, in order, and the places that reach their fields. */
+    public void track(Frame frame, Object[] objects, List<Access> places) {
+        accesses = places;
+        counts = new long[places.size()];
+        positions = new int[objects.length];
+        for (int at = 0; at < objects.length; at++) {
+            int before = sent;
+            if (objects[at] != null) {
+                track(frame, objects[at]);
+            }
+            positions[at] = sent > before ? before : -1;
+        }
+    }
+
+    public void accessed(int access) {
+        if (access < counts.length) {
+            counts[access]++;
+        }
+    }
+
+    private void accesses(Frame frame) {
+        for (int at = 0; accesses != null && at < counts.length; at++) {
+            Access access = accesses.get(at);
+            int position = positions[access.argument];
+            int path = counts[at] > 0 && position >= 0 ? Site.name(access.path) : -1;
+            if (path >= 0) {
+                frame.access(path, counts[at],
+                        access.line | (long) position << 32 | (long) access.how << 48);
+            }
+        }
     }
 
     public void result(Object value) {
@@ -87,6 +130,7 @@ public final class Data {
                 access(frame, Frame.EXIT, "result", result, false);
             }
         }
+        accesses(frame);
         if (tracked != null) {
             for (Object object : tracked) {
                 track(frame, Frame.EXIT, object);
@@ -102,11 +146,13 @@ public final class Data {
         }
     }
 
-    private static void track(Frame frame, int flags, Object object) {
+    private static boolean track(Frame frame, int flags, Object object) {
         Encoder encoder = Encoder.encode(object, true);
-        if (encoder != null) {
-            send(frame, KIND_TRACK | flags, 0, encoder);
+        if (encoder == null) {
+            return false;
         }
+        send(frame, KIND_TRACK | flags, 0, encoder);
+        return true;
     }
 
     private static void send(Frame frame, int head, int site, Encoder encoder) {

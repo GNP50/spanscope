@@ -287,4 +287,54 @@ class AgentTest {
         long hop = bytesPerCall(outcome, "hop");
         assertTrue(hop > 980_000 && hop < 1_100_000, "hop " + hop);
     }
+
+    /** "function path kind xCount", ordered. */
+    private static List<String> sites(Outcome outcome) {
+        List<String> found = new ArrayList<>();
+        for (JsonElement one : outcome.profile.getAsJsonObject("objects").getAsJsonArray("sites")) {
+            JsonObject site = one.getAsJsonObject();
+            String function = outcome.profile.getAsJsonArray("spans").get(site.get("span").getAsInt())
+                    .getAsJsonObject().get("name").getAsString();
+            found.add(function.substring(function.lastIndexOf('.') + 1) + " " + site.get("path").getAsString() + " "
+                    + site.get("access").getAsString() + " x" + site.get("count").getAsInt());
+        }
+        found.sort(null);
+        return found;
+    }
+
+    @Test
+    void countsSingleAccessesToFields() throws Exception {
+        Outcome outcome = play("Accessing", "", "");
+        assertEquals(0, outcome.code, outcome.output);
+        List<String> found = sites(outcome);
+        assertEquals(List.of(
+                "branches counts[*] read x1", "branches item.price read x1", "branches name read x2",
+                "branches total read x1",
+                "calls  call x1", "calls  call x1", "calls item call x1", "calls items call x1",
+                "calls items read x1", "calls name read x1", "calls total read x1",
+                "compound big write x1", "compound counts[*] write x1", "compound grid[*][*] write x1",
+                "compound item.price write x1", "compound total read x1", "compound total write x1",
+                "compound total write x1",
+                "nested price write x1",
+                "paths big read x1", "paths counts read x1", "paths counts[*] read x1",
+                "paths grid[*][*] write x1", "paths item.price read x1", "paths items call x1",
+                "paths total read x3",
+                "run own read x1", "run own write x1"), found, outcome.output);
+        assertFalse(outcome.output.contains("spanscope:"), outcome.output);
+    }
+
+    @Test
+    void readsKotlinPropertiesAsFields() throws Exception {
+        Outcome outcome = play("AccessingKotlinKt", "", "");
+        assertEquals(0, outcome.code, outcome.output);
+        // Kotlin compiles `x.total += 2` like `x.total = x.total + 2`, and `x.total++` keeps the old
+        // value, so both count a read besides the write.
+        assertEquals(List.of(
+                "inside total read x1", "inside total write x1",
+                "optional name read x1", "optional owner.total read x1",
+                // The property with its own getter is a method.
+                "properties  call x1", "properties items call x1", "properties total read x1",
+                "properties total read x1", "properties total write x1", "properties total write x1",
+                "properties total write x1"), sites(outcome), outcome.output);
+    }
 }
