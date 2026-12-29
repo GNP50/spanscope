@@ -168,10 +168,50 @@ fn without_closures(mut name: &str) -> &str {
     }
 }
 
+/// Where the last part of a path starts and where its generic arguments do: `load` in
+/// `app::load::<a::B>`, in `load<a::B, fn(c::D)>`, as debug information writes it, and in
+/// `<a::B as c::D>::load`.
+fn last_part(name: &str) -> (usize, usize) {
+    let bytes = name.as_bytes();
+    let (mut start, mut end) = (0, bytes.len());
+    let mut depth = 0_usize;
+    for (at, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'<' | b'(' | b'[' | b'{' => {
+                // A type in front of the path, as in the last example, is no argument.
+                if byte == b'<' && depth == 0 && at > 0 && end == bytes.len() {
+                    end = at;
+                }
+                depth += 1;
+            }
+            // The arrow in `fn(A) -> B` closes nothing.
+            b'>' if at > 0 && bytes[at - 1] == b'-' => {}
+            b'>' | b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 && at > 0 && bytes[at - 1] == b':' => {
+                // `::<` still belongs to the part before it.
+                if bytes.get(at + 1) != Some(&b'<') {
+                    (start, end) = (at + 1, bytes.len());
+                }
+            }
+            _ => {}
+        }
+    }
+    (start, end)
+}
+
+/// One `#[trace]` covers every instance of a generic function, so they are one here.
+fn without_arguments(name: &str) -> &str {
+    let name = &name[..last_part(name).1];
+    name.strip_suffix("::").unwrap_or(name)
+}
+
 fn simple_name(name: &str) -> &str {
-    // Generic arguments of a v0 symbol follow the name.
-    let name = name.split("::<").next().unwrap_or(name);
-    name.rsplit("::").next().unwrap_or(name)
+    let name = without_arguments(name);
+    &name[last_part(name).0..]
+}
+
+fn has_path(name: &str) -> bool {
+    last_part(name).0 > 0
 }
 
 /// What a descriptor says about its function.
@@ -187,10 +227,10 @@ fn places(address: usize) -> Vec<Place> {
     backtrace::resolve(address as *mut std::ffi::c_void, |symbol| {
         let Some(name) = symbol.name() else { return };
         let name = format!("{name:#}");
-        let name = without_closures(&name);
+        let name = without_arguments(without_closures(without_arguments(&name)));
         // An inlined closure has no path of its own: the next frame contains it.
         let closure = name.starts_with("{closure#") || name.starts_with("{{closure}}");
-        if closure && !name.contains('<') {
+        if closure {
             inside_closure = true;
             return;
         }
@@ -225,7 +265,7 @@ impl Symbols {
             let Some(file) = place.file.as_deref() else {
                 continue;
             };
-            if place.name.contains("::") {
+            if has_path(&place.name) {
                 let name = place.name.as_str();
                 full_names
                     .entry((file, simple_name(name)))
@@ -542,6 +582,26 @@ mod tests {
         assert_eq!(without_closures(argument), argument);
         assert_eq!(simple_name("<app::Row as app::Print>::print"), "print");
         assert_eq!(simple_name("app::parse::<u8>"), "parse");
+        assert_eq!(simple_name("load<a::B, fn(c::D)>"), "load");
+        assert_eq!(simple_name("app::load::<a::B, fn(c::D) -> e::F>"), "load");
+        assert_eq!(
+            simple_name("<a::B<c::D> as e::F<g::H>>::load::<u8>"),
+            "load"
+        );
+        assert_eq!(simple_name("<app::Row<a::B>>::load"), "load");
+        assert_eq!(simple_name("app::Row<a::B>::load"), "load");
+        assert_eq!(simple_name("memcpy"), "memcpy");
+        for (name, whole) in [
+            ("app::load::<a::B>", "app::load"),
+            ("load<a::B, [c::D; 2]>", "load"),
+            ("{closure#0}<a::B, fn(c::D)>", "{closure#0}"),
+            ("<a::B as e::F<g::H>>::load", "<a::B as e::F<g::H>>::load"),
+            ("app::Row<a::B>::load", "app::Row<a::B>::load"),
+        ] {
+            assert_eq!(without_arguments(name), whole);
+        }
+        assert!(has_path("app::load") && has_path("<a::B as e::F>::load"));
+        assert!(!has_path("load<a::B>") && !has_path("load::<a::B>"));
     }
 
     #[test]
