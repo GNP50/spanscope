@@ -210,6 +210,7 @@ struct Observation {
     cancelled: bool,
     active_ns: u64,
     polls: u64,
+    detached: bool,
     memory: Memory,
 }
 
@@ -235,6 +236,7 @@ impl Published {
         stats.overhead_ns = stats.overhead_ns.saturating_add(observation.overhead_ns);
         stats.active_ns = stats.active_ns.saturating_add(observation.active_ns);
         stats.polls = stats.polls.saturating_add(observation.polls);
+        stats.detached |= observation.detached;
         stats.observe_memory(&observation.memory);
     }
 }
@@ -684,6 +686,16 @@ pub struct LogicalContext {
     suppressed: bool,
 }
 
+impl LogicalContext {
+    /// A parent whose work is not recorded.
+    pub fn suppressed() -> Self {
+        Self {
+            suppressed: true,
+            ..Self::default()
+        }
+    }
+}
+
 struct InstalledContext {
     context: LogicalContext,
     base_depth: usize,
@@ -702,6 +714,8 @@ pub enum Scope {
     Poll { invocation: u64 },
     /// Work attached to a propagation handle.
     Attachment { id: u64, spawn: u64 },
+    /// A parent known only for the calls inside; it leaves no evidence itself.
+    Borrowed,
 }
 
 struct Frame {
@@ -845,7 +859,9 @@ impl<E: Edge> ThreadState<E> {
         self.charge_io();
         let installed = self.contexts.pop()?;
         self.edge.set_chain(self.current_chain());
-        if installed.context.roots.is_empty() && self.current_roots().next().is_none() {
+        let unobserved =
+            installed.context.roots.is_empty() && self.current_roots().next().is_none();
+        if unobserved || matches!(installed.scope, Scope::Borrowed) {
             return Some(installed);
         }
         let start_ns = installed.start_tick;
@@ -866,6 +882,7 @@ impl<E: Edge> ThreadState<E> {
                 end_ns,
                 last,
             },
+            Scope::Borrowed => return Some(installed),
         };
         record_event(&installed.context.roots, event);
         // Time spent here is not the enclosing invocation's own work, even when
@@ -1076,6 +1093,7 @@ impl<E: Edge> ThreadState<E> {
                     cancelled: frame.closed_cancelled,
                     active_ns: elapsed_ns,
                     polls: 0,
+                    detached: false,
                     memory: frame.memory,
                 },
                 if outermost { elapsed_ns } else { 0 },
@@ -1433,6 +1451,64 @@ impl<E: Edge> ThreadState<E> {
         }
     }
 
+    /// Uses `context` as the parent of what follows, until [`ThreadState::give_back`].
+    pub fn borrow(&mut self, context: LogicalContext) {
+        self.contexts.push(InstalledContext {
+            context,
+            base_depth: self.frames.len(),
+            child_ns: 0,
+            overhead_ns: 0,
+            memory: Memory::default(),
+            timed: false,
+            start_tick: 0,
+            scope: Scope::Borrowed,
+        });
+    }
+
+    /// Removes the innermost borrowed parent. What ran inside took `elapsed_ns`, or if
+    /// that is unknown as long as its calls, which is no work of the enclosing call.
+    pub fn give_back(&mut self, elapsed_ns: Option<u64>) {
+        if let Some(context) = self.uninstall(false) {
+            let elapsed_ns = elapsed_ns.unwrap_or(context.child_ns);
+            self.absorb_time(elapsed_ns, context.overhead_ns.min(elapsed_ns));
+        }
+    }
+
+    /// The parent that work started inside call `frame_id` would have, if it is open.
+    pub fn context_of(&self, frame_id: u64) -> Option<LogicalContext> {
+        let position = self.frames.iter().rposition(|frame| frame.id == frame_id)?;
+        let mut context = self.logical_context();
+        for later in &self.frames[position + 1..] {
+            let inner = self
+                .active_roots
+                .iter()
+                .find(|root| root.frame_id == later.id);
+            if let Some(inner) = inner {
+                context
+                    .roots
+                    .retain(|root| !Arc::ptr_eq(root, &inner.shared));
+            }
+        }
+        context.chain = Some(self.frames[position].chain);
+        context.invocation = Some(frame_id);
+        Some(context)
+    }
+
+    /// Gives the next call this identifier, which must be unique in the process.
+    pub fn name_next(&mut self, id: u64) {
+        self.next_frame = id.saturating_sub(1);
+    }
+
+    /// Whether no call is open and no context installed.
+    pub fn is_idle(&self) -> bool {
+        self.frames.is_empty() && self.contexts.is_empty()
+    }
+
+    /// The latest evidence time of this stream.
+    pub fn latest(&self) -> u64 {
+        self.clock
+    }
+
     /// Starts one poll of attached asynchronous work.
     pub fn begin_attached(&mut self, attachment: &Attachment) {
         // Polls of one attachment are ordered, also after migration.
@@ -1514,6 +1590,7 @@ impl<E: Edge> ThreadState<E> {
             self_ns: 0,
             overhead_ns: 0,
             polls: 0,
+            detached: false,
             memory: Memory::default(),
             origin_thread: self.slot.id,
             invocation,
@@ -1537,6 +1614,7 @@ impl<E: Edge> ThreadState<E> {
             cancelled,
             active_ns: task.active_ns,
             polls: task.polls,
+            detached: task.detached,
             memory: task.memory,
         };
         self.publish(&observation, 0);
@@ -1677,6 +1755,11 @@ pub struct Attachment {
 }
 
 impl Attachment {
+    /// The parent of the attached work.
+    pub fn context(&self) -> LogicalContext {
+        self.context.clone()
+    }
+
     /// Makes a later join follow this poll.
     pub fn polled(&self, polled: &Polled) {
         self.link.end.fetch_max(polled.end_tick, Ordering::AcqRel);
@@ -1721,6 +1804,7 @@ pub struct Task {
     self_ns: u64,
     overhead_ns: u64,
     polls: u64,
+    detached: bool,
     memory: Memory,
     origin_thread: u32,
     invocation: u64,
@@ -1745,6 +1829,7 @@ impl Task {
             self_ns: 0,
             overhead_ns: 0,
             polls: 0,
+            detached: false,
             memory: Memory::default(),
             origin_thread: UNREGISTERED,
             invocation: 0,
@@ -1752,6 +1837,31 @@ impl Task {
             start_tick: 0,
             last_tick: 0,
         }
+    }
+
+    /// Marks a call of which only the start and the end are known.
+    pub fn detach(&mut self) {
+        self.detached = true;
+    }
+
+    /// Whether only the start and the end of the call are known.
+    pub fn is_detached(&self) -> bool {
+        self.detached
+    }
+
+    /// The parent of work done inside this call.
+    pub fn context(&self) -> LogicalContext {
+        self.context.clone()
+    }
+
+    /// Whether the call is recorded.
+    pub fn is_observed(&self) -> bool {
+        !self.context.suppressed
+    }
+
+    /// Inclusive and exclusive nanoseconds at time `now`.
+    pub fn elapsed(&self, now: u64) -> (u64, u64) {
+        (now.saturating_sub(self.started), self.self_ns)
     }
 
     /// Counts a poll that is about to start.
@@ -1830,6 +1940,7 @@ pub struct ChainSnapshot {
     pub active_ns: u64,
     /// Number of polls for async invocations.
     pub poll_count: u64,
+    pub(crate) detached: bool,
     /// Gross directly attributed allocation bytes.
     pub alloc_bytes: u64,
     /// Successful directly attributed allocations.
@@ -2020,6 +2131,42 @@ pub struct Snapshot {
     pub objects: crate::objects::ObjectSnapshot,
 }
 
+/// Makes sure that following parents ends. Calls that come as events carry names given
+/// by another program, and one that gives a name twice can make a call its own
+/// ancestor. Returns whether there was nothing to correct.
+fn keep_tree(invocations: &mut Vec<InvocationSnapshot>) -> bool {
+    let count = invocations.len();
+    let mut index = HashMap::with_capacity(count);
+    invocations.retain(|invocation| {
+        let next = index.len();
+        let is_new = !index.contains_key(&invocation.id);
+        if is_new {
+            index.insert(invocation.id, next);
+        }
+        is_new
+    });
+    let mut is_tree = invocations.len() == count;
+    // The walk that reached each call first. Meeting one's own walk again is a cycle.
+    let mut walks = vec![usize::MAX; invocations.len()];
+    for walk in 0..invocations.len() {
+        let mut at = walk;
+        while walks[at] == usize::MAX {
+            walks[at] = walk;
+            let parent = invocations[at].parent;
+            let Some(&next) = parent.and_then(|parent| index.get(&parent)) else {
+                break;
+            };
+            if walks[next] == walk {
+                invocations[at].parent = None;
+                is_tree = false;
+                break;
+            }
+            at = next;
+        }
+    }
+    is_tree
+}
+
 /// Captures every call that has ended on any thread, without waiting for others.
 /// `current` is the stream that asks, whose open calls are not reported as pending.
 pub fn snapshot(current: Option<u32>) -> Snapshot {
@@ -2107,6 +2254,7 @@ pub fn snapshot(current: Option<u32>) -> Snapshot {
             cancelled: stats.cancelled,
             active_ns: stats.active_ns,
             poll_count: stats.polls,
+            detached: stats.detached,
             alloc_bytes: stats.alloc_bytes,
             allocs: stats.allocs,
             freed_bytes: stats.memory.freed_bytes,
@@ -2140,6 +2288,19 @@ pub fn snapshot(current: Option<u32>) -> Snapshot {
                 })
                 .collect::<Vec<_>>();
             chains.sort_by(|left, right| left.path.cmp(&right.path));
+            let mut invocations = root
+                .invocations
+                .iter()
+                .map(|interval| InvocationSnapshot {
+                    id: interval.id,
+                    parent: interval.parent,
+                    path: paths.get(interval.chain),
+                    thread: interval.thread,
+                    start_ns: interval.start_ns,
+                    end_ns: interval.end_ns,
+                })
+                .collect();
+            let is_tree = keep_tree(&mut invocations);
             RootSnapshot {
                 uid: root.uid.clone(),
                 span: root.span,
@@ -2157,22 +2318,11 @@ pub fn snapshot(current: Option<u32>) -> Snapshot {
                 heap_alloc_bytes: root.memory.incl_alloc_bytes,
                 heap_freed_bytes: root.memory.incl_freed_bytes,
                 heap_peak_bytes: root.memory.peak,
-                invocations: root
-                    .invocations
-                    .iter()
-                    .map(|interval| InvocationSnapshot {
-                        id: interval.id,
-                        parent: interval.parent,
-                        path: paths.get(interval.chain),
-                        thread: interval.thread,
-                        start_ns: interval.start_ns,
-                        end_ns: interval.end_ns,
-                    })
-                    .collect(),
+                invocations,
                 evidence_truncated: root.evidence_truncated,
                 invocation: root.invocation,
                 events: Arc::clone(&root.events),
-                evidence_lost: root.evidence_lost,
+                evidence_lost: root.evidence_lost || !is_tree,
                 #[cfg(feature = "dataflow")]
                 flow: Arc::clone(&root.flow),
             }

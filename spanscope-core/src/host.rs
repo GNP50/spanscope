@@ -4,13 +4,14 @@
 //! observes a program, the `spanscope` crate for Rust or an event stream for other
 //! languages, installs a [`Host`] once and passes an [`Edge`] to every recorder.
 
-use crate::config::ConfigError;
+use crate::config::{Config, ConfigError};
 #[cfg(feature = "io-tracker")]
 use crate::io;
 use crate::profile::MemoFunction;
 use crate::runtime::{Reading, SpanCost};
 #[cfg(feature = "sampler")]
 use crate::sampler;
+use std::path::Path;
 use std::sync::OnceLock;
 
 /// Process-wide services, called outside the hot path.
@@ -32,6 +33,9 @@ pub struct Host {
     pub heap_tracked: fn() -> bool,
     /// Counters of the caches of the program.
     pub memo_functions: fn() -> Vec<MemoFunction>,
+    /// Makes the HTML report of a profile just written and opens it, for
+    /// `SPANSCOPE_OPEN=1`.
+    pub open_report: Option<fn(&Path, &Config)>,
     /// The C library functions observed, by index. Empty where there are none.
     #[cfg(feature = "io-tracker")]
     pub io_operations: &'static [(&'static str, io::Kind)],
@@ -63,6 +67,7 @@ impl Host {
             },
             heap_tracked: || false,
             memo_functions: Vec::new,
+            open_report: None,
             #[cfg(feature = "io-tracker")]
             io_operations: &[],
             #[cfg(feature = "sampler")]

@@ -74,16 +74,13 @@ pub fn flush(current: Option<u32>) -> Result<PathBuf, ExportError> {
     let snapshot = runtime::snapshot(current);
     let output = write_snapshot(&snapshot, config)?;
     if std::env::var("SPANSCOPE_OPEN").is_ok_and(|value| value == "1") {
-        #[cfg(feature = "viewer")]
-        match crate::host_viewer::emit_viewer(&output, config.format, config.overwrite) {
-            Ok(report) => crate::host_viewer::open_browser(&report),
-            Err(error) => eprintln!("spanscope: could not create viewer: {error}"),
+        match host().open_report {
+            Some(open) => open(&output, config),
+            None => eprintln!(
+                "spanscope: SPANSCOPE_OPEN=1 requires the `viewer` feature; profile written to {}",
+                output.display()
+            ),
         }
-        #[cfg(not(feature = "viewer"))]
-        eprintln!(
-            "spanscope: SPANSCOPE_OPEN=1 requires the `viewer` feature; profile written to {}",
-            output.display()
-        );
     }
     Ok(output)
 }
@@ -313,7 +310,7 @@ impl<'a> ExportView<'a> {
             ("memory", cfg!(feature = "memory")),
             ("alloc-tracker", cfg!(feature = "alloc-tracker")),
             ("ml", cfg!(feature = "ml")),
-            ("viewer", cfg!(feature = "viewer")),
+            ("viewer", host().open_report.is_some()),
             ("schema", cfg!(feature = "schema")),
             ("object-tracking", cfg!(feature = "object-tracking")),
             ("memo", cfg!(feature = "memo")),
@@ -326,6 +323,7 @@ impl<'a> ExportView<'a> {
             }
         }
         features.sort();
+        let runtime = runtime();
         profile::Metadata {
             program: self.config.program.clone(),
             version: self.config.version.clone(),
@@ -349,7 +347,8 @@ impl<'a> ExportView<'a> {
                 heap_tracked: self.snapshot.heap_tracked,
                 span_cost: span_cost(self.snapshot.span_cost),
             },
-            build: Some(self.build()),
+            build: runtime.is_none().then(|| self.build()),
+            runtime,
         }
     }
 
@@ -461,7 +460,7 @@ impl<'a> ExportView<'a> {
             std_ns: stats.std_ns(), m2_ns2: stats.m2_ns2.max(0.0),
             p50_ns: stats.percentile(50, 100), p90_ns: stats.percentile(90, 100),
             p99_ns: stats.percentile(99, 100), self_ns: stats.self_ns,
-            self_time_kind: if stats.polls > 0 { profile::SelfTimeKind::Active } else { profile::SelfTimeKind::Synchronous },
+            self_time_kind: if stats.detached { profile::SelfTimeKind::Unavailable } else if stats.polls > 0 { profile::SelfTimeKind::Active } else { profile::SelfTimeKind::Synchronous },
             overhead_ns: stats.overhead_ns, active_ns: stats.active_ns, poll_count: stats.polls, cancelled: stats.cancelled,
             alloc_bytes: stats.alloc_bytes, allocs: stats.allocs,
             histogram: profile::Histogram {
@@ -843,6 +842,7 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
         cancelled: chain.cancelled,
         active_ns: chain.active_ns,
         polls: chain.poll_count,
+        detached: chain.detached,
         alloc_bytes: chain.alloc_bytes,
         allocs: chain.allocs,
         buckets: chain.histogram.iter().copied().collect(),
@@ -859,6 +859,14 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
             peak_buckets: chain.peak_histogram.iter().copied().collect(),
         },
     }
+}
+
+/// The language of the program, unless it is Rust.
+fn runtime() -> Option<profile::Runtime> {
+    #[cfg(feature = "ingest")]
+    return crate::ingest::runtime().cloned();
+    #[cfg(not(feature = "ingest"))]
+    None
 }
 
 /// Those that change how the compiler vectorizes, not all it knows.
@@ -991,7 +999,9 @@ impl Serialize for ExportView<'_> {
             cost.root_inner_ns + cost.root_outer_ns
         };
         crate::analysis::tracing_cost(&mut analysis, &self.spans, &self.chains, span_cost_ns);
-        crate::analysis::unoptimized(&mut analysis, &self.build());
+        if runtime().is_none() {
+            crate::analysis::unoptimized(&mut analysis, &self.build());
+        }
         crate::cores::extend(
             &mut analysis,
             self.snapshot.activity,

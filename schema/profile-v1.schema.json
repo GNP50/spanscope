@@ -1955,6 +1955,17 @@
           "description": "Executable name.",
           "type": "string"
         },
+        "runtime": {
+          "description": "The language the program is written in; absent for Rust.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Runtime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "started_at": {
           "description": "RFC 3339 UTC capture start time.",
           "type": "string"
@@ -2071,6 +2082,32 @@
           }
         }
       }
+    },
+    "Parallelism": {
+      "description": "What a program can run at the same time without starting another process.",
+      "oneOf": [
+        {
+          "description": "Threads of the language compute at the same time.",
+          "type": "string",
+          "enum": [
+            "threads"
+          ]
+        },
+        {
+          "description": "Threads exist, but only one of them runs code of the language at a time.",
+          "type": "string",
+          "enum": [
+            "waits"
+          ]
+        },
+        {
+          "description": "One thread: only asynchronous waits overlap.",
+          "type": "string",
+          "enum": [
+            "async"
+          ]
+        }
+      ]
     },
     "Root": {
       "description": "Immutable snapshot of one retained root invocation.",
@@ -2242,6 +2279,45 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        }
+      }
+    },
+    "Runtime": {
+      "description": "The language and the package that recorded a program not written in Rust.",
+      "type": "object",
+      "required": [
+        "language",
+        "package",
+        "package_version",
+        "version"
+      ],
+      "properties": {
+        "language": {
+          "description": "Lower-case name of the language, such as `python`.",
+          "type": "string"
+        },
+        "package": {
+          "description": "Name of the package that recorded the calls.",
+          "type": "string"
+        },
+        "package_version": {
+          "description": "Version of that package.",
+          "type": "string"
+        },
+        "parallelism": {
+          "description": "What can run at the same time in one process; absent when unknown.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Parallelism"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "description": "Version of the interpreter, virtual machine, or compiler.",
+          "type": "string"
         }
       }
     },

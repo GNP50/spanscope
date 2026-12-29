@@ -61,6 +61,39 @@ pub struct Metadata {
     /// How the program was compiled; absent in earlier profiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<Build>,
+    /// The language the program is written in; absent for Rust.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<Runtime>,
+}
+
+/// The language and the package that recorded a program not written in Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Runtime {
+    /// Lower-case name of the language, such as `python`.
+    pub language: String,
+    /// Version of the interpreter, virtual machine, or compiler.
+    pub version: String,
+    /// Name of the package that recorded the calls.
+    pub package: String,
+    /// Version of that package.
+    pub package_version: String,
+    /// What can run at the same time in one process; absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallelism: Option<Parallelism>,
+}
+
+/// What a program can run at the same time without starting another process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum Parallelism {
+    /// Threads of the language compute at the same time.
+    Threads,
+    /// Threads exist, but only one of them runs code of the language at a time.
+    Waits,
+    /// One thread: only asynchronous waits overlap.
+    Async,
 }
 
 /// Compiler settings that decide how fast the program is. Two profiles are comparable

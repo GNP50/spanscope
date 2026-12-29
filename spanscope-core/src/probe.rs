@@ -139,6 +139,18 @@ pub fn shortened(arguments: &dyn Debug) -> String {
     text.0
 }
 
+/// Records a completed call whose arguments could not be read.
+#[cfg(feature = "ingest")]
+pub fn unobservable(probe: &'static MemoProbe, (total_ns, self_ns): (u64, u64)) {
+    probe.register();
+    let mut state = lock(&probe.state);
+    let state = state.get_or_insert_with(State::default);
+    state.calls += 1;
+    state.untracked_calls += 1;
+    state.total_ns = state.total_ns.saturating_add(total_ns);
+    state.self_ns = state.self_ns.saturating_add(self_ns);
+}
+
 /// Records one completed call with its inclusive and exclusive nanoseconds.
 pub fn observe(
     probe: &'static MemoProbe,

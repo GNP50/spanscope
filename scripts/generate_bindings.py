@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Generate the foreign code of `spanscope-ffi` for the language packages.
+
+    scripts/generate_bindings.py [--check] [language ...]
+
+The generated files are committed and never edited by hand. `--check` generates them
+elsewhere and fails when they differ. Every generator has a fixed version, which must
+support the UniFFI version of `spanscope-ffi`.
+"""
+import argparse
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+LIBRARY = {"Darwin": "libspanscope_ffi.dylib", "Windows": "spanscope_ffi.dll"}.get(
+    platform.system(), "libspanscope_ffi.so")
+
+
+def run(*command, **options):
+    subprocess.run([str(part) for part in command], check=True, cwd=ROOT, **options)
+
+
+def official(language):
+    def generate(library, out):
+        run("cargo", "run", "--quiet", "--locked", "-p", "spanscope-ffi", "--features", "bindgen",
+            "--bin", "spanscope-bindgen", "--", "generate", "--no-format",
+            "--language", language, "--out-dir", out, library)
+    return generate
+
+
+# Language: what generates it, and the files to keep with their place in the repository.
+LANGUAGES = {
+    "python": (official("python"), {
+        "spanscope_ffi.py": "languages/python/src/spanscope/_ffi.py",
+    }),
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("languages", nargs="*", metavar="language")
+    options = parser.parse_args()
+    if unknown := set(options.languages) - set(LANGUAGES):
+        parser.error(f"unknown language: {', '.join(sorted(unknown))}")
+    run("cargo", "build", "--quiet", "--locked", "-p", "spanscope-ffi")
+    library, stale = ROOT / "target/debug" / LIBRARY, []
+    for language in options.languages or LANGUAGES:
+        generate, files = LANGUAGES[language]
+        with tempfile.TemporaryDirectory() as out:
+            generate(library, Path(out))
+            for source, target in files.items():
+                # Generators leave spaces at the end of lines, which Git complains about.
+                text = (Path(out) / source).read_text(encoding="utf-8")
+                text = "\n".join(line.rstrip() for line in text.splitlines()).rstrip("\n") + "\n"
+                target = ROOT / target
+                if target.exists() and target.read_text(encoding="utf-8") == text:
+                    continue
+                if options.check:
+                    stale.append(str(target.relative_to(ROOT)))
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(text, encoding="utf-8", newline="\n")
+                    print(f"wrote {target.relative_to(ROOT)}")
+    if stale:
+        sys.exit(f"out of date, run scripts/generate_bindings.py: {', '.join(stale)}")
+
+
+if __name__ == "__main__":
+    main()

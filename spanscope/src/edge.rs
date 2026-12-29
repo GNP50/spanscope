@@ -57,6 +57,8 @@ impl Platform for Rust {
             heap_tracked: crate::allocation::observed,
             #[cfg(feature = "memo")]
             memo_functions: crate::memo::profile_functions,
+            #[cfg(feature = "viewer")]
+            open_report: Some(spanscope_core::host_viewer::open_report),
             #[cfg(feature = "io-tracker")]
             io_operations: &crate::io::OPERATIONS,
             #[cfg(feature = "sampler")]

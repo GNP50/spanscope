@@ -39,6 +39,9 @@ problems go through [private reporting](SECURITY.md), not public issues.
 | `spanscope-macros/` | The `#[trace]` and `#[derive(Tracked)]` procedural macros.                                          |
 | `cargo-spanscope/`  | The report CLI ([guide](cargo-spanscope/README.md)).                                                |
 | `spanscope-c/`      | The C library, header and compiler hooks ([guide](spanscope-c/README.md)).                          |
+| `spanscope-ffi/`    | The library that the packages of other languages load, generated with UniFFI. No logic.             |
+| `languages/`        | One package per language. The files that say "generated" come from `scripts/generate_*.py`.          |
+| `conformance/`      | What every language package must reproduce.                                                         |
 | `viewer/`           | The source of the single-file HTML report ([guide](viewer/README.md)).                              |
 | `schema/`           | The profile JSON schema (`profile-v1.schema.json`).                                                 |
 | `scripts/`          | Contract, feature, package and expansion checks run by CI, and a benchmark helper.                  |

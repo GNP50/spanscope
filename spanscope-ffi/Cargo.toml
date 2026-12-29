@@ -1,0 +1,38 @@
+[package]
+name = "spanscope-ffi"
+description = "UniFFI interface between the spanscope engine and its language packages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+include = ["src/**", "Cargo.toml", "README.md", "LICENSE-*"]
+
+[lib]
+name = "spanscope_ffi"
+crate-type = ["cdylib", "staticlib", "lib"]
+
+# Generates the code of the official languages; see `scripts/generate_bindings.py`.
+[[bin]]
+name = "spanscope-bindgen"
+path = "src/bin/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+default = []
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+spanscope-core = { path = "../spanscope-core", version = "=0.1.0", features = ["ingest", "ml", "viewer"] }
+# Exact: the generated code must come from the same version, and the generators of
+# JavaScript, Go, and C# do not all support a newer one.
+uniffi = "=0.31.2"
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

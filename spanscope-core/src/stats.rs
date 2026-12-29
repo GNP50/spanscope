@@ -16,6 +16,8 @@ pub(crate) struct Stats {
     pub(crate) cancelled: u64,
     pub(crate) active_ns: u64,
     pub(crate) polls: u64,
+    /// Asynchronous calls whose active time is unknown.
+    pub(crate) detached: bool,
     pub(crate) alloc_bytes: u64,
     pub(crate) allocs: u64,
     pub(crate) buckets: BTreeMap<u64, u64>,
@@ -218,6 +220,7 @@ impl Stats {
         self.overhead_ns = self.overhead_ns.saturating_add(other.overhead_ns);
         self.cancelled = self.cancelled.saturating_add(other.cancelled);
         self.active_ns = self.active_ns.saturating_add(other.active_ns);
+        self.detached |= other.detached;
         self.polls = self.polls.saturating_add(other.polls);
         self.alloc_bytes = self.alloc_bytes.saturating_add(other.alloc_bytes);
         self.allocs = self.allocs.saturating_add(other.allocs);

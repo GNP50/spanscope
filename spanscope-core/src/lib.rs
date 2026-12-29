@@ -34,7 +34,11 @@ mod growth;
 #[doc(hidden)]
 pub mod host;
 #[cfg(feature = "viewer")]
-mod host_viewer;
+#[doc(hidden)]
+pub mod host_viewer;
+#[cfg(feature = "ingest")]
+#[doc(hidden)]
+pub mod ingest;
 #[cfg(feature = "io-tracker")]
 #[doc(hidden)]
 pub mod io;

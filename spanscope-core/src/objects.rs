@@ -717,6 +717,96 @@ pub fn summarize<T: Track + ?Sized>(value: &T) -> Summary {
     summary
 }
 
+/// What a program in another language says about an argument.
+#[cfg(feature = "ingest")]
+impl Observed {
+    /// Reads a tracked argument. `None` when it is no object, or too many different
+    /// names were seen.
+    pub fn from_value(value: &crate::ingest::Value<'_>) -> Option<Self> {
+        let node = TrackNode::from_value(value)?;
+        let (key, approximate) = match node.instance.clone()? {
+            key @ InstanceKey::Address(_) => (key, true),
+            key => (key, false),
+        };
+        Some(Self {
+            object: ObjectRef {
+                type_name: node.type_name?,
+                key,
+            },
+            approximate,
+            node,
+        })
+    }
+}
+
+#[cfg(feature = "ingest")]
+impl TrackNode {
+    fn from_value(value: &crate::ingest::Value<'_>) -> Option<Self> {
+        use crate::ingest::{keep, Value};
+        let mut state = 0x5EC0_u64;
+        let mut children = Vec::new();
+        let mut add = |state: &mut u64, segment, child: Self| {
+            *state = mix(*state, child.hash);
+            if children.len() < MAX_CHILDREN {
+                children.push((segment, child));
+            }
+        };
+        Some(match value {
+            Value::Object {
+                type_name,
+                key,
+                fields,
+            } => {
+                state = hash_of(type_name);
+                for (name, field) in fields {
+                    let segment = Segment::Field(keep(name)?);
+                    add(&mut state, segment, Self::from_value(field)?);
+                }
+                Self {
+                    hash: state,
+                    type_name: Some(keep(type_name)?),
+                    instance: match **key {
+                        Value::Address(address) => {
+                            usize::try_from(address).ok().map(InstanceKey::Address)
+                        }
+                        _ => key.as_key().map(InstanceKey::Domain),
+                    },
+                    children,
+                }
+            }
+            Value::List(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    add(&mut state, Segment::Index(index), Self::from_value(item)?);
+                }
+                Self {
+                    children,
+                    ..Self::leaf(mix(state, items.len() as u64))
+                }
+            }
+            Value::Map(entries) => {
+                for (key, item) in entries {
+                    let key = hash_of(key);
+                    state = mix(state, key);
+                    add(&mut state, Segment::Key(key), Self::from_value(item)?);
+                }
+                Self {
+                    children,
+                    ..Self::leaf(mix(state, entries.len() as u64))
+                }
+            }
+            Value::Null => Self::leaf(0x4E0E),
+            Value::Bool(value) => Self::hashed(value),
+            Value::Integer(bytes) => Self::hashed(&(3, bytes)),
+            Value::Float(bits) => Self::hashed(&(4, bits)),
+            Value::Text(text) => Self::hashed(text),
+            Value::Bytes(bytes) => Self::hashed(&(6, bytes)),
+            Value::Set(items) => Self::hashed(items),
+            Value::Buffer { type_name, bytes } => Self::hashed(&(type_name, bytes)),
+            Value::Address(_) | Value::Unobservable => Self::leaf(0xB0B0),
+        })
+    }
+}
+
 /// Records one finished call that had `before` as its arguments and left `after`.
 #[doc(hidden)]
 pub fn record_calls(

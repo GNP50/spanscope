@@ -12,7 +12,7 @@ categories.workspace = true
 readme = "README.md"
 include = ["src/**", "assets/**", "Cargo.toml", "README.md", "LICENSE-*"]
 
-# The features of `spanscope` turn on the ones with the same name here.
+# The features of `spanscope` turn on the ones with the same name here. `ingest` has none.
 [features]
 default = []
 enabled = ["dep:flate2"]
@@ -26,6 +26,8 @@ dataflow = ["enabled"]
 io-tracker = ["enabled"]
 sampler = ["enabled", "dep:backtrace"]
 memo = []
+# Spans that arrive as events from a program in another language.
+ingest = ["dataflow", "object-tracking"]
 
 [dependencies]
 serde.workspace = true
@@ -34,6 +36,26 @@ schemars = { workspace = true, optional = true }
 flate2 = { version = "1.0.28", optional = true }
 # Cargo.lock stays below 0.3.77, which needs a newer compiler than the MSRV.
 backtrace = { version = "0.3.71", optional = true }
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "ingest"
+harness = false
+required-features = ["ingest"]
+
+[[test]]
+name = "values"
+required-features = ["ingest"]
+
+[[test]]
+name = "ingest"
+required-features = ["ingest"]
+
+[[test]]
+name = "equivalence"
+required-features = ["ingest"]
 
 [lints]
 workspace = true

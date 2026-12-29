@@ -1,6 +1,6 @@
 //! Optional host-side HTML report built from the same checked-in viewer asset.
 
-use crate::config::OutputFormat;
+use crate::config::{Config, OutputFormat};
 use crate::export::{destination, write_atomically, Destination, ExportError};
 use flate2::read::GzDecoder;
 use std::fs;
@@ -32,7 +32,7 @@ fn invalid_input(message: String) -> ExportError {
     ))
 }
 
-pub(crate) fn emit_viewer(
+fn emit_viewer(
     profile: &Path,
     format: OutputFormat,
     overwrite: bool,
@@ -107,7 +107,15 @@ pub(crate) fn emit_viewer(
     Ok(path)
 }
 
-pub(crate) fn open_browser(path: &Path) {
+/// Makes the report of the profile just written and opens it.
+pub fn open_report(profile: &Path, config: &Config) {
+    match emit_viewer(profile, config.format, config.overwrite) {
+        Ok(report) => open_browser(&report),
+        Err(error) => eprintln!("spanscope: could not create viewer: {error}"),
+    }
+}
+
+fn open_browser(path: &Path) {
     let status = {
         #[cfg(target_os = "linux")]
         {

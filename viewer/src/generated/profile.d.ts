@@ -11,6 +11,10 @@ export type AnalysisStatus = "complete" | "skipped" | "insufficient_data" | "bud
  */
 export type SelfTimeKind = "synchronous" | "active" | "unavailable";
 /**
+ * What a program can run at the same time without starting another process.
+ */
+export type Parallelism = "threads" | "waits" | "async";
+/**
  * How an instance is identified.
  */
 export type KeyKind = "generated" | "domain" | "address";
@@ -628,6 +632,10 @@ export interface Metadata {
    */
   program: string;
   /**
+   * The language the program is written in; absent for Rust.
+   */
+  runtime?: Runtime | null;
+  /**
    * RFC 3339 UTC capture start time.
    */
   started_at: string;
@@ -753,6 +761,32 @@ export interface Host {
    * Operating system identifier, such as `linux`.
    */
   os: string;
+  [k: string]: unknown;
+}
+/**
+ * The language and the package that recorded a program not written in Rust.
+ */
+export interface Runtime {
+  /**
+   * Lower-case name of the language, such as `python`.
+   */
+  language: string;
+  /**
+   * Name of the package that recorded the calls.
+   */
+  package: string;
+  /**
+   * Version of that package.
+   */
+  package_version: string;
+  /**
+   * What can run at the same time in one process; absent when unknown.
+   */
+  parallelism?: Parallelism | null;
+  /**
+   * Version of the interpreter, virtual machine, or compiler.
+   */
+  version: string;
   [k: string]: unknown;
 }
 /**
