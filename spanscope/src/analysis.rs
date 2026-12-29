@@ -385,6 +385,28 @@ pub(crate) fn tracing_cost(
     }
 }
 
+/// Times of an unoptimized program say little about the program people run.
+pub(crate) fn unoptimized(analysis: &mut profile::Analysis, build: &profile::Build) {
+    if analysis.status != profile::AnalysisStatus::Complete || !build.is_unoptimized() {
+        return;
+    }
+    analysis.insights.push(insight(
+        "capture.unoptimized",
+        profile::Severity::Warning,
+        "The program was compiled without optimization".into(),
+        "Functions can take many times longer than in a release build, and not all by the same \
+         factor, so the slowest ones here may not be the slowest there. Record again with \
+         `--release`."
+            .into(),
+        profile::Evidence {
+            chains: Vec::new(),
+            roots: Vec::new(),
+            spans: Vec::new(),
+        },
+        json!({ "debug_assertions": build.debug_assertions }),
+    ));
+}
+
 const KIB: u64 = 1_024;
 const MIB: u64 = 1_048_576;
 

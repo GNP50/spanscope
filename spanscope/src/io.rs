@@ -31,6 +31,8 @@ pub(crate) enum Kind {
     Metadata,
     /// Blocks until something happens.
     Wait,
+    /// Blocks until another thread releases a lock.
+    Lock,
 }
 
 impl Kind {
@@ -40,6 +42,7 @@ impl Kind {
             Kind::Write => "write",
             Kind::Metadata => "metadata",
             Kind::Wait => "wait",
+            Kind::Lock => "lock",
         }
     }
 }
@@ -77,6 +80,17 @@ impl Calls {
         for (operation, counts) in &other.0 {
             self.0.entry(*operation).or_default().add(counts);
         }
+    }
+
+    /// Calls of the given kinds.
+    fn of(&self, kinds: &[Kind]) -> Counts {
+        let mut total = Counts::ZERO;
+        for (operation, counts) in &self.0 {
+            if kinds.contains(&hooks::OPERATIONS[*operation].1) {
+                total.add(counts);
+            }
+        }
+        total
     }
 
     fn total(&self) -> Counts {
@@ -127,6 +141,9 @@ pub(crate) use hooks::{keep_linked, take, Pause};
 const MAX_INSIGHTS: usize = 5;
 const MANY_CALLS: u64 = 1_000;
 const SMALL_BYTES: u64 = 512;
+/// Lock waits below this, or below this share of the observed time, are normal.
+const MIN_LOCK_NS: u64 = 1_000_000;
+const MIN_LOCK_SHARE: f64 = 0.05;
 
 /// Calls made by a function itself, and by it with its callees.
 #[derive(Default)]
@@ -240,6 +257,46 @@ pub(crate) fn extend(
             ));
         }
     }
+    for (&span, function) in &functions {
+        let waited = function.own.of(&[Kind::Lock]);
+        let share = waited.total_ns as f64 / observed_ns.max(1) as f64;
+        if waited.total_ns < MIN_LOCK_NS || share < MIN_LOCK_SHARE {
+            continue;
+        }
+        let name = &spans[span as usize].name;
+        insights.push((
+            waited.total_ns,
+            profile::Insight {
+                kind: "wait.lock".into(),
+                severity: if share >= 0.1 {
+                    profile::Severity::Warning
+                } else {
+                    profile::Severity::Info
+                },
+                title: format!("{name} waits for a lock that another thread holds"),
+                explanation: format!(
+                    "It went to sleep {} times for {:.3} ms, all threads together. The time under \
+                     observation is {:.3} ms. Hold the lock for less time, for example by \
+                     computing first and locking only to store the result, or give each thread \
+                     its own data and merge at the end.",
+                    waited.calls,
+                    waited.total_ns as f64 / 1e6,
+                    observed_ns as f64 / 1e6,
+                ),
+                evidence: profile::Evidence {
+                    chains: Vec::new(),
+                    roots: Vec::new(),
+                    spans: vec![span],
+                },
+                data: json!({
+                    "waits": waited.calls,
+                    "total_ns": waited.total_ns,
+                    "share": share,
+                }),
+            },
+        ));
+    }
+    explain_hotspots(analysis, &functions);
     insights.sort_by_key(|(total_ns, _)| std::cmp::Reverse(*total_ns));
     let insights = insights.into_iter().take(MAX_INSIGHTS);
     analysis
@@ -248,8 +305,11 @@ pub(crate) fn extend(
     let (status, explanation) = if hooks::SUPPORTED {
         (
             AnalysisStatus::Complete,
-            "Calls of I/O functions in the C library, charged to the innermost open span of the \
-             thread. Not seen: system calls that a program makes itself, for example through \
+            "Calls of I/O functions in the C library, and waits for locks and other threads, \
+             charged to the innermost open span of the thread. `lock` is a wait for a standard \
+             library mutex or read-write lock, `park` for a parked thread to be woken, and \
+             `futex` for a condition variable or a lock of another library. Locks taken without \
+             going to sleep are not counted. Not seen: system calls that a program makes itself, for example through \
              rustix or io_uring, and calls that the C library makes inside others, such as those \
              of realpath or of buffered FILE streams. Time includes waiting.",
         )
@@ -273,6 +333,33 @@ pub(crate) fn extend(
             }),
         },
     );
+}
+
+/// A function that waits is no hotspot: optimizing its code would gain nothing.
+fn explain_hotspots(analysis: &mut profile::Analysis, functions: &BTreeMap<u32, Function>) {
+    for insight in &mut analysis.insights {
+        let [span] = insight.evidence.spans[..] else {
+            continue;
+        };
+        let (Some(function), Some(self_ns)) =
+            (functions.get(&span), insight.data["self_ns"].as_u64())
+        else {
+            continue;
+        };
+        if insight.kind != "hotspot.self_time" {
+            continue;
+        }
+        let waiting = function.own.of(&[Kind::Wait, Kind::Lock]).total_ns;
+        let share = waiting as f64 / self_ns.max(1) as f64;
+        if share >= 0.1 {
+            insight.explanation.push_str(&format!(
+                " Of that time, {:.0}% went to waiting for locks, other threads, or timers, not \
+                 to work.",
+                share.min(1.0) * 100.0
+            ));
+            insight.data["waiting_ns"] = waiting.into();
+        }
+    }
 }
 
 fn section_entry(span: u32, function: &Function) -> Value {

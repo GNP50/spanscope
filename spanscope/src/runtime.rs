@@ -1,5 +1,6 @@
 //! Thread-local collector with poll-scoped async context.
 
+mod activity;
 mod cost;
 
 use crate::evidence::Event;
@@ -13,7 +14,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::task::{Context, Poll};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -28,7 +29,15 @@ const MAX_CHAINS: usize = 1 << 18;
 /// Approximate bytes kept for completed roots, and separately for open ones.
 const ROOT_BYTES_LIMIT: usize = 32 << 20;
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    match mutex.try_lock() {
+        Ok(guard) => return guard,
+        Err(TryLockError::Poisoned(poisoned)) => return poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => {}
+    }
+    // Waiting for the profiler is no wait of the program.
+    #[cfg(feature = "io-tracker")]
+    let _pause = crate::io::Pause::new();
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -46,6 +55,8 @@ pub struct SpanDescriptor {
     pub tags: &'static [&'static str],
     /// Name of the traced function in the source, empty for a manual span.
     function: &'static str,
+    /// Compiler options of the crate it was expanded in, separated by spaces.
+    options: &'static str,
     id: AtomicU32,
     symbol: Option<LazySymbol>,
 }
@@ -81,6 +92,7 @@ impl SpanDescriptor {
             line,
             tags,
             function: "",
+            options: "",
             id: AtomicU32::new(UNREGISTERED),
             symbol: None,
         }
@@ -89,6 +101,12 @@ impl SpanDescriptor {
     /// Remembers which function the span covers, whatever its display name.
     pub const fn of_function(mut self, function: &'static str) -> Self {
         self.function = function;
+        self
+    }
+
+    /// Remembers the compiler options that decide how fast the function is.
+    pub const fn compiled_with(mut self, options: &'static str) -> Self {
+        self.options = options;
         self
     }
 
@@ -257,6 +275,8 @@ struct Registry {
     chains: Mutex<ChainTable>,
     roots: Mutex<RetainedRoots>,
     open_root_bytes: AtomicUsize,
+    /// Processor time while at least one root is open.
+    activity: activity::Activity,
     next_root: AtomicU64,
     /// Identifies propagation handles and attachments.
     next_link: AtomicU64,
@@ -306,6 +326,7 @@ fn registry() -> &'static Registry {
             chains: Mutex::new(ChainTable::default()),
             roots: Mutex::new(RetainedRoots::default()),
             open_root_bytes: AtomicUsize::new(0),
+            activity: activity::Activity::default(),
             next_root: AtomicU64::new(1),
             next_link: AtomicU64::new(1),
             sampled_out: AtomicU64::new(0),
@@ -597,7 +618,9 @@ pub(crate) fn uncharged<R>(work: impl FnOnce() -> R) -> R {
 }
 
 fn new_root(span: u32, thread: u32, start_ns: u64, invocation: u64) -> SharedRoot {
-    let sequence = registry().next_root.fetch_add(1, Ordering::Relaxed);
+    let registry = registry();
+    let sequence = registry.next_root.fetch_add(1, Ordering::Relaxed);
+    registry.activity.open();
     open_root(sequence, span, thread, start_ns, invocation)
 }
 
@@ -670,6 +693,7 @@ fn finish_root(shared: &SharedRoot, duration_ns: u64, cancelled: bool, memory: M
         .open_root_bytes
         .fetch_sub(std::mem::take(&mut root.open_bytes), Ordering::Relaxed);
     drop(root);
+    registry.activity.close();
     let evicted = lock(&registry.roots).push(record, registry.max_roots, ROOT_BYTES_LIMIT);
     registry.evicted_roots.fetch_add(evicted, Ordering::Relaxed);
 }
@@ -2323,6 +2347,10 @@ pub struct Snapshot {
     /// I/O calls by descriptor path.
     #[cfg(feature = "io-tracker")]
     pub(crate) io: Vec<(Arc<[u32]>, crate::io::Calls)>,
+    /// Processor time of the process while roots were open, where it can be read.
+    pub(crate) activity: Option<Busy>,
+    /// Distinct compiler options of the traced crates, and descriptors with each.
+    pub(crate) options: BTreeMap<&'static str, u64>,
     /// Cost of tracing one call that was subtracted from exclusive times.
     pub span_cost: SpanCost,
     /// Object-tracking counters, instances, and version history.
@@ -2510,6 +2538,10 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
     // while we copy slots. Read descriptors afterward so every copied path
     // resolves to metadata in this snapshot.
     let descriptors = lock(&registry.descriptors).clone();
+    let mut options = BTreeMap::new();
+    for descriptor in descriptors.iter().filter(|at| !at.options.is_empty()) {
+        *options.entry(descriptor.options).or_default() += 1;
+    }
     Snapshot {
         started_at: registry.started_at,
         duration_ns: registry
@@ -2563,6 +2595,8 @@ fn snapshot_inner(current: Option<u32>) -> Snapshot {
             .into_iter()
             .map(|(chain, calls)| (paths.get(chain), calls))
             .collect(),
+        activity: registry.activity.total(),
+        options,
         span_cost: cost::estimate().into(),
         #[cfg(feature = "object-tracking")]
         objects,
@@ -2600,6 +2634,7 @@ impl ChainPaths {
     }
 }
 
+pub(crate) use activity::Busy;
 pub use cost::SpanCost;
 
 /// Changes the top-level subtree sampling probability for future entries.

@@ -70,7 +70,9 @@ the size of a call's input. Export fits the durations of single calls against it
 With `io-tracker`, the crate wraps the I/O functions of the GNU C library on Linux and
 charges their calls, bytes, errors, and time to the innermost open span, in
 `analysis.sections["io"]`. System calls made without the C library, for example through
-`rustix` or `io_uring`, are not seen. With `sampler`, a thread interrupts the running
+`rustix` or `io_uring`, are not seen. The same section counts the time that a function
+slept to wait for a lock (`lock`), to be woken (`park`), for a condition variable or a
+lock of another library (`futex`), or for a thread to end (`pthread_join`). With `sampler`, a thread interrupts the running
 threads `SAMPLER_RATE` times per second (250 by default, at most 1000, 0 to stop it) with
 `SIGPROF`, so it cannot be combined with another profiler that uses that signal. It
 costs about 3% at the default rate and starts with `ConfigBuilder::init` or
@@ -79,6 +81,14 @@ processor time. Build with `debug = "line-tables-only"` to name them and with
 `-C force-frame-pointers=yes` to see their callers. The
 [hidden costs guide](https://github.com/GNP50/spanscope/blob/main/docs/hidden-costs.md)
 has the details, and the `hidden_costs` example shows all of it.
+
+On Linux and macOS, `analysis.sections["cores"]` tells how many processors the process
+kept busy while roots were open. `meta.build` keeps the compiler options of the crates
+with `#[trace]` functions that change speed, never paths, so that two profiles can be
+checked to come from equal builds.
+
+The macros find the crate through `CARGO_MANIFEST_DIR`. Without it, as in Bazel, they
+use the name `spanscope`.
 
 To write a profile, initialize before the first span and flush after workers join:
 

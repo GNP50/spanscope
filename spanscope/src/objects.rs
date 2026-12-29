@@ -815,20 +815,17 @@ fn env_usize(name: &str, default: usize) -> usize {
 }
 
 fn objects() -> MutexGuard<'static, ObjectRegistry> {
-    OBJECTS
-        .get_or_init(|| {
-            Mutex::new(ObjectRegistry {
-                max_instances: env_usize("SPANSCOPE_MAX_OBJECTS", 10_000),
-                history_limit: env_usize("SPANSCOPE_OBJECT_HISTORY", 64),
-                instances: HashMap::new(),
-                dropped_instances: 0,
-                fields: HashMap::new(),
-                sites: HashMap::new(),
-                lineage: HashMap::new(),
-            })
+    crate::runtime::lock(OBJECTS.get_or_init(|| {
+        Mutex::new(ObjectRegistry {
+            max_instances: env_usize("SPANSCOPE_MAX_OBJECTS", 10_000),
+            history_limit: env_usize("SPANSCOPE_OBJECT_HISTORY", 64),
+            instances: HashMap::new(),
+            dropped_instances: 0,
+            fields: HashMap::new(),
+            sites: HashMap::new(),
+            lineage: HashMap::new(),
         })
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }))
 }
 
 pub(crate) fn record_clone(parent: u64, child: u64) {

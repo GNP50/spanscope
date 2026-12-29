@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { escapeHtml } from 'skeinmap';
 import { asNumber, formatBytes, formatInteger, formatNs, formatPercent, spanName, type ProfileIndex } from '../model';
-import { growthCurve, hasCosts, parseCosts, type Costs as CostData, type ExactProbe, type IoFunction, type Sampling, type SizeGrowth } from '../model/costs';
+import { growthCurve, hasCosts, isThreadWait, parseCosts, type Cores, type Costs as CostData, type ExactProbe, type IoFunction, type Sampling, type SizeGrowth } from '../model/costs';
 import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
 
@@ -201,6 +201,60 @@ function IoPanel({ index, io }: { index: ProfileIndex; io: CostData['io'] }) {
   );
 }
 
+function ThreadsPanel({ index, cores, io }: { index: ProfileIndex; cores: Cores | null; io: CostData['io'] }) {
+  const waits = (io?.functions ?? [])
+    .map(item => ({ span: item.span, operations: item.operations.filter(isThreadWait) }))
+    .filter(item => item.operations.length > 0)
+    .map(item => ({ ...item, totalNs: item.operations.reduce((sum, operation) => sum + operation.totalNs, 0) }))
+    .sort((left, right) => right.totalNs - left.totalNs);
+  return (
+    <Panel
+      eyebrow="THREADS"
+      title="Waiting for each other"
+      aside={cores ? `${cores.average.toFixed(1)} of ${cores.available} cores busy · ${formatInteger(cores.threads)} ${cores.threads === 1 ? 'thread' : 'threads'} with spans` : undefined}
+    >
+      {!io ? (
+        <Empty>
+          Build with the <code>io-tracker</code> feature on Linux to see which functions wait for a lock or for another thread.
+        </Empty>
+      ) : waits.length === 0 ? (
+        <Empty>No traced function went to sleep to wait for another thread.</Empty>
+      ) : (
+        <div className="memory-table-wrap">
+          <table className="memory-table" aria-label="Waits for other threads by function">
+            <thead>
+              <tr>
+                <th scope="col">Function</th>
+                <th scope="col">Time waiting, threads summed</th>
+                <th scope="col">Waits</th>
+              </tr>
+            </thead>
+            <tbody>
+              {waits.map(item => (
+                <tr key={item.span}>
+                  <td>
+                    <EntityLink entity={{ kind: 'span', id: item.span }}>{spanName(index, item.span)}</EntityLink>
+                  </td>
+                  <td>{formatNs(item.totalNs)}</td>
+                  <td>
+                    {item.operations.map(operation => (
+                      <div key={operation.name}>
+                        <code>{operation.name}</code> × {formatInteger(operation.calls)}
+                        <small> · {formatNs(operation.totalNs)}</small>
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {cores && <Note>{cores.explanation}</Note>}
+    </Panel>
+  );
+}
+
 function SizeChart({ growth, name }: { growth: SizeGrowth; name: string }) {
   const element = useRef<HTMLDivElement>(null);
   const colors = useThemeColors();
@@ -360,21 +414,28 @@ export function Costs({ index }: { index: ProfileIndex }) {
       </section>
     );
   }
-  const { sampling, io, growth, probes } = costs;
+  const { cores, sampling, io, growth, probes } = costs;
   const steep = growth?.functions.filter(item => item.model === 'O(n²)' || item.model === 'O(n³)').length ?? 0;
-  const ioNs = io?.functions.reduce((sum, item) => sum + item.totalNs, 0) ?? 0;
-  const ioCalls = io?.functions.reduce((sum, item) => sum + item.calls, 0) ?? 0;
+  const operations = io?.functions.flatMap(item => item.operations) ?? [];
+  const total = (waits: boolean, field: 'totalNs' | 'calls') =>
+    operations.filter(operation => isThreadWait(operation) === waits).reduce((sum, operation) => sum + operation[field], 0);
   const repeatedNs = probes.reduce((sum, probe) => sum + asNumber(probe.repeated_ns), 0);
   return (
     <div className="panel-stack">
       <div className="stats-grid">
         <StatCard label="Functions to trace" value={sampling ? sampling.suggestions.length : '—'} detail="Untraced, with 5% of the time" accent />
-        <StatCard label="Time in I/O calls" value={io ? formatNs(ioNs) : '—'} detail={io ? `${formatInteger(ioCalls)} calls · threads summed` : 'Needs io-tracker'} />
+        <StatCard label="Time in I/O calls" value={io ? formatNs(total(false, 'totalNs')) : '—'} detail={io ? `${formatInteger(total(false, 'calls'))} calls · threads summed` : 'Needs io-tracker'} />
+        <StatCard
+          label="Waiting for other threads"
+          value={io ? formatNs(total(true, 'totalNs')) : '—'}
+          detail={cores ? `${cores.average.toFixed(1)} of ${cores.available} cores busy` : 'Threads summed'}
+        />
         <StatCard label="Steep growth" value={growth ? steep : '—'} detail="Functions that grow like n² or n³" tone={steep ? 'warn' : ''} />
         <StatCard label="Repeated work" value={probes.length ? formatNs(repeatedNs) : '—'} detail="Calls with arguments seen before" />
       </div>
       <SamplingPanel index={index} sampling={sampling} />
       <IoPanel index={index} io={io} />
+      <ThreadsPanel index={index} cores={cores} io={io} />
       <GrowthPanel index={index} growth={growth} />
       <ProbePanel index={index} probes={probes} />
     </div>

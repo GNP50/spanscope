@@ -72,7 +72,7 @@ export function Overview({ index, chains }: { index: ProfileIndex; chains: Exact
     ...(index.profile.analysis.sections.clusters
       ? [{ view: 'patterns' as const, title: 'Which runs behave differently?', detail: 'Shapes, outliers, shifts and growth →' }]
       : []),
-    ...(hasCosts(index) ? [{ view: 'costs' as const, title: 'What costs time out of sight?', detail: 'Untraced functions, I/O, growth and repeated calls →' }] : []),
+    ...(hasCosts(index) ? [{ view: 'costs' as const, title: 'What costs time out of sight?', detail: 'Untraced functions, I/O, waits, growth and repeated calls →' }] : []),
     { view: 'dependencies' as const, title: 'Who calls whom?', detail: 'Interactive graph and direct edges →' },
     ...(index.profile.analysis.sections.parallelism?.status === 'complete'
       ? [{ view: 'parallelism' as const, title: 'Which calls did not conflict?', detail: 'Sibling groups and upper bounds by core count →' }]

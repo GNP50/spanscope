@@ -5,7 +5,9 @@
 #![allow(unknown_lints, invalid_runtime_symbol_definitions)]
 
 use super::{Calls, Counts, Kind};
-use libc::{c_char, c_int, c_uint, c_void, mode_t, nfds_t, off_t, size_t, sockaddr, socklen_t};
+use libc::{
+    c_char, c_int, c_long, c_uint, c_void, mode_t, nfds_t, off_t, size_t, sockaddr, socklen_t,
+};
 use libc::{dev_t, iovec, msghdr, ssize_t, stat as Stat, timespec, DIR};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -80,6 +82,7 @@ impl Outcome for c_int {
 }
 
 /// Also `off_t`, whose callers are metadata calls and ignore the bytes.
+/// And `c_long`, the same type.
 impl Outcome for ssize_t {
     const MISSING: Self = -1;
     fn failed(self) -> bool {
@@ -184,11 +187,17 @@ fn set_missing() {
 
 macro_rules! hooks {
     ($($kind:ident $name:ident($($argument:ident: $type:ty),*) -> $result:ty;)*) => {
-        pub(super) const OPERATIONS: [(&str, Kind); [$(stringify!($name)),*].len()] =
-            [$((stringify!($name), Kind::$kind)),*];
+        // The last three are calls of `syscall`, told apart by `waiting`.
+        pub(super) const OPERATIONS: [(&str, Kind); [$(stringify!($name)),*].len() + 3] = [
+            $((stringify!($name), Kind::$kind),)*
+            ("lock", Kind::Lock),
+            ("park", Kind::Wait),
+            ("futex", Kind::Wait),
+        ];
 
         #[allow(non_camel_case_types, clippy::enum_variant_names)]
-        enum Operation { $($name),* }
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        enum Operation { $($name,)* Lock, Park, Futex }
 
         $(
             #[unsafe(no_mangle)]
@@ -223,6 +232,7 @@ macro_rules! hooks {
         /// Refers to every wrapper, so that the linker keeps them all.
         pub(crate) fn keep_linked() {
             $(std::hint::black_box($name as *const () as usize);)*
+            std::hint::black_box(syscall as *const () as usize);
         }
     };
 }
@@ -309,4 +319,76 @@ hooks! {
     Wait clock_nanosleep(
         clock: c_int, flags: c_int, duration: *const timespec, remaining: *mut timespec
     ) -> c_int;
+    Wait pthread_join(thread: libc::pthread_t, value: *mut *mut c_void) -> c_int;
+}
+
+/// The locks of the standard library and most others sleep in the futex system call,
+/// for which the C library has no function of its own. It is variadic there, but on
+/// these targets integers travel in the same places either way.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn syscall(
+    number: c_long,
+    a: c_long,
+    b: c_long,
+    c: c_long,
+    d: c_long,
+    e: c_long,
+    f: c_long,
+) -> c_long {
+    type Syscall =
+        unsafe extern "C" fn(c_long, c_long, c_long, c_long, c_long, c_long, c_long) -> c_long;
+    static ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    let address = original(&ORIGINAL, c"syscall");
+    if address.is_null() {
+        set_missing();
+        return -1;
+    }
+    // SAFETY: the C library defines the function with this signature.
+    let function = unsafe { std::mem::transmute::<*mut c_void, Syscall>(address) };
+    // SAFETY: the caller's contract is that of the original. Arguments that the
+    // caller left out are only passed on, as the original does with them.
+    let call = || unsafe { function(number, a, b, c, d, e, f) };
+    match waiting(number, b, c) {
+        Some(operation) => measure(operation as usize, call),
+        None => call(),
+    }
+}
+
+/// What a thread that enters this system call waits for, judging by the value that it
+/// expects in memory. The standard library stores 2 in a mutex that others wait for,
+/// sets one of the two highest bits in such a read-write lock, and stores all ones to
+/// park a thread. Condition variables and the locks of other libraries have no value
+/// of their own, so a few of their waits can look like a lock.
+fn waiting(number: c_long, operation: c_long, expected: c_long) -> Option<Operation> {
+    if number != libc::SYS_futex {
+        return None;
+    }
+    match operation as c_int & !(libc::FUTEX_PRIVATE_FLAG | libc::FUTEX_CLOCK_REALTIME) {
+        libc::FUTEX_LOCK_PI => Some(Operation::Lock),
+        libc::FUTEX_WAIT | libc::FUTEX_WAIT_BITSET => Some(match expected as u32 {
+            u32::MAX => Operation::Park,
+            2 | 0x4000_0000.. => Operation::Lock,
+            _ => Operation::Futex,
+        }),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_locks_from_other_waits() {
+        let of = |operation: c_int, expected: u32| {
+            waiting(libc::SYS_futex, operation.into(), expected.into())
+        };
+        let private = libc::FUTEX_WAIT_BITSET | libc::FUTEX_PRIVATE_FLAG;
+        assert_eq!(of(private, 2), Some(Operation::Lock));
+        assert_eq!(of(private, 0x4000_0001), Some(Operation::Lock));
+        assert_eq!(of(private, u32::MAX), Some(Operation::Park));
+        assert_eq!(of(private, 7), Some(Operation::Futex));
+        assert_eq!(of(libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG, 2), None);
+        assert_eq!(waiting(libc::SYS_getrandom, 0, 2), None);
+    }
 }

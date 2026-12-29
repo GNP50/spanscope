@@ -53,6 +53,8 @@ mod allocation;
 mod analysis;
 #[cfg(feature = "enabled")]
 pub mod config;
+#[cfg(feature = "enabled")]
+mod cores;
 #[cfg(feature = "dataflow")]
 mod dataflow;
 #[cfg(feature = "enabled")]

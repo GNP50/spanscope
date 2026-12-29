@@ -87,6 +87,8 @@ pub fn tracked(input: TokenStream) -> TokenStream {
 mod tracking;
 
 #[cfg(feature = "enabled")]
+mod codegen;
+#[cfg(feature = "enabled")]
 mod flow;
 #[cfg(any(feature = "enabled", feature = "memo"))]
 mod path;
@@ -419,11 +421,12 @@ mod enabled {
         );
         let root = options.root;
         let tags = options.tags;
+        let build = crate::codegen::codegen_options();
         let descriptor: syn::Stmt = parse_quote! {
             static DESCRIPTOR: #runtime::__private::SpanDescriptor =
                 #runtime::__private::SpanDescriptor::new(
                     #name, file!(), line!(), &[#(#tags),*]
-                ).of_function(stringify!(#ident));
+                ).of_function(stringify!(#ident)).compiled_with(#build);
         };
         let returned = returned_future(signature)?;
         if returned.is_some()
