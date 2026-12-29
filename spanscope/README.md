@@ -72,9 +72,9 @@ charges their calls, bytes, errors, and time to the innermost open span, in
 `analysis.sections["io"]`. System calls made without the C library, for example through
 `rustix` or `io_uring`, are not seen. The same section counts the time that a function
 slept to wait for a lock (`lock`), to be woken (`park`), for a condition variable or a
-lock of another library (`futex`), or for a thread to end (`pthread_join`). With `sampler`, a thread interrupts the running
-threads `SAMPLER_RATE` times per second (250 by default, at most 1000, 0 to stop it) with
-`SIGPROF`, so it cannot be combined with another profiler that uses that signal. It
+lock of another library (`futex`), or for a thread to end (`pthread_join`). With `sampler`, a
+thread interrupts the working threads `SAMPLER_RATE` times per second of their processor
+time (250 by default, at most 1000, 0 to stop it) with `SIGPROF`, so it cannot be combined with another profiler that uses that signal. It
 costs about 3% at the default rate and starts with `ConfigBuilder::init` or
 `init_from_args`. `analysis.sections["sampling"]` then lists untraced functions that take
 processor time. Build with `debug = "line-tables-only"` to name them and with

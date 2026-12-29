@@ -511,10 +511,11 @@ pub(crate) fn extend(
             AnalysisStatus::InsufficientData
         },
         format!(
-            "Call stacks of the threads that were running, about {rate} times per second. Waiting \
-             threads are not sampled. Suggestions are untraced functions of the program below the \
-             innermost traced one, with at least {:.0}% of {MIN_SAMPLES} or more samples; a \
-             function is left out when one untraced callee has nearly all of its time.{advice}",
+            "Call stacks of the threads that worked, about {rate} for each second of processor time \
+             that a thread used. Waiting threads are not sampled. Suggestions are untraced \
+             functions of the program below the innermost traced one, with at least {:.0}% of \
+             {MIN_SAMPLES} or more samples; a function is left out when one untraced callee has \
+             nearly all of its time.{advice}",
             MIN_SHARE * 100.0
         ),
         data,

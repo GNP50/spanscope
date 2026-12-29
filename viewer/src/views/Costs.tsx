@@ -39,7 +39,7 @@ function SamplingPanel({ index, sampling }: { index: ProfileIndex; sampling: Sam
   }
   const share = (samples: number) => (sampling.samples ? samples / sampling.samples : 0);
   return (
-    <Panel eyebrow="SAMPLER" title="Functions worth tracing" aside={`${formatInteger(sampling.samples)} samples of running threads · ${sampling.rateHz} per second`}>
+    <Panel eyebrow="SAMPLER" title="Functions worth tracing" aside={`${formatInteger(sampling.samples)} samples of working threads · ${sampling.rateHz} per second of processor time`}>
       {sampling.suggestions.length === 0 ? (
         <Empty>{sampling.status === 'complete' ? 'No untraced function of the program takes 5% of the processor time.' : 'There are too few samples for a suggestion.'}</Empty>
       ) : (

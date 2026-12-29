@@ -1,7 +1,7 @@
 //! Interrupts running threads and copies their call stacks.
 //!
-//! A background thread asks the kernel which threads are running and sends each of
-//! them `SIGPROF`. The handler follows the chain of frame pointers and stores the
+//! A background thread follows the processor time of every thread and sends those that
+//! used enough of it `SIGPROF`. The handler follows the chain of frame pointers and stores the
 //! return addresses in a preallocated slot; names are looked up only at export.
 #![allow(unsafe_code)]
 
@@ -215,23 +215,80 @@ fn drain() {
     }
 }
 
-/// Threads of this process that are using a processor right now.
-fn running_threads(own: i32) -> Vec<i32> {
+/// Processor time that one thread still has to be sampled for.
+struct Account {
+    cpu_ns: u64,
+    owed_ns: u64,
+}
+
+/// Decides which threads to interrupt. The kernel calls a thread running even while
+/// it queues for a processor, so a loop that keeps yielding would fill the samples
+/// without doing anything. Here each thread pays with its own processor time: one
+/// sample for each period.
+struct Accounts {
+    period_ns: u64,
+    threads: HashMap<i32, Account>,
+}
+
+impl Accounts {
+    /// Periods that a thread can fall behind while it sleeps at every look.
+    const MOST_OWED: u64 = 4;
+
+    /// Whether the thread, which has used `cpu_ns` in total, is due for a sample.
+    /// `start` below 1 spreads the first samples of threads shorter than a period.
+    fn due(&mut self, thread: i32, cpu_ns: u64, start: f64) -> bool {
+        let period = self.period_ns;
+        let account = self.threads.entry(thread).or_insert_with(|| Account {
+            cpu_ns: 0,
+            owed_ns: (period as f64 * start) as u64,
+        });
+        // Less than before: another thread has taken over the number.
+        let used = cpu_ns.checked_sub(account.cpu_ns).unwrap_or(cpu_ns);
+        account.cpu_ns = cpu_ns;
+        account.owed_ns = (account.owed_ns + used).min(period * Self::MOST_OWED);
+        account.owed_ns >= period
+    }
+
+    fn sampled(&mut self, thread: i32) {
+        if let Some(account) = self.threads.get_mut(&thread) {
+            account.owed_ns = account.owed_ns.saturating_sub(self.period_ns);
+        }
+    }
+}
+
+/// Processor time of a thread of this process, `None` once it has exited.
+fn thread_cpu_ns(thread: i32) -> Option<u64> {
+    // How Linux numbers the clock that counts the time a thread was on a processor.
+    const PER_THREAD: libc::clockid_t = 4;
+    const SCHEDULED: libc::clockid_t = 2;
+    let clock = ((!thread) << 3) | PER_THREAD | SCHEDULED;
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the pointer is valid for the duration of the call.
+    let status = unsafe { libc::clock_gettime(clock, &mut time) };
+    (status == 0).then(|| time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64)
+}
+
+/// Interrupting a sleeping thread would show where it waits, not where it worked.
+fn is_running(thread: i32) -> bool {
+    let status = std::fs::read(format!("/proc/self/task/{thread}/stat"));
+    // The state follows the name, which may itself contain parentheses.
+    status.is_ok_and(|status| {
+        let end = status.iter().rposition(|&byte| byte == b')');
+        end.and_then(|end| status.get(end + 2)) == Some(&b'R')
+    })
+}
+
+/// Threads of this process except `own`.
+fn threads(own: i32) -> Vec<i32> {
     let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
         return Vec::new();
     };
     tasks
         .filter_map(|task| task.ok()?.file_name().to_str()?.parse::<i32>().ok())
         .filter(|&task| task != own)
-        .filter(|task| {
-            let status = std::fs::read(format!("/proc/self/task/{task}/stat"));
-            // The state follows the name, which may itself contain parentheses.
-            status.is_ok_and(|status| {
-                let end = status.iter().rposition(|&byte| byte == b')');
-                end.and_then(|end| status.get(end + 2)) == Some(&b'R')
-            })
-        })
-        .take(MAX_THREADS)
         .collect()
 }
 
@@ -280,6 +337,10 @@ fn sample(period: Duration) {
     };
     let mut random = 0x9e37_79b9_7f4a_7c15_u64;
     let mut next = Instant::now();
+    let mut accounts = Accounts {
+        period_ns: period.as_nanos() as u64,
+        threads: HashMap::new(),
+    };
     loop {
         // An irregular beat does not lock onto a loop of the program.
         random ^= random << 13;
@@ -292,9 +353,21 @@ fn sample(period: Duration) {
             Some(wait) => std::thread::sleep(wait),
             None => next = now,
         }
-        for thread in running_threads(own) {
+        let threads = threads(own);
+        accounts
+            .threads
+            .retain(|thread, _| threads.contains(thread));
+        let mut interrupted = 0;
+        for thread in threads {
+            let start = (random.rotate_left(thread as u32) % 1_024) as f64 / 1_024.0;
+            let due = thread_cpu_ns(thread).is_some_and(|used| accounts.due(thread, used, start));
+            if !due || interrupted == MAX_THREADS || !is_running(thread) {
+                continue;
+            }
             // SAFETY: at worst the thread has exited and the call fails.
             unsafe { libc::syscall(libc::SYS_tgkill, process, thread, libc::SIGPROF) };
+            accounts.sampled(thread);
+            interrupted += 1;
         }
         drain();
     }
@@ -311,5 +384,51 @@ pub(crate) fn snapshot() -> Sampling {
         stacks: stacks
             .map(|(stack, count)| (stack.clone(), *count))
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_follow_the_processor_time() {
+        let mut accounts = Accounts {
+            period_ns: 100,
+            threads: HashMap::new(),
+        };
+        // One thread works all the time, one gets a tenth of a processor.
+        let mut samples = [0, 0];
+        for round in 1..=1_000 {
+            for (thread, used) in [100, 10].into_iter().enumerate() {
+                if accounts.due(thread as i32, round * used, 0.0) {
+                    accounts.sampled(thread as i32);
+                    samples[thread] += 1;
+                }
+            }
+        }
+        assert_eq!(samples, [1_000, 100]);
+        // A new thread with the same number starts over.
+        assert!(!accounts.due(0, 50, 0.0));
+        assert!(accounts.due(0, 150, 0.0));
+        // Time that was never sampled does not pile up.
+        accounts.due(1, 1_000_000, 0.0);
+        for _ in 0..Accounts::MOST_OWED {
+            accounts.sampled(1);
+        }
+        assert!(!accounts.due(1, 1_000_000, 0.0));
+    }
+
+    #[test]
+    fn a_sleeping_thread_uses_no_processor_time() {
+        // SAFETY: the call has no preconditions.
+        let own = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
+        let before = thread_cpu_ns(own).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        let slept = thread_cpu_ns(own).unwrap() - before;
+        assert!(slept < 15_000_000, "{slept}");
+        while thread_cpu_ns(own).unwrap() - before < 5_000_000 {}
+        assert!(is_running(own) && threads(0).contains(&own));
+        assert_eq!(thread_cpu_ns(i32::MAX - 1), None);
     }
 }

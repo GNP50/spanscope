@@ -4,7 +4,7 @@ A list of traced functions shows only what you thought of tracing, and only how 
 
 ## Untraced functions
 
-A slow function without a span hides in the self time of its caller. The `sampler` feature finds it: while the program runs, a thread interrupts the running threads 250 times per second and notes their call stacks with the open span. The report lists the untraced functions of your program with at least 5% of the samples, the span whose time hides them, and the line where to add `#[trace]`.
+A slow function without a span hides in the self time of its caller. The `sampler` feature finds it: while the program runs, a thread interrupts the others, once for every 4 ms of processor time that each has used, and notes their call stacks with the open span. The samples therefore follow the work done, not the threads that only queue for a processor. The report lists the untraced functions of your program with at least 5% of the samples, the span whose time hides them, and the line where to add `#[trace]`.
 
 ```toml
 [dependencies]
@@ -41,7 +41,7 @@ A function that waits for a lock looks slow, although it does nothing. `io-track
 
 The insight `wait.lock` names functions that lost at least 5% of the recorded time to locks, and a hotspot says how much of its time was waiting. A thread that gets the lock without going to sleep is not counted, nor is the short spinning before it sleeps. The kinds are read from the values that the standard library passes to the kernel, so another library that uses the same values can be counted as `lock` or `park`.
 
-The report also shows how many cores the process kept busy while runs were open; this needs only the `enabled` feature, on Linux or macOS. When several threads did less than half of what they could, the insight `cores.idle` says so. It counts the whole process, so work without spans is included. It cannot tell a thread that waits from one that other programs keep off the processor, so record on a quiet machine.
+The report also shows how many cores the process kept busy while runs were open; this needs only the `enabled` feature, on Linux or macOS. When several threads did less than half of what they could, and runs were open for at least half of the recording, the insight `cores.idle` says so. It counts the whole process, so work without spans is included. It cannot tell a thread that waits from one that other programs keep off the processor, so record on a quiet machine.
 
 ## Growth with the input
 
