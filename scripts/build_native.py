@@ -113,9 +113,10 @@ def main():
         folder = compile_crate(platform, "spanscope-c", "release", "--features", "ml,viewer")
         static = copy(folder / "libspanscope_c.a", out / "c/lib/libspanscope_c.a")
         strip_debug(static)
+        # The shared library uses the smaller profile, like the one of the other languages.
+        small = compile_crate(platform, "spanscope-c", "dist", "--features", "ml,viewer")
         name = library_name(platform, "spanscope_c")
-        library = copy(folder / name, out / "c/lib" / name)
-        strip_debug(library)
+        library = copy(small / name, out / "c/lib" / name)
         shared.append(library)
         copy(ROOT / "spanscope-c/include/spanscope.h", out / "c/include/spanscope.h")
         folder = compile_crate(platform, "cargo-spanscope", "dist")

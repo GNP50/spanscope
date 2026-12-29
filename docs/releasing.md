@@ -75,7 +75,7 @@ GNP50/spanscope`. The licenses of the linked Rust crates are in
 
 The Swift package is built on macOS, because only Xcode makes the XCFramework
 (`packages.yml`, job `swift`). The Linux library of Swift is linked into programs, so it needs
-the glibc it was built for. The package has not been built or run on macOS yet: run CI and a
+the glibc it was built for. CI builds and tests the package on macOS; run CI and a
 rehearsal before the first release.
 
 ## Rehearsing on one machine
