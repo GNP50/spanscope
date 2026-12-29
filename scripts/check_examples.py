@@ -140,6 +140,8 @@ def csharp(path, folder):
     subprocess.run(["dotnet", "build", "-c", "Release", "--nologo", "-v", "quiet",
                     f"-p:Example={path.stem}", "-o", out], cwd=path.parent, check=True,
                    stdout=subprocess.DEVNULL)
+    # Compiled once, fully: compiling again while it runs can hide how the time grows.
+    os.environ["DOTNET_TieredCompilation"] = "0"
     return ["dotnet", out / f"{path.stem}.dll"]
 
 

@@ -388,7 +388,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        # The toolchains are built for this release of Ubuntu.
+        os: [ubuntu-24.04]
         swift: ["6.2", "6.4"]
         include:
           - { os: ubuntu-24.04-arm, swift: "6.4" }

@@ -49,7 +49,7 @@ EVERY_SYSTEM = ["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "macos-26-i
 # Ruby has not been tried on Windows, and the C library has no release for it.
 UNIX_ONLY = {"ruby", "c"}
 # Swift is not built for Windows, and needs Xcode 26 on macOS.
-SYSTEMS = {"swift": ["ubuntu-latest", "ubuntu-24.04-arm", "macos-26"]}
+SYSTEMS = {"swift": ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"]}
 # What the installation check names each language.
 CHECKS = {"jvm": ["java", "kotlin"]}
 # Language: Alpine image, and the packages it needs besides.
