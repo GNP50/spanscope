@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { asNumber, formatBytes, formatInteger, formatNs, hasHeapData, leafSpan, memoryTotals, rootName, spanShortName, type ExactChain, type ProfileIndex } from '../model';
+import { allocatedTotal, asNumber, formatBytes, formatInteger, formatNs, hasAllocatedBytes, hasHeapData, leafSpan, memoryTotals, rootName, spanShortName, type ExactChain, type ProfileIndex } from '../model';
 import { escapeHtml } from 'skeinmap';
 import { hasCosts } from '../model/costs';
 import { useProfile } from '../store';
@@ -60,6 +60,12 @@ function OverviewChart({ index, chains }: { index: ProfileIndex; chains: ExactCh
   return <div ref={container} className="overview-chart" role="img" aria-label="Top call chains by self time" />;
 }
 
+function allocatedDetail(index: ProfileIndex): string {
+  const { bytes, partial } = allocatedTotal(index.profile.chains);
+  if (partial && bytes === 0n) return 'Allocated bytes by routine →';
+  return `${partial ? 'at least ' : ''}${formatBytes(bytes)} allocated →`;
+}
+
 export function Overview({ index, chains }: { index: ProfileIndex; chains: ExactChain[] }) {
   const capture = index.profile.meta.capture;
   const navigate = useProfile(state => state.navigate);
@@ -79,6 +85,9 @@ export function Overview({ index, chains }: { index: ProfileIndex; chains: Exact
       : []),
     ...(hasHeapData(index.profile)
       ? [{ view: 'memory' as const, title: 'Where does memory go?', detail: `${formatBytes(memoryTotals(index).peakMax)} largest peak →` }]
+      : []),
+    ...(hasAllocatedBytes(index.profile)
+      ? [{ view: 'memory' as const, title: 'Who allocates memory?', detail: allocatedDetail(index) }]
       : []),
     ...(objects
       ? [{ view: 'objects' as const, title: 'What changed which object?', detail: `${objects.instances.size} tracked instances →` }]

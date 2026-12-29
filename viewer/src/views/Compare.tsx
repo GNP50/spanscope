@@ -23,15 +23,17 @@ function Metric({
   field: 'selfNs' | 'meanNs' | 'p99Ns' | 'calls' | 'allocBytes';
   format: (value: bigint) => string;
 }) {
-  const before = baseline?.[field] ?? 0n;
-  const after = candidate?.[field] ?? 0n;
-  const delta = formatDelta(before, after);
+  // A routine that one side does not have counts as 0 there; `null` is a number nobody knows.
+  const before = baseline ? baseline[field] : 0n;
+  const after = candidate ? candidate[field] : 0n;
+  const delta = before === null || after === null ? null : formatDelta(before, after);
+  const show = (value: bigint | null) => (value === null ? '—' : format(value));
   return (
     <span className="compare-metric">
       <span>
-        {format(before)} → {format(after)}
+        {show(before)} → {show(after)}
       </span>
-      <strong className={delta.kind}>{delta.text}</strong>
+      {delta && <strong className={delta.kind}>{delta.text}</strong>}
     </span>
   );
 }

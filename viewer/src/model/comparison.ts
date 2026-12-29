@@ -13,7 +13,8 @@ export interface RoutineMeasurement {
   meanNs: bigint;
   selfNs: bigint;
   p99Ns: bigint;
-  allocBytes: bigint;
+  /** `null` where the runtime of the program did not count it. */
+  allocBytes: bigint | null;
 }
 
 export interface RoutineComparison {
@@ -73,6 +74,9 @@ function percentile(buckets: Map<bigint, bigint>, count: bigint, numerator: bigi
 
 export function aggregateRoutines(index: ProfileIndex): Map<string, RoutineMeasurement> {
   const measurements = new Map<string, MutableMeasurement>();
+  // A program of another language says 0 where it counted nothing. That is not a measurement.
+  const { runtime, capture } = index.profile.meta;
+  const counted = !runtime || Boolean(capture.heap_tracked || capture.alloc_bytes_tracked);
   for (const chain of index.profile.chains) {
     const span = index.spans.get(asNumber(chain.path[chain.path.length - 1]));
     if (!span) continue;
@@ -96,7 +100,7 @@ export function aggregateRoutines(index: ProfileIndex): Map<string, RoutineMeasu
     row.calls += asBigInt(chain.count);
     row.totalNs += asBigInt(chain.total_ns);
     row.selfNs += asBigInt(chain.self_ns);
-    row.allocBytes += asBigInt(chain.alloc_bytes);
+    row.allocBytes = !counted || chain.alloc_unknown || row.allocBytes === null ? null : row.allocBytes + asBigInt(chain.alloc_bytes);
     mergeHistogram(row.buckets, chain);
   }
   return new Map([...measurements].map(([key, row]) => [key, {

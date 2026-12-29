@@ -196,6 +196,10 @@ export interface Chain {
    */
   alloc_bytes: number;
   /**
+   * Some call of this chain ran where the runtime cannot count allocations, such as on a virtual thread of Java. `alloc_bytes` is zero and must not be shown.
+   */
+  alloc_unknown?: boolean;
+  /**
    * Successful allocation/reallocation operations attributed directly to this chain.
    */
   allocs: number;
@@ -687,6 +691,10 @@ export interface BuildOptions {
  * Capture quality and snapshot semantics.
  */
 export interface Capture {
+  /**
+   * Whether the runtime of the language counted the bytes that calls allocated, so `alloc_bytes` of the chains is measured. Nothing else about memory is known then: `allocs` is zero and there are no `memory` sections.
+   */
+  alloc_bytes_tracked?: boolean;
   /**
    * Records lost to overflow or other diagnosed collection failures.
    */

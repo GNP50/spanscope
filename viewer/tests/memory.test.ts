@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../fixtures/example.json';
 import memoryFixture from '../fixtures/memory.json';
 import {
+  allocatedTotal,
+  allocatingRoutines,
   buildFlame,
   formatBytes,
+  hasAllocatedBytes,
   hasHeapData,
   memoryRoutines,
   memoryTotals,
@@ -13,6 +16,7 @@ import {
   spanShortName,
   validateAndIndex,
 } from '../src/model';
+import { aggregateRoutines } from '../src/model/comparison';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
@@ -79,5 +83,41 @@ describe('heap balance model', () => {
   it('formats negative and fractional byte counts', () => {
     expect(formatBytes(-2048)).toBe('−2.0 KiB');
     expect(formatBytes(10.6)).toBe('11 B');
+  });
+});
+
+describe('bytes counted by a runtime', () => {
+  // Two paths: a routine that calls itself through another, whose inner call could not be counted.
+  const counted = () => {
+    const profile = clone(fixture) as typeof fixture & { meta: { runtime?: object; capture: { alloc_bytes_tracked?: boolean } } };
+    profile.meta.capture.alloc_bytes_tracked = true;
+    return profile;
+  };
+
+  it('is another thing than heap data', () => {
+    expect(hasAllocatedBytes(validateAndIndex(counted()).profile)).toBe(true);
+    expect(hasAllocatedBytes(validateAndIndex(clone(memoryFixture)).profile)).toBe(false);
+    expect(hasAllocatedBytes(validateAndIndex(clone(fixture)).profile)).toBe(false);
+  });
+
+  it('adds the callees once and has no number where a call has none', () => {
+    const [chain] = validateAndIndex(counted()).profile.chains;
+    const path = (spans: number[], bytes: number, unknown = false) => ({ ...chain, path: spans, count: 2, alloc_bytes: bytes, alloc_unknown: unknown });
+    const rows = allocatingRoutines([path([1], 100), path([1, 2], 10), path([1, 2, 1], 1), path([3], 0, true), path([4], 0)]);
+    expect(rows.map(row => row.spanId)).toEqual([1, 2, 4, 3]);
+    expect(rows[0]).toMatchObject({ calls: 4n, own: 101n, withCallees: 111n });
+    expect(rows[1]).toMatchObject({ own: 10n, withCallees: 11n });
+    expect(rows[2]).toMatchObject({ own: 0n, withCallees: 0n });
+    expect(rows[3]).toMatchObject({ own: null, withCallees: null });
+    expect(allocatedTotal([path([1], 100), path([3], 0, true)])).toEqual({ bytes: 100n, partial: true });
+  });
+
+  it('compares no zeros that nobody counted', () => {
+    const profile = counted();
+    profile.meta.runtime = { language: 'java', parallelism: 'threads' };
+    delete profile.meta.capture.alloc_bytes_tracked;
+    for (const routine of aggregateRoutines(validateAndIndex(profile)).values()) {
+      expect(routine.allocBytes).toBeNull();
+    }
   });
 });
