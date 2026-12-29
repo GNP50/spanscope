@@ -169,11 +169,19 @@ impl Through {
 /// Calls of one caller that ran one after the other, for the savings.
 struct Sequence {
     root: usize,
-    calls: Vec<(u32, u64)>,
+    calls: Vec<Step>,
+}
+
+struct Step {
+    span: u32,
+    active_ns: u64,
+    length_ns: u64,
+    asynchronous: bool,
 }
 
 struct RootTimes {
     uid: String,
+    duration_ns: u64,
     flow: EvidenceStatus,
     schedule: Option<Schedule>,
 }
@@ -200,8 +208,10 @@ struct Group {
     occurrences: u64,
     saved_ns: u64,
     saved_by_cores: [u64; CORES.len()],
-    /// Share of the active time of the roots where the caller ran.
+    /// Share of the time of the roots where the caller ran.
     share: f64,
+    /// Whether that time includes waiting, because a member is asynchronous.
+    waits: bool,
     roots: Vec<usize>,
 }
 
@@ -321,13 +331,19 @@ impl Observations {
                 self.sequences.entry(parent).or_default().push(Sequence {
                     root: position,
                     calls: calls
-                        .map(|child| (spans[&child.invocation], child.active_ns))
+                        .map(|child| Step {
+                            span: spans[&child.invocation],
+                            active_ns: child.active_ns,
+                            length_ns: child.length_ns,
+                            asynchronous: child.asynchronous,
+                        })
                         .collect(),
                 });
             }
         }
         self.roots.push(RootTimes {
             uid: root.uid.clone(),
+            duration_ns: root.duration_ns,
             flow: run.graph.status,
             schedule: run.schedule,
         });
@@ -416,8 +432,8 @@ impl Observations {
         let mut times = BTreeMap::<u32, (u64, u64)>::new();
         for child in &family.children {
             let (total, longest) = times.entry(spans[&child.invocation]).or_default();
-            *total += child.active_ns;
-            *longest = (*longest).max(child.active_ns);
+            *total += child.length_ns;
+            *longest = (*longest).max(child.length_ns);
         }
         for (&a, &(total_a, longest)) in &times {
             for (&b, &(total_b, _)) in times.range(a..) {
@@ -512,8 +528,8 @@ impl Observations {
         let mut groups = Vec::new();
         for (&parent, sequences) in &self.sequences {
             let mut totals = BTreeMap::<u32, u64>::new();
-            for (span, active_ns) in sequences.iter().flat_map(|sequence| &sequence.calls) {
-                *totals.entry(*span).or_default() += active_ns;
+            for step in sequences.iter().flat_map(|sequence| &sequence.calls) {
+                *totals.entry(step.span).or_default() += step.length_ns;
             }
             let mut remaining = totals.into_iter().collect::<Vec<_>>();
             remaining.sort_by_key(|&(span, total)| (std::cmp::Reverse(total), span));
@@ -581,6 +597,7 @@ impl Observations {
             saved_ns: 0,
             saved_by_cores: [0; CORES.len()],
             share: 0.0,
+            waits: false,
             roots: Vec::new(),
             members,
         };
@@ -589,20 +606,30 @@ impl Observations {
             let is_member = |span: &u32| group.members.binary_search(span).is_ok();
             let windows = sequence
                 .calls
-                .split(|(span, _)| !is_member(span))
-                .map(|window| self.jobs(parent, window, trust))
-                .filter(|jobs| jobs.len() > 1)
+                .split(|step| !is_member(&step.span))
+                .map(|window| {
+                    // Waiting takes no processor, however many calls do it at once.
+                    let waits = window.iter().all(|step| step.asynchronous);
+                    (self.jobs(parent, window, trust), waits)
+                })
+                .filter(|(jobs, _)| jobs.len() > 1)
                 .collect::<Vec<_>>();
             if windows.is_empty() {
                 continue;
             }
             group.occurrences += 1;
             group.roots.push(sequence.root);
-            for mut jobs in windows {
+            for (mut jobs, waits) in windows {
                 let total = jobs.iter().sum::<u64>();
-                group.saved_ns += total - jobs.iter().max().copied().unwrap_or(0);
+                let longest = jobs.iter().max().copied().unwrap_or(0);
+                group.saved_ns += total - longest;
                 for (saved, cores) in group.saved_by_cores.iter_mut().zip(CORES) {
-                    *saved += total - schedule::makespan(&mut jobs, cores);
+                    *saved += total
+                        - if waits {
+                            longest
+                        } else {
+                            schedule::makespan(&mut jobs, cores)
+                        };
                 }
             }
         }
@@ -611,28 +638,39 @@ impl Observations {
             return None;
         }
         // Runs of the caller without such a window count too.
+        let waits = sequences
+            .iter()
+            .flat_map(|sequence| &sequence.calls)
+            .any(|step| step.asynchronous && group.members.contains(&step.span));
         let work_ns = sequences
             .iter()
             .map(|sequence| sequence.root)
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .filter_map(|root| self.roots[root].schedule.as_ref())
-            .map(|schedule| schedule.work_ns)
+            .filter_map(|root| Some((root, self.roots[root].schedule.as_ref()?)))
+            .map(|(root, schedule)| {
+                if waits {
+                    schedule.work_ns.max(self.roots[root].duration_ns)
+                } else {
+                    schedule.work_ns
+                }
+            })
             .sum::<u64>();
+        group.waits = waits;
         group.share = group.saved_ns as f64 / work_ns.max(1) as f64;
         Some(group)
     }
 
     /// Durations that could overlap: one for each call, or one for all calls of
     /// a function whose own repetitions are not known to be independent.
-    fn jobs(&self, parent: u32, window: &[(u32, u64)], trust: Trust) -> Vec<u64> {
+    fn jobs(&self, parent: u32, window: &[Step], trust: Trust) -> Vec<u64> {
         let mut jobs = Vec::new();
         let mut ordered = BTreeMap::<u32, u64>::new();
-        for &(span, active_ns) in window {
-            if self.repeats_independently(parent, span, trust) {
-                jobs.push(active_ns);
+        for step in window {
+            if self.repeats_independently(parent, step.span, trust) {
+                jobs.push(step.length_ns);
             } else {
-                *ordered.entry(span).or_default() += active_ns;
+                *ordered.entry(step.span).or_default() += step.length_ns;
             }
         }
         jobs.extend(ordered.into_values());
@@ -754,9 +792,9 @@ impl Report<'_> {
                 let calls = sequences
                     .iter()
                     .flat_map(|sequence| &sequence.calls)
-                    .filter(|(span, _)| *span == member);
-                let (count, active_ns) = calls.fold((0_u64, 0_u64), |(count, total), (_, ns)| {
-                    (count + 1, total + ns)
+                    .filter(|step| step.span == member);
+                let (count, active_ns) = calls.fold((0_u64, 0_u64), |(count, total), step| {
+                    (count + 1, total + step.active_ns)
                 });
                 let repeats = match observations.pair(group.parent, member, member) {
                     None => "single",
@@ -889,13 +927,14 @@ impl Report<'_> {
             explanation: format!(
                 "{} calls them one after the other. In at least {} observed cases for each pair, \
                  the declared data of one did not affect the other. Overlapping them would save \
-                 at most {:.3} ms, {:.1}% of the active time of these runs, not counting \
+                 at most {:.3} ms, {:.1}% of the {} of these runs, not counting \
                  {}.{doubt}{untraced} This is no proof of independence: the profile cannot see \
                  {}, I/O, or code without a flow declaration.{advice}",
                 self.name(parent),
                 group.cases,
                 millis(group.saved_ns),
                 group.share * 100.0,
+                if group.waits { "time" } else { "active time" },
                 language.contention,
                 language.hidden.join(", "),
             ),

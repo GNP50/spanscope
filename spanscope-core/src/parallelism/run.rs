@@ -4,10 +4,10 @@ use super::schedule::Dag;
 use super::set::Set;
 use super::CORES;
 use crate::dataflow::{depths, Graph};
-use crate::evidence::{Causality, Container};
+use crate::evidence::{Causality, Container, Event};
 use crate::profile::{AccessMode, DataDependencyKind, DependencyKind, EvidenceStatus};
 use crate::runtime::RootSnapshot;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Work and best times of one root under the declared dependencies.
 #[derive(Clone, Debug)]
@@ -36,8 +36,11 @@ pub(crate) struct Child {
     pub(crate) invocation: usize,
     pub(crate) start_ns: u64,
     pub(crate) end_ns: u64,
-    /// Active time on the caller's thread, including nested calls.
+    /// Active time, including nested calls.
     pub(crate) active_ns: u64,
+    /// The time that its caller spent on it: with the waiting of an asynchronous call.
+    pub(crate) length_ns: u64,
+    pub(crate) asynchronous: bool,
     pub(crate) complete: bool,
     pub(crate) untraced: bool,
 }
@@ -166,8 +169,8 @@ impl Origins {
     }
 }
 
-/// Groups the direct calls of each invocation. Attached work is left out: it
-/// already ran next to its caller.
+/// Groups the direct calls of each invocation. Attached work that ran next to
+/// another call is left out: nothing is to be gained there.
 fn families(
     root: &RootSnapshot,
     causality: &Causality,
@@ -196,17 +199,37 @@ fn families(
     for access in &graph.accesses {
         untraced[access.invocation] |= access.untraced;
     }
+    let polled = root
+        .events
+        .iter()
+        .filter_map(|event| match *event {
+            Event::Poll { invocation, .. } => Some(invocation),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+    let alone = alone(root, tree);
     let mut families = BTreeMap::<usize, Family>::new();
     for (index, invocation) in root.invocations.iter().enumerate() {
-        let (Some(parent), false) = (tree.parents[index], attached[index]) else {
+        let Some(parent) = tree.parents[index] else {
             continue;
         };
+        if attached[index] && !alone[index] {
+            continue;
+        }
+        let asynchronous = polled.contains(&invocation.id);
+        let active_ns = direct.get(&index).copied().unwrap_or(0);
         let family = families.entry(parent).or_default();
         family.children.push(Child {
             invocation: index,
             start_ns: invocation.start_ns,
             end_ns: invocation.end_ns,
-            active_ns: direct.get(&index).copied().unwrap_or(0),
+            active_ns,
+            length_ns: if asynchronous {
+                active_ns.max(invocation.end_ns.saturating_sub(invocation.start_ns))
+            } else {
+                active_ns
+            },
+            asynchronous,
             complete: graph.coverage[index] == Some(true),
             untraced: untraced[index],
         });
@@ -228,6 +251,36 @@ fn families(
         }
     }
     families
+}
+
+/// Which calls ran while no other call of their caller did.
+fn alone(root: &RootSnapshot, tree: &Tree) -> Vec<bool> {
+    let mut siblings = HashMap::<usize, Vec<usize>>::new();
+    for (index, parent) in tree.parents.iter().enumerate() {
+        if let Some(parent) = parent {
+            siblings.entry(*parent).or_default().push(index);
+        }
+    }
+    let mut alone = vec![true; root.invocations.len()];
+    for calls in siblings.values_mut() {
+        calls.sort_by_key(|&call| root.invocations[call].start_ns);
+        // The call that ends last among those that started before.
+        let mut latest: Option<usize> = None;
+        for &call in calls.iter() {
+            if let Some(earlier) = latest {
+                if root.invocations[earlier].end_ns > root.invocations[call].start_ns {
+                    alone[earlier] = false;
+                    alone[call] = false;
+                }
+            }
+            if latest.is_none_or(|latest| {
+                root.invocations[latest].end_ns < root.invocations[call].end_ns
+            }) {
+                latest = Some(call);
+            }
+        }
+    }
+    alone
 }
 
 /// Lifts every dependency to the two sibling calls that contain its ends.
