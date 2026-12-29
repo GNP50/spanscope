@@ -132,6 +132,8 @@ Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md). Security problems go through
 [private reporting](SECURITY.md).
 
+If spanscope saves you time, you can [sponsor its development](https://github.com/sponsors/GNP50).
+
 ## License
 
 Licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Each Rust package includes both license texts.
