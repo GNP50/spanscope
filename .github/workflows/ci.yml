@@ -16,6 +16,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which languages this change can affect. Without a pull request, as on main, all of them.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      languages: ${{ steps.plan.outputs.languages }}
+      install: ${{ steps.plan.outputs.install }}
+      musl: ${{ steps.plan.outputs.musl }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: |
+          python3 scripts/ci_plan.py ${BASE:+--base "$BASE"} >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+
   rust:
     strategy:
       fail-fast: false
@@ -76,6 +93,8 @@ jobs:
       - run: cargo doc --workspace --no-deps --all-features --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      - run: python scripts/set_version.py --check
+      - run: python scripts/notices.py --check
       - run: python scripts/check_contract.py
       - run: python scripts/check_packages.py
       - run: python scripts/generate_wire.py --check
@@ -86,6 +105,8 @@ jobs:
       - run: python scripts/check_disabled_expansion.py
 
   python:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.languages), 'python')
     strategy:
       fail-fast: false
       matrix:
@@ -119,6 +140,8 @@ jobs:
         working-directory: languages/python
 
   javascript:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.languages), 'javascript')
     strategy:
       fail-fast: false
       matrix:
@@ -147,7 +170,7 @@ jobs:
           cp site/examples/javascript/first.ts target/installed
           cd target/installed
           echo '{ "type": "module" }' > package.json
-          npm install ../packages/spanscope-javascript-0.1.0.tgz
+          npm install ../packages/spanscope-javascript-*.tgz
           node first.ts
           npx spanscope report spanscope.json --output report --no-open
         shell: bash
@@ -157,6 +180,8 @@ jobs:
         working-directory: languages/javascript
 
   go:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.languages), 'go')
     strategy:
       fail-fast: false
       matrix:
@@ -211,6 +236,8 @@ jobs:
         working-directory: languages/go
 
   jvm:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.languages), 'jvm')
     strategy:
       fail-fast: false
       matrix:
@@ -239,7 +266,8 @@ jobs:
       - run: |
           # On Windows Java does not understand the paths of this shell.
           clone=$(pwd -W 2>/dev/null || pwd)
-          agent="$clone/target/maven/io/github/gnp50/spanscope-agent/0.1.0/spanscope-agent-0.1.0.jar"
+          version=$(python scripts/set_version.py --print)
+          agent="$clone/target/maven/io/github/gnp50/spanscope-agent/$version/spanscope-agent-$version.jar"
           for language in java kotlin; do
             project="$RUNNER_TEMP/installed-$language"
             if [ "$language" = java ]; then
@@ -261,8 +289,8 @@ jobs:
           }
           val agent = configurations.create("agent")
           dependencies {
-              implementation("io.github.gnp50:spanscope-$language:0.1.0")
-              agent("io.github.gnp50:spanscope-agent:0.1.0")
+              implementation("io.github.gnp50:spanscope-$language:$version")
+              agent("io.github.gnp50:spanscope-agent:$version")
           }
           application { mainClass = "$main" }
           tasks.named<JavaExec>("run") { jvmArgs("-javaagent:\${agent.singleFile}") }
@@ -276,6 +304,8 @@ jobs:
         shell: bash
 
   dotnet:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.languages), 'csharp')
     strategy:
       fail-fast: false
       matrix:
@@ -313,6 +343,8 @@ jobs:
         shell: bash
 
   ruby:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.languages), 'ruby')
     strategy:
       fail-fast: false
       matrix:
@@ -381,4 +413,17 @@ jobs:
       - run: npm run test:e2e
         working-directory: viewer
 
-  # Publishing is intentionally manual and requires registry credentials.
+  # The libraries of every platform, then the packages made of them, installed where there
+  # is no Rust. Publishing is in release.yml alone, which is started by hand.
+  native:
+    needs: changes
+    if: needs.changes.outputs.languages != '[]'
+    uses: ./.github/workflows/native.yml
+
+  packages:
+    needs: [changes, native]
+    uses: ./.github/workflows/packages.yml
+    with:
+      languages: ${{ needs.changes.outputs.languages }}
+      install: ${{ needs.changes.outputs.install }}
+      musl: ${{ needs.changes.outputs.musl }}

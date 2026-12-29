@@ -15,6 +15,7 @@ import shutil
 import subprocess
 
 from generate_bindings import LIBRARY
+import notices
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "languages/javascript"
@@ -64,7 +65,7 @@ def main():
         name, _, path = library.partition("=")
         place(name, path)
     npm("run", "build")
-    shutil.copy(ROOT / "spanscope-core/assets/THIRD-PARTY-NOTICES.md", PACKAGE)
+    notices.write(PACKAGE / "THIRD-PARTY-NOTICES.md")
     options.out.mkdir(parents=True, exist_ok=True)
     npm("pack", "--pack-destination", os.path.abspath(options.out))
 

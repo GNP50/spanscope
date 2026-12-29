@@ -52,6 +52,12 @@ public final class Collector {
         settings.putIfAbsent("program", program());
         try {
             Engine.load();
+            int spoken = Engine.contractVersion();
+            if (spoken != Wire.CONTRACT_VERSION) {
+                throw new IllegalStateException("the library speaks version " + spoken
+                        + " of the event format, this package version " + Wire.CONTRACT_VERSION
+                        + "; reinstall spanscope-java");
+            }
             Engine.start(settings, Clock.IS_FAKE ? 0 : Clock.now(), VERSION);
         } catch (LinkageError error) {
             throw new IllegalStateException("could not load the library: " + message(error), error);

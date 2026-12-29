@@ -6,6 +6,7 @@ import io.github.gnp50.spanscope.ffi.OutputFormat
 import io.github.gnp50.spanscope.ffi.Parallelism
 import io.github.gnp50.spanscope.ffi.Runtime
 import io.github.gnp50.spanscope.ffi.calibrate as libraryCalibrate
+import io.github.gnp50.spanscope.ffi.contractVersion as libraryContractVersion
 import io.github.gnp50.spanscope.ffi.flush as libraryFlush
 import io.github.gnp50.spanscope.ffi.intern as libraryIntern
 import io.github.gnp50.spanscope.ffi.lose as libraryLose
@@ -38,6 +39,8 @@ internal object Engine {
         }
         uniffiEnsureInitialized()
     }
+
+    @JvmStatic fun contractVersion(): Int = libraryContractVersion().toInt()
 
     @JvmStatic
     fun start(settings: Map<String, Any>, origin: Long, version: String) {

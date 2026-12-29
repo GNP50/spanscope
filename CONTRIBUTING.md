@@ -162,6 +162,13 @@ the format to `scripts/generate_wire.py`, the generated code to
 `scripts/generate_bindings.py`, and the texts of the advice to
 `spanscope-core/src/languages.json`.
 
+## Packages and releases
+
+CI builds the libraries for every platform and installs each package where there is no Rust,
+for the languages that a change can affect (`scripts/ci_plan.py`). The version is the same
+everywhere and is changed with `scripts/set_version.py`. After a change to the Rust
+dependencies run `scripts/notices.py`. See [docs/releasing.md](docs/releasing.md).
+
 ## Documentation
 
 The site is in `site/`, made with [Starlight](https://starlight.astro.build). Its examples are

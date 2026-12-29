@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+LIBRARY_NAMES = ("libspanscope_ffi.so", "libspanscope_ffi.dylib", "spanscope_ffi.dll")
 LIBRARY = {"Darwin": "libspanscope_ffi.dylib", "Windows": "spanscope_ffi.dll"}.get(
     platform.system(), "libspanscope_ffi.so")
 

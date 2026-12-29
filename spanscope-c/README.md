@@ -8,7 +8,9 @@ report as a Rust one. There are two ways to use it, alone or together:
 - **`-finstrument-functions`**, an option of GCC and Clang, for every function without
   touching the source.
 
-Build the library, which needs Rust 1.85 or newer:
+Releases will have archives for Linux and macOS with the header, the libraries, and the report
+command `bin/cargo-spanscope`, which need no Rust. Until the first one, build the library, which
+needs Rust 1.85 or newer:
 
 ```sh
 cargo build --release -p spanscope-c   # target/release/libspanscope_c.a and .so or .dylib

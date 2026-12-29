@@ -19,6 +19,7 @@
   <ItemGroup>
     <None Include="$(Root)README.md" Pack="true" PackagePath="/" />
     <None Include="$(Root)../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Include="$(Root)../../THIRD-PARTY-NOTICES-RUST.md" Pack="true" PackagePath="/" />
     <None Include="$(Root)build/spanscope-csharp.targets" Pack="true" PackagePath="build/;buildTransitive/" />
     <None Include="$(Root)weaver/**" Pack="true" PackagePath="tools/weaver/" />
     <None Include="$(Root)weaver-NOTICE.md" Pack="true" PackagePath="tools/weaver/NOTICE.md" />

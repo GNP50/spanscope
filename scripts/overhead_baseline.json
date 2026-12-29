@@ -1,0 +1,13 @@
+{
+  "comment": "Medians of scripts/measure_overhead.py on a Xeon 2.10 GHz with 4 vCPUs, Linux, 2026-12-29: Rust 1.100.1, Python 3.13.18, Node 22.24.0, Go 1.27.5, OpenJDK 21.0.13, .NET 10, Ruby 3.3.6, GCC. One run each. A warning above twice these.",
+  "ns_per_call": {
+    "rust": 206,
+    "c": 227,
+    "python": 827,
+    "javascript": 430,
+    "go": 315,
+    "java": 256,
+    "csharp": 189,
+    "ruby": 869
+  }
+}

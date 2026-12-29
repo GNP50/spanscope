@@ -23,7 +23,9 @@ LIBRARY = {"Darwin": "libspanscope_ffi.dylib", "Windows": "spanscope_ffi.dll"}.g
 def compile_library() -> None:
     target = HERE / "src/spanscope" / LIBRARY
     root = HERE.parents[1]
-    if target.exists() or not (root / "spanscope-ffi/Cargo.toml").exists():
+    # A release puts the library of the wheel's system there, which may not be this one.
+    given = any(target.parent.glob("*spanscope_ffi.*"))
+    if given or not (root / "spanscope-ffi/Cargo.toml").exists():
         return
     if shutil.which("cargo") is None:
         raise SystemExit("Installing spanscope from its source needs Rust: https://rustup.rs")

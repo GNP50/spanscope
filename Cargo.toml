@@ -33,3 +33,11 @@ criterion = "0.5.1"
 missing_docs = "deny"
 unsafe_code = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(spanscope_fake_clock)'] }
+
+# What `scripts/build_native.py` ships: smaller than `release`, and only for the libraries of
+# releases, so that benchmarks and the measurements in the documentation keep their meaning.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

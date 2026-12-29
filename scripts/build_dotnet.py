@@ -32,7 +32,9 @@ def place(rid, library):
     target.parent.mkdir(parents=True, exist_ok=True)
     target.unlink(missing_ok=True)
     shutil.copy(library, target)
-    if rid.startswith("linux") and shutil.which("strip"):
+    # The `strip` of this machine cannot read the files of another architecture; the release
+    # strips those where it builds them.
+    if rid == this_platform() and rid.startswith("linux") and shutil.which("strip"):
         subprocess.run(["strip", "--strip-unneeded", target], check=True)
 
 

@@ -42,6 +42,11 @@ subprojects {
             include("LICENSE-*")
             into("META-INF")
         }
+        // The jars that hold the library hold the notices of what is linked into it.
+        from(rootDir.resolve("../..")) {
+            include("THIRD-PARTY-NOTICES*.md")
+            into("META-INF")
+        }
     }
 
     dependencies {
@@ -79,8 +84,18 @@ subprojects {
                         url = "https://www.apache.org/licenses/LICENSE-2.0"
                     }
                 }
-                developers { developer { id = "GNP50" } }
-                scm { url = "https://github.com/GNP50/spanscope" }
+                developers {
+                    developer {
+                        id = "GNP50"
+                        name = "GNP50"
+                        url = "https://github.com/GNP50"
+                    }
+                }
+                scm {
+                    url = "https://github.com/GNP50/spanscope"
+                    connection = "scm:git:https://github.com/GNP50/spanscope.git"
+                    developerConnection = "scm:git:ssh://git@github.com/GNP50/spanscope.git"
+                }
             }
         }
     }

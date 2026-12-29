@@ -32,7 +32,9 @@ def place(name, library):
     target.parent.mkdir(parents=True, exist_ok=True)
     target.unlink(missing_ok=True)
     shutil.copy(library, target)
-    if name.startswith("linux") and shutil.which("strip"):
+    # The `strip` of this machine cannot read the files of another architecture; the release
+    # strips those where it builds them.
+    if name == this_platform() and name.startswith("linux") and shutil.which("strip"):
         # Without the names of local symbols and lines, which only a debugger needs.
         subprocess.run(["strip", "--strip-debug", target], check=True)
 

@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to spanscope. The format follows [Keep a Changelog](https://keepachangelog.com/),
+and the project uses one [semantic version](https://semver.org/) for every package.
+
+## [0.1.0] - unreleased
+
+The first release. Nothing has been published yet.
+
+### Rust
+
+- `#[trace]`, `span!`, metrics, memoization, object and data tracking, memory, I/O, and sampling.
+- The command `cargo spanscope` and the self-contained HTML report.
+- The C interface `spanscope-c`, with macros and `-finstrument-functions`.
+- The engine is the crate `spanscope-core`, which every language shares.
+
+### Other languages
+
+- Packages for Python, JavaScript and TypeScript, Go, Java, Kotlin, C#, and Ruby, with the same
+  annotations, profile, and advice. Each contains the compiled engine, so installing one needs no
+  Rust, and each checks that the engine speaks its version of the event format.
+- Archives of the C library with the report command.
+- Swift has no package yet.
