@@ -75,7 +75,7 @@ def init(
     program: str | None = None,
     version: str | None = None,
     git_sha: str | None = None,
-    auto_flush: bool = True,
+    auto_flush: bool | None = None,
 ) -> None:
     """Sets what is recorded and where it goes. Only needed for other than the defaults.
 

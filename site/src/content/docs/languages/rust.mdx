@@ -1,0 +1,69 @@
+---
+title: Rust
+description: Features, async code, thread pools, and limits of the Rust crate.
+sidebar:
+  order: 1
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+```toml
+[dependencies]
+spanscope = { git = "https://github.com/GNP50/spanscope", features = ["enabled"] }
+```
+
+You need Rust 1.85 or later. Without the feature `enabled`, the marks compile to nothing, so
+they can stay in your code. Start recording with `ConfigBuilder::new().init()` before the
+first span.
+
+<Reports language="rust" />
+
+## Cargo features
+
+| Feature | Effect |
+| --- | --- |
+| `enabled` | Records functions, blocks, metrics, and runs, and writes the profile |
+| `dataflow` | `#[trace(flow)]`: [work that could overlap](/spanscope/guides/parallelism/) |
+| `object-tracking` | `#[trace(track(...))]`: [changes to objects](/spanscope/guides/objects/) |
+| `memo` | Makes `#[memo]` cache. Does not switch recording on |
+| `ml` | [Patterns across runs](/spanscope/guides/patterns/) |
+| `sampler`, `io-tracker` | [Hidden costs](/spanscope/guides/hidden-costs/), on Linux with the GNU C library |
+| `alloc-tracker` | Heap memory of each function, once you install `TrackingAllocator` |
+| `memory` | Memory of the process when a run starts and ends (Linux) |
+| `viewer` | With `SPANSCOPE_OPEN=1`, writes the report with the profile and opens it |
+| `serialization`, `schema` | The types of the profile and its JSON schema, without recording |
+
+## Async code and thread pools
+
+`#[trace]` on an `async fn` measures it while it is polled. For a task that you spawn, wrap
+the future; for a thread, attach the context:
+
+```rust
+let context = spanscope::context::propagate();
+let task = tokio::spawn(context.wrap(load(1)));
+task.await?;
+context.join_point(); // after you have waited for all of it
+```
+
+The repository has examples for [Tokio](https://github.com/GNP50/spanscope/blob/main/spanscope/examples/tokio_tasks.rs)
+and [Rayon](https://github.com/GNP50/spanscope/blob/main/spanscope/examples/rayon_workers.rs).
+
+## What a span costs
+
+About 151 ns on an Intel i7-7700, the median of an empty function in a warm loop. On a Xeon at
+2.10 GHz we measured 147 ns outside of a run and 212 ns inside one (Rust 1.100, median of 9
+rounds). The goal of 50 ns is not met.
+
+## Limits
+
+- Functions that return a boxed future cannot declare data, and `memo_probe` and `track` need a
+  synchronous function.
+- Build with optimization. The insight `capture.unoptimized` warns when you did not.
+- The macros find the crate through `CARGO_MANIFEST_DIR`. Without it, as in Bazel, they expect
+  the name `spanscope`.
+
+The [README of the crate](https://github.com/GNP50/spanscope/blob/main/spanscope/README.md)
+describes the lifecycle and the limits of memory in full.
+
+<Features language="rust" />

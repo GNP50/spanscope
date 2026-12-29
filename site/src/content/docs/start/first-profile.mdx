@@ -1,0 +1,109 @@
+---
+title: Your first profile
+description: From nothing to an open report, in every language.
+---
+
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
+import Example from '../../../components/Example.astro';
+
+spanscope is not in the package registries yet, so for now you install it from Git. That
+needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
+
+<Steps>
+
+1. Install it.
+
+   <Tabs syncKey="language">
+   <TabItem label="Rust">
+
+   ```sh
+   cargo install --git https://github.com/GNP50/spanscope cargo-spanscope --locked
+   cargo add --git https://github.com/GNP50/spanscope spanscope --features enabled
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```sh
+   pip install "spanscope-python @ git+https://github.com/GNP50/spanscope@multilanguage#subdirectory=languages/python"
+   ```
+
+   </TabItem>
+   <TabItem label="C">
+
+   ```sh
+   git clone https://github.com/GNP50/spanscope
+   cd spanscope
+   cargo build --release -p spanscope-c
+   cargo install --path cargo-spanscope --locked
+   ```
+
+   </TabItem>
+   </Tabs>
+
+2. Mark the functions. The root is one run of the work you want to study, such as a
+   request or a job. The report compares runs with each other.
+
+   <Example name="first" />
+
+3. Run the program. It writes `spanscope.json` when it ends.
+
+   <Tabs syncKey="language">
+   <TabItem label="Rust">
+
+   ```sh
+   cargo run --release
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```sh
+   python first.py
+   ```
+
+   </TabItem>
+   <TabItem label="C">
+
+   ```sh
+   cc -Ispanscope-c/include first.c target/release/libspanscope_c.a -lpthread -ldl -lm -o first
+   ./first
+   ```
+
+   </TabItem>
+   </Tabs>
+
+4. Open the report, and begin with **Insights**.
+
+   <Tabs syncKey="language">
+   <TabItem label="Rust">
+
+   ```sh
+   cargo spanscope spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```sh
+   spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="C">
+
+   ```sh
+   cargo spanscope spanscope.json --open
+   ```
+
+   </TabItem>
+   </Tabs>
+
+</Steps>
+
+## What next
+
+- [Record a profile](/spanscope/guides/record/): threads, asynchronous code, settings.
+- [The report](/spanscope/guides/report/): what every view shows.
+- The page of your language, for what is special there: [Rust](/spanscope/languages/rust/),
+  [Python](/spanscope/languages/python/), [C and C++](/spanscope/languages/c/).

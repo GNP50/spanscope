@@ -1,0 +1,42 @@
+---
+// What each language can do, from the data that the conformance suite checks.
+import { all, availability, featureNames } from '../languages';
+
+const { language: only } = Astro.props as { language?: string };
+const languages = all.filter((language) => !only || language.id === only);
+const words = { yes: 'Yes', partial: 'Partly', no: 'No' };
+const rows = Object.entries(featureNames).map(([key, title]) => ({
+  title,
+  cells: languages.map((language) => {
+    const value = availability(language)[key];
+    if (value === undefined) throw new Error(`${language.name}: ${key} is missing`);
+    return value === 'yes' ? { state: 'yes' as const, note: '' } : value;
+  }),
+}));
+---
+
+<div class="table-scroll" tabindex="0" role="region" aria-label="Features by language">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Feature</th>
+        {languages.map((language) => <th scope="col">{only ? 'Available' : language.name}</th>)}
+      </tr>
+    </thead>
+    <tbody>
+      {
+        rows.map((row) => (
+          <tr>
+            <th scope="row">{row.title}</th>
+            {row.cells.map((cell) => (
+              <td>
+                {words[cell.state]}
+                {cell.note && (only ? `. ${cell.note}` : <small><br />{cell.note}</small>)}
+              </td>
+            ))}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>

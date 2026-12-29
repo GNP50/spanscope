@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Run every example of the documentation and check that its profile shows what it should.
+
+    scripts/check_examples.py [--reports DIRECTORY] [language ...]
+
+The pages show these very files. `--reports` also writes the live report of every
+language, from its example `tour`.
+"""
+import argparse
+import functools
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import build_python
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "site/examples"
+LANGUAGES = json.loads((ROOT / "site/languages.json").read_text(encoding="utf-8"))
+
+
+def spans(profile):
+    return {span["name"].split("::")[-1].split(".")[-1] for span in profile["spans"]}
+
+
+def has_insight(*kinds):
+    def check(profile):
+        found = {insight["kind"] for insight in profile["analysis"]["insights"]}
+        assert set(kinds) <= found, f"{set(kinds) - found} missing, there are only {found}"
+    return check
+
+
+def check_first(profile):
+    assert {"run", "parse"} <= spans(profile), spans(profile)
+    assert profile["roots"][0]["metrics"], "no metric"
+
+
+def check_cache(profile):
+    cache, = profile["memo"]["functions"]
+    assert (cache["hits"], cache["misses"]) == (57, 3), cache
+
+
+def check_objects(profile):
+    calls = sum(call["changed_calls"] for call in profile["objects"]["instances"][0]["calls"])
+    assert calls == 1, f"{calls} calls changed the cart"
+
+
+def check_context(count):
+    def check(profile):
+        names = {span["id"]: span["name"] for span in profile["spans"]}
+        counts = {len(chain["path"]): chain["count"] for chain in profile["chains"]
+                  if "download" in names[chain["path"][-1]].lower()}
+        assert counts == {2: count}, f"downloads by depth: {counts}"
+        assert {root["completion"] for root in profile["roots"]} == {"complete"}
+    return check
+
+
+def check_settings(profile):
+    assert len(profile["roots"]) <= 10
+
+
+# What must be true for every language that has the example.
+CHECKS = {
+    "first": check_first,
+    "repeated": has_insight("memo.candidate"),
+    "cache": check_cache,
+    "growth": has_insight("growth.superlinear"),
+    "flow": has_insight("parallel.candidate"),
+    "objects": check_objects,
+    "threads": check_context(3),
+    "async": check_context(2),
+    "settings": check_settings,
+    "tour": has_insight("memo.candidate", "growth.superlinear", "parallel.candidate"),
+}
+
+
+@functools.cache
+def once(*command, cwd=ROOT):
+    subprocess.run([str(part) for part in command], cwd=cwd, check=True)
+
+
+def rust(path, _):
+    once("cargo", "build", "--release", "--quiet", "--locked", "--target-dir",
+         ROOT / "target/examples", cwd=EXAMPLES / "rust")
+    return [ROOT / "target/examples/release" / path.stem]
+
+
+def python(path, _):
+    if not getattr(python, "is_ready", False):
+        build_python.copy_library("release")
+        python.is_ready = True
+        os.environ["PYTHONPATH"] = str(ROOT / "languages/python/src")
+    return [sys.executable, path]
+
+
+def c(path, folder):
+    once("cargo", "build", "--release", "--quiet", "--locked", "-p", "spanscope-c")
+    program = folder / path.stem
+    subprocess.run(["cc", "-I", ROOT / "spanscope-c/include", path,
+                    ROOT / "target/release/libspanscope_c.a", "-lpthread", "-ldl", "-lm",
+                    "-o", program], check=True)
+    return [program]
+
+
+# Language: returns the command that runs an example.
+RUNNERS = {"rust": rust, "python": python, "c": c}
+
+
+def play(language, path, reports):
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        command = RUNNERS[language](path, folder)
+        output = folder / "profile.json"
+        environment = {**os.environ, "SPANSCOPE_OUTPUT": str(output)}
+        done = subprocess.run([str(part) for part in command], cwd=folder, env=environment,
+                              capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+        if path.stem == "settings":
+            output = folder / "checkout.json"
+        assert output.exists(), f"no {output.name}\n{done.stderr}"
+        CHECKS[path.stem](json.loads(output.read_text(encoding="utf-8")))
+        if reports and path.stem == "tour":
+            target = reports / language
+            shutil.rmtree(target, ignore_errors=True)
+            once("cargo", "build", "--release", "--quiet", "--locked", "-p", "cargo-spanscope")
+            subprocess.run([ROOT / "target/release/cargo-spanscope", output, "--output", target,
+                            "--no-open"], check=True, stdout=subprocess.DEVNULL)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--reports", type=lambda path: Path(path).resolve())
+    parser.add_argument("languages", nargs="*", metavar="language")
+    options = parser.parse_args()
+    failed = 0
+    for language in LANGUAGES:
+        if options.languages and language["id"] not in options.languages:
+            continue
+        paths = sorted(EXAMPLES.glob(language["example"]))
+        assert paths, f"no examples for {language['name']}"
+        for path in paths:
+            assert path.stem in CHECKS, f"{path.relative_to(ROOT)}: no check for this example"
+            try:
+                play(language["id"], path, options.reports)
+            except (AssertionError, KeyError, ValueError, subprocess.SubprocessError) as error:
+                failed += 1
+                print(f"{language['id']} {path.stem}: FAILED\n    {error}")
+            else:
+                print(f"{language['id']} {path.stem}: ok")
+    if failed:
+        sys.exit(f"{failed} examples failed")
+
+
+if __name__ == "__main__":
+    main()

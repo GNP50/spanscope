@@ -1,0 +1,19 @@
+{
+  "name": "C",
+  "about": "Not part of the conformance suite: the C interface records through the Rust crate itself.",
+  "features": {
+    "spans": "yes",
+    "async": { "state": "no", "note": "C has no asynchronous functions." },
+    "growth": { "state": "no", "note": "Set a metric on the run instead: whole runs are compared with it." },
+    "memo_probe": { "state": "no", "note": "C has no general way to read the arguments of a function." },
+    "memo": { "state": "no", "note": "C has no general way to read the arguments of a function." },
+    "flow": { "state": "no", "note": "C has no general way to read the arguments of a function." },
+    "track": { "state": "no", "note": "C has no general way to read the fields of an object." },
+    "accesses": { "state": "no", "note": "C has no general way to read the fields of an object." },
+    "context": "yes",
+    "automatic": { "state": "partial", "note": "GCC and Clang, with `-finstrument-functions`." },
+    "memory": { "state": "no", "note": "Only for Rust programs." },
+    "sampler": { "state": "no", "note": "Only for Rust programs." },
+    "io": { "state": "no", "note": "Only for Rust programs." }
+  }
+}

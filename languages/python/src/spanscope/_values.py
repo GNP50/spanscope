@@ -1,8 +1,9 @@
 """The canonical encoding of values: the same data has the same bytes in every language.
 
-`docs/events.md` describes the format and `conformance/values.json` holds examples. Only
-types whose content can be read without running code of the program are read. Everything
-else, and anything that reading would consume, is written as unobservable.
+The format is described in `site/src/content/docs/project/events.md`, and
+`conformance/values.json` holds examples. Only types whose content can be read without
+running code of the program are read. Everything else, and anything that reading would
+consume, is written as unobservable.
 """
 
 from __future__ import annotations

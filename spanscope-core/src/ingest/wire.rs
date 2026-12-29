@@ -1,6 +1,6 @@
 //! Numbers of the event format. `scripts/generate_wire.py` copies them to every
 //! language, so they are written nowhere else. The format is described in
-//! `docs/events.md`.
+//! `site/src/content/docs/project/events.md`.
 
 /// Changes whenever an old package could misread the engine or the reverse.
 pub const CONTRACT_VERSION: u32 = 1;

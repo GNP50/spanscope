@@ -3,7 +3,7 @@
 Events wait in one list per thread, four integers each. Appending them with one call of
 `list.extend` cannot be interrupted halfway, not even by a signal handler, and packing a
 whole block at once costs less than packing every event. The format is described in
-`docs/events.md`.
+`site/src/content/docs/project/events.md`.
 """
 
 from __future__ import annotations
@@ -199,7 +199,9 @@ def _start(settings: dict[str, Any]) -> None:
             else ffi.Parallelism.THREADS  # type: ignore[attr-defined]
         ),
     )
-    auto_flush = settings.pop("auto_flush", True)
+    auto_flush = settings.pop("auto_flush", None)
+    if auto_flush is None:
+        auto_flush = os.environ.get("SPANSCOPE_AUTO_FLUSH", "1") not in ("0", "false", "no")
     form = settings.pop("format", None)
     if form is not None:
         form = ffi.OutputFormat[form.upper()]  # type: ignore[attr-defined]

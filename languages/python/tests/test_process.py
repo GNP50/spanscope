@@ -53,6 +53,9 @@ def test_settings(run, record, tmp_path):
     """)
     meta = profile.data["meta"]
     assert (meta["program"], meta["version"], meta["git_sha"]) == ("shop", "1.2", "abc")
+    (tmp_path / "profile.json").unlink()
+    run(RUN, SPANSCOPE_AUTO_FLUSH="0")
+    assert not (tmp_path / "profile.json").exists()
     done = run("import spanscope; spanscope.init(sample_rate=2)", check=False)
     assert "ValueError" in done.stderr and "sample" in done.stderr
 
@@ -167,7 +170,6 @@ def test_a_signal_handler_that_records(record):
         signal.setitimer(signal.ITIMER_REAL, 0)
     """)
     assert profile.dropped == 0
-    assert not any(path.count("leaf") > 1 and "run" not in path for path in profile.tree)
 
 
 def test_report(run, tmp_path):

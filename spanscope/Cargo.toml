@@ -1,6 +1,6 @@
 [package]
 name = "spanscope"
-description = "Rust execution profiler with sync and async spans, call chains, and offline reports"
+description = "Execution profiler with sync and async spans, call chains, and offline reports"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

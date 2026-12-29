@@ -43,6 +43,7 @@ problems go through [private reporting](SECURITY.md), not public issues.
 | `languages/`        | One package per language. The files that say "generated" come from `scripts/generate_*.py`.          |
 | `conformance/`      | What every language package must reproduce.                                                         |
 | `viewer/`           | The source of the single-file HTML report ([guide](viewer/README.md)).                              |
+| `site/`             | The documentation site and its examples, which the tests run.                                      |
 | `schema/`           | The profile JSON schema (`profile-v1.schema.json`).                                                 |
 | `scripts/`          | Contract, feature, package and expansion checks run by CI, and a benchmark helper.                  |
 
@@ -118,11 +119,23 @@ To add a language, write its scenarios in `conformance/<language>/`, name the co
 runs them in `scripts/check_conformance.py`, and list in
 `conformance/languages/<language>.json` what the language cannot do, with the reason, and
 which of the features in `conformance/features.json` it has. The
-events that a package sends are described in [docs/events.md](docs/events.md), and
+events that a package sends are described in [Event format](site/src/content/docs/project/events.md), and
 `conformance/values.json` holds the encoded values to test against. Then add the numbers of
 the format to `scripts/generate_wire.py`, the generated code to
 `scripts/generate_bindings.py`, and the texts of the advice to
 `spanscope-core/src/languages.json`.
+
+## Documentation
+
+The site is in `site/`, made with [Starlight](https://starlight.astro.build). Its examples are
+files in `site/examples/`, one folder for each language, and every one is run and its profile
+checked:
+
+```sh
+python3 scripts/check_examples.py --reports site/public/reports
+npm ci --prefix site
+npm run dev --prefix site
+```
 
 ## Pull requests
 

@@ -1,0 +1,27 @@
+---
+// Links to the live reports that exist: scripts/check_examples.py --reports makes them.
+import { existsSync } from 'node:fs';
+import { all, example } from '../languages';
+
+const { language: only } = Astro.props as { language?: string };
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const languages = all.filter(
+  (language) => example(language, 'tour') && (!only || language.id === only),
+);
+const isMade = languages.every((one) => existsSync(`public/reports/${one.id}/index.html`));
+if (!isMade && process.env.CI) {
+  throw new Error('run scripts/check_examples.py --reports site/public/reports first');
+}
+---
+
+<ul>
+  {
+    languages.map((language) => (
+      <li>
+        <a href={`${base}/reports/${language.id}/index.html`}>
+          The report of the {language.name} example
+        </a>
+      </li>
+    ))
+  }
+</ul>

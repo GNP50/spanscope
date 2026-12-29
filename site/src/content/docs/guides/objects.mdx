@@ -1,0 +1,48 @@
+---
+title: Track objects
+description: Which calls change which objects, and which fields.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Example from '../../../components/Example.astro';
+
+Name the arguments that a function should watch. spanscope reads each of them, field by
+field, before and after the call:
+
+<Example name="objects" />
+
+The **Objects** view then says, for each object and function, how many calls it received, how
+many of them changed it, which fields changed, and its latest versions. In this example the
+second `add_up` changed nothing: that call was not needed.
+
+An object is recognized by the field you name as its identity. Without one it is recognized by
+its address and marked *approximate*, because addresses are used again. Objects inside other
+objects count separately when they have an identity of their own.
+
+<Tabs syncKey="language">
+<TabItem label="Rust">
+
+Needs the feature `object-tracking` and `#[derive(Tracked)]`. The macro also adds a counter
+before every statement that reads, writes, borrows, or calls a method on a path of the
+argument, so the report shows single accesses with their line. `InstanceId` as the identity
+gives a clone a new one and remembers where it came from. `#[tracked(skip)]` leaves out a
+field.
+
+Tracked arguments must be references, and the function must not return borrowed data. A value
+behind a shared `Rc` or `Arc` is read once for each call.
+
+</TabItem>
+<TabItem label="Python">
+
+`@tracked(id="number", skip=["scratch"])` names the identity and the attributes to leave out.
+It works for ordinary classes, `__slots__`, dataclasses, attrs, and Pydantic. Without it an
+object is recognized by its address. Properties are not read, because that would run your
+code. Single reads and writes are not counted.
+
+</TabItem>
+</Tabs>
+
+Changes made in a function that watches nothing are noticed at the next call that does, but
+nobody is named for them. Reading takes time in proportion to the size of the object, on every
+call, also in runs that are not sampled. `SPANSCOPE_MAX_OBJECTS` (10,000) and
+`SPANSCOPE_OBJECT_HISTORY` (64) limit the memory.

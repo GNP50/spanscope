@@ -1,0 +1,84 @@
+---
+title: Find work that could overlap
+description: Declare the data of a function, and see which calls do not need each other.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Example from '../../../components/Example.astro';
+
+Declare which data a function reads and writes:
+
+<Example name="flow" />
+
+In a run, each call records its data when it begins and when it ends. The report then links
+the calls that touched the same datum, and looks for calls that run one after the other
+without needing each other.
+
+What you leave out of a list counts as irrelevant. That is a promise you make.
+
+<Tabs syncKey="language">
+<TabItem label="Rust">
+
+`flow` alone reads every argument, writes `&mut` arguments, and writes the result. Lists
+replace that:
+
+```rust
+#[spanscope::trace(flow(in = (rows, self.scale), inout = (state), out = result))]
+```
+
+Needs the feature `dataflow`; `object-tracking` lets it recognize `Tracked` objects.
+
+</TabItem>
+<TabItem label="Python">
+
+`flow=True` reads every argument except `self`, and writes the result. It does not know
+which arguments a function changes, so name those:
+
+```python
+@spanscope.trace(flow=spanscope.flow(reads=["rows", "self.scale"], writes=["state"], result=True))
+```
+
+</TabItem>
+</Tabs>
+
+## What the report says
+
+Two functions with the same caller are a pair:
+
+| Pair | Meaning |
+| --- | --- |
+| `conflict` | In at least one case data ordered them, directly or through other calls |
+| `independent_observed` | In no case, and the evidence of every case is complete |
+| `likely_independent` | In no case, but the evidence of a few is incomplete: at most 5% of at least 10 |
+| `unknown` | Otherwise, for example when one of them declares nothing |
+
+Functions without a conflict between any two form a group. The insight `parallel.candidate`
+appears for at least 10 cases of every pair and a saving above 5%. For each run with
+complete evidence you also see T1 (all active time), T∞ (the longest chain of
+dependencies), and the time that 2, 4, 8, and 16 cores would need.
+
+**All these times are upper bounds.** They ignore threads, locks, the allocator, and shared
+caches. The advice depends on what can run at the same time in your language: in CPython with
+its global lock, threads only overlap calls that wait.
+
+## How a datum is recognized
+
+| Way | Notes |
+| --- | --- |
+| Object | An object with an identity, and a version that grows when its content changes |
+| Content | A 64-bit fingerprint. Less than 16 bytes (`SPANSCOPE_FLOW_MIN_BYTES`), or uniform content such as zeros, is *weak*: equal values may be a coincidence |
+| Address | Only where something is in memory. Addresses are used again, so this alone never proves a dependency |
+
+A later call that uses what an earlier one produced is `read_after_write`. When it
+overwrites the same datum it is `write_after_read` or `write_after_write`: working on a copy
+would remove that conflict.
+
+## What it cannot see
+
+Global variables, input and output, objects reached through another name, and code that
+declares nothing, including the lines between two calls. If the caller adds 1 to a result and
+passes it on, there is no link; the input of the second call is then marked `untraced`. **A
+missing dependency never proves that calls are independent.** Read the functions before you
+change anything.
+
+Each run keeps 16,384 accesses (`SPANSCOPE_FLOW_LIMIT`).

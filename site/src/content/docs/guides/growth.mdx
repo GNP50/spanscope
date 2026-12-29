@@ -1,0 +1,42 @@
+---
+title: Growth with the input
+description: Find functions that get slow with large inputs.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Example from '../../../components/Example.astro';
+
+Say how large the input of a function is, and the report relates it to the time of every
+single call:
+
+<Example name="growth" />
+
+The report names the simplest model from O(1) to O(n³) that describes the times with a
+typical error of at most 25%, and draws it over the measurements. Growth above linear becomes
+the insight `growth.superlinear`, with the factor to expect for an input of twice the size.
+
+It takes at least 8 calls and 4 different sizes, the largest 8 times the smallest. Large
+inputs do not fit into the caches of the processor and take longer for each element, so a
+linear function can look slightly worse than it is.
+
+When you know the size only later, set it inside the function:
+
+<Tabs syncKey="language">
+<TabItem label="Rust">
+
+```rust
+spanscope::size!(rows.len());
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+spanscope.size(len(rows))
+```
+
+</TabItem>
+</Tabs>
+
+To relate whole runs to a number instead, set it as a metric; see
+[Patterns across runs](/spanscope/guides/patterns/).

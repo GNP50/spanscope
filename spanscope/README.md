@@ -79,7 +79,7 @@ costs about 3% at the default rate and starts with `ConfigBuilder::init` or
 `init_from_args`. `analysis.sections["sampling"]` then lists untraced functions that take
 processor time. Build with `debug = "line-tables-only"` to name them and with
 `-C force-frame-pointers=yes` to see their callers. The
-[hidden costs guide](https://github.com/GNP50/spanscope/blob/main/docs/hidden-costs.md)
+[hidden costs guide](https://gnp50.github.io/spanscope/guides/hidden-costs/)
 has the details, and the `hidden_costs` example shows all of it.
 
 On Linux and macOS, `analysis.sections["cores"]` tells how many processors the process
@@ -162,7 +162,7 @@ per-core estimates for each root, and groups of calls without a conflict, from w
 come the `parallel.candidate` insights. None of this proves that code is safe to run at
 the same time. Outside a root nothing is hashed. Without the feature, the option is
 checked and expands to nothing. The
-[data flow guide](https://github.com/GNP50/spanscope/blob/main/docs/data-flow.md)
+[data flow guide](https://gnp50.github.io/spanscope/guides/parallelism/)
 lists what it cannot see.
 
 Export computes

@@ -45,7 +45,7 @@ fn integer(text: &str) -> Vec<u8> {
     magnitude
 }
 
-/// The rules of `docs/events.md`, written down a second time.
+/// The rules of `site/src/content/docs/project/events.md`, written down a second time.
 fn encode(value: &Json) -> Vec<u8> {
     let text = |at: usize| value[at].as_str().unwrap();
     let list = |at: usize| value[at].as_array().unwrap();
