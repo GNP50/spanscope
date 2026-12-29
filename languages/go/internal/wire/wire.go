@@ -78,6 +78,9 @@ const KindStream = 22
 // KindAllocated: The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
 const KindAllocated = 23
 
+// KindAccess: Single reads and writes of fields of a tracked argument. `site` names the path, `value` is how often, and `at` is not a time: see `access`.
+const KindAccess = 24
+
 // FlagRoot: The call is a run of its own.
 const FlagRoot = 1
 
@@ -101,6 +104,15 @@ const FlagExit = 64
 
 // FlagMore: More data of the same moment follows.
 const FlagMore = 128
+
+// AccessRead: Read.
+const AccessRead = 0
+
+// AccessWrite: Assigned.
+const AccessWrite = 1
+
+// AccessCall: Receiver of a method call.
+const AccessCall = 2
 
 // MemoHit: Answered from the cache.
 const MemoHit = 0

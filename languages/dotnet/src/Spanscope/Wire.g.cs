@@ -55,6 +55,8 @@ internal static class Wire
     public const int KindStream = 22;
     /// <summary>The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.</summary>
     public const int KindAllocated = 23;
+    /// <summary>Single reads and writes of fields of a tracked argument. `site` names the path, `value` is how often, and `at` is not a time: see `access`.</summary>
+    public const int KindAccess = 24;
     /// <summary>The call is a run of its own.</summary>
     public const int FlagRoot = 1;
     /// <summary>The call never returned normally.</summary>
@@ -71,6 +73,12 @@ internal static class Wire
     public const int FlagExit = 64;
     /// <summary>More data of the same moment follows.</summary>
     public const int FlagMore = 128;
+    /// <summary>Read.</summary>
+    public const int AccessRead = 0;
+    /// <summary>Assigned.</summary>
+    public const int AccessWrite = 1;
+    /// <summary>Receiver of a method call.</summary>
+    public const int AccessCall = 2;
     /// <summary>Answered from the cache.</summary>
     public const int MemoHit = 0;
     /// <summary>Not in the cache.</summary>

@@ -1,11 +1,11 @@
 //! One ordered stream of events, and the work that moves between streams.
 
 use super::value::{fingerprint, Value};
-use super::wire::{flag, kind, RECORD_SIZE};
+use super::wire::{self, flag, kind, RECORD_SIZE};
 use super::{count_cache, names};
 use crate::dataflow::{Access, Content, Identity, Meter, Object, Record as Flow, NOWHERE};
 use crate::host::Edge;
-use crate::objects::{record_calls, Observed};
+use crate::objects::{record_calls, Access as Accessed, FieldSite, Observed};
 use crate::probe::{self, MemoProbe};
 use crate::runtime::{
     descriptor_id, drop_records, lock, Attachment, GuardKind, Handle, LogicalContext, Reading,
@@ -13,7 +13,7 @@ use crate::runtime::{
 };
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 /// Asynchronous calls, spawns, and attachments open at once.
@@ -66,7 +66,12 @@ struct Data {
     text: Option<String>,
     before: Vec<Observed>,
     after: Vec<Observed>,
+    /// Single accesses to fields, and how often each happened.
+    accesses: (Vec<FieldSite>, Vec<AtomicU64>),
 }
+
+/// Places in the code that one call may report as having accessed a field.
+const MAX_ACCESSES: usize = 4096;
 
 enum Stay {
     /// A synchronous call.
@@ -189,7 +194,15 @@ pub(super) fn read(track: &mut Track, block: &[u8], origin: u64) -> u64 {
             event.payload = Some(payload);
             rest = tail;
         }
-        latest = latest.max(event.at);
+        if event.kind == kind::ACCESS {
+            // It says where, not when.
+            event.at = eight(24);
+        }
+        latest = latest.max(if event.kind == kind::ACCESS {
+            0
+        } else {
+            event.at
+        });
         if event.kind == kind::STREAM {
             if let Some((id, stream)) = other.take() {
                 shared(|shared| shared.streams.insert(id, stream));
@@ -329,6 +342,9 @@ impl Stream {
             let bytes = (!event.has(flag::DETACHED)).then_some(event.value);
             self.state.count_allocated(bytes);
             return Some(());
+        }
+        if event.kind == kind::ACCESS {
+            return self.access(event);
         }
         self.state.edge().now.set(event.at);
         match event.kind {
@@ -640,6 +656,28 @@ impl Stream {
         })
     }
 
+    fn access(&mut self, event: &Event<'_>) -> Option<()> {
+        let how = match event.at >> 48 {
+            wire::access::READ => Accessed::Read,
+            wire::access::WRITE => Accessed::Write,
+            wire::access::CALL => Accessed::Call,
+            _ => return None,
+        };
+        let argument = usize::from((event.at >> 32) as u16);
+        let site = FieldSite::new(argument, names::name(event.site)?, how, event.at as u32);
+        let count = AtomicU64::new(event.value);
+        let mut kept = false;
+        self.data(event.call, |data| {
+            let (sites, counts) = &mut data.accesses;
+            if sites.len() < MAX_ACCESSES {
+                sites.push(site);
+                counts.push(count);
+                kept = true;
+            }
+        })?;
+        kept.then_some(())
+    }
+
     fn flow(&mut self, event: &Event<'_>) -> Option<()> {
         let access = access(names::name(event.site)?, event.payload?);
         let exit = event.has(flag::EXIT);
@@ -705,7 +743,8 @@ fn report(descriptor: &'static SpanDescriptor, data: &Data, times: (u64, u64), n
         }
     }
     if let (Some(span), false) = (span, data.after.is_empty()) {
-        record_calls(span, now, &[], &[], &data.before, &data.after);
+        let (sites, counts) = &data.accesses;
+        record_calls(span, now, sites, counts, &data.before, &data.after);
     }
 }
 

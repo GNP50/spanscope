@@ -26,6 +26,7 @@ KIND_PROCESSOR = 20  # `value` is the processor time of the process at that mome
 KIND_OVERHEAD = 21  # The profiler itself worked for `value` nanoseconds inside the span `call`.
 KIND_STREAM = 22  # The records that follow belong to stream `call`; with `LAST` it ended.
 KIND_ALLOCATED = 23  # The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
+KIND_ACCESS = 24  # Single reads and writes of fields of a tracked argument. `site` names the path, `value` is how often, and `at` is not a time: see `access`.
 
 FLAG_ROOT = 1  # The call is a run of its own.
 FLAG_CANCELLED = 2  # The call never returned normally.
@@ -35,6 +36,10 @@ FLAG_DETACHED = 16  # The language does not show when the asynchronous call runs
 FLAG_LAST = 32  # Nothing follows for the attachment or stream.
 FLAG_EXIT = 64  # Recorded after the call, not before it.
 FLAG_MORE = 128  # More data of the same moment follows.
+
+ACCESS_READ = 0  # Read.
+ACCESS_WRITE = 1  # Assigned.
+ACCESS_CALL = 2  # Receiver of a method call.
 
 MEMO_HIT = 0  # Answered from the cache.
 MEMO_MISS = 1  # Not in the cache.

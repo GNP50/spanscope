@@ -48,6 +48,7 @@ With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to 
 | `PROBE_TEXT` | | call | length | The payload is the text of the arguments, only on request |
 | `FLOW` | name of the datum | call | length | `EXIT`: as the call left it. `MORE`: another datum of the same moment follows |
 | `TRACK` | | call | length | The payload is an object. `EXIT`: as the call left it |
+| `ACCESS` | name of a path | call | count | Fields of a tracked argument were read, written, or called. `at` is not a time |
 | `MEMO` | name of the cache | operation | amount | Counts what happened in a cache |
 | `PROCESSOR` | | | nanoseconds | Processor time of the process, written before the `START` and the `END` of a run |
 | `OVERHEAD` | | call | nanoseconds | The package itself worked for this long, for example to encode arguments |
@@ -75,6 +76,24 @@ With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to 
 Polls that no caller, attachment, or awaiting parent explains leave the evidence of a run
 `partial`. A package that starts a task therefore writes `SPAWN` and `ATTACH` for it, and
 `JOIN` after the wait.
+
+## Accesses to fields
+
+A language that can rewrite the code of a function counts its reads and writes of the fields of
+the tracked arguments, and writes one `ACCESS` record for each path, kind, and line, before the
+`EXIT` records of the call. `value` is how often it happened, `site` is the number that `intern`
+gave the path, such as `items[*].price`, and `at` holds:
+
+| Bits | Content |
+| --- | --- |
+| 0 to 31 | line in the source |
+| 32 to 47 | position of the argument among the `TRACK` records of the call, from 0 |
+| 48 to 55 | 0 read, 1 write, 2 receiver of a method call |
+
+Paths are relative to the argument, and empty for the argument itself. The meaning is that of
+`#[derive(Tracked)]` in Rust: only the code of the function counts, not of what it calls; the
+longest path of an expression counts once; `x.f += 1` is one write. An argument that is passed on
+whole is a call of the empty path. A call keeps 4,096 records.
 
 ## Allocated bytes
 

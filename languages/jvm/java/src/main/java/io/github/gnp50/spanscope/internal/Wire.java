@@ -80,6 +80,9 @@ final class Wire {
     /** The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read. */
     static final int KIND_ALLOCATED = 23;
 
+    /** Single reads and writes of fields of a tracked argument. `site` names the path, `value` is how often, and `at` is not a time: see `access`. */
+    static final int KIND_ACCESS = 24;
+
     /** The call is a run of its own. */
     static final int FLAG_ROOT = 1;
 
@@ -103,6 +106,15 @@ final class Wire {
 
     /** More data of the same moment follows. */
     static final int FLAG_MORE = 128;
+
+    /** Read. */
+    static final int ACCESS_READ = 0;
+
+    /** Assigned. */
+    static final int ACCESS_WRITE = 1;
+
+    /** Receiver of a method call. */
+    static final int ACCESS_CALL = 2;
 
     /** Answered from the cache. */
     static final int MEMO_HIT = 0;

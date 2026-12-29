@@ -812,7 +812,7 @@ impl TrackNode {
 pub fn record_calls(
     span: u32,
     now_ns: u64,
-    sites: &'static [FieldSite],
+    sites: &[FieldSite],
     counts: &[AtomicU64],
     before: &[Observed],
     after: &[Observed],
@@ -1040,7 +1040,7 @@ impl ObjectRegistry {
         arg: usize,
         before: &Observed,
         after: &Observed,
-        sites: &'static [FieldSite],
+        sites: &[FieldSite],
         counts: &[AtomicU64],
     ) {
         let type_name = after.object.type_name;

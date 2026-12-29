@@ -52,6 +52,8 @@ enum Wire {
     static let kindStream: UInt32 = 22
     /// The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
     static let kindAllocated: UInt32 = 23
+    /// Single reads and writes of fields of a tracked argument. `site` names the path, `value` is how often, and `at` is not a time: see `access`.
+    static let kindAccess: UInt32 = 24
     /// The call is a run of its own.
     static let flagRoot: UInt32 = 1
     /// The call never returned normally.
@@ -68,6 +70,12 @@ enum Wire {
     static let flagExit: UInt32 = 64
     /// More data of the same moment follows.
     static let flagMore: UInt32 = 128
+    /// Read.
+    static let accessRead: UInt32 = 0
+    /// Assigned.
+    static let accessWrite: UInt32 = 1
+    /// Receiver of a method call.
+    static let accessCall: UInt32 = 2
     /// Answered from the cache.
     static let memoHit: UInt32 = 0
     /// Not in the cache.

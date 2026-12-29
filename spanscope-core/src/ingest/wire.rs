@@ -57,6 +57,9 @@ pub mod kind {
     /// The thread allocated `value` bytes of memory that belong to the innermost running call.
     /// With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
     pub const ALLOCATED: u8 = 23;
+    /// Single reads and writes of fields of a tracked argument. `site` names the path, `value`
+    /// is how often, and `at` is not a time: see `access`.
+    pub const ACCESS: u8 = 24;
 }
 
 /// Properties of a record, one bit each.
@@ -77,6 +80,17 @@ pub mod flag {
     pub const EXIT: u8 = 64;
     /// More data of the same moment follows.
     pub const MORE: u8 = 128;
+}
+
+/// How a field was reached, in the bits 48 to 55 of `at` of an `ACCESS` record. The bits 0 to 31
+/// hold the line, and 32 to 47 the position of the argument among the `TRACK` records of the call.
+pub mod access {
+    /// Read.
+    pub const READ: u64 = 0;
+    /// Assigned.
+    pub const WRITE: u64 = 1;
+    /// Receiver of a method call.
+    pub const CALL: u64 = 2;
 }
 
 /// What a `MEMO` record counts.

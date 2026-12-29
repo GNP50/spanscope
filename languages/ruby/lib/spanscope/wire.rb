@@ -81,6 +81,9 @@ module Spanscope
     # The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
     KIND_ALLOCATED = 23
 
+    # Single reads and writes of fields of a tracked argument. `site` names the path, `value` is how often, and `at` is not a time: see `access`.
+    KIND_ACCESS = 24
+
     # The call is a run of its own.
     FLAG_ROOT = 1
 
@@ -104,6 +107,15 @@ module Spanscope
 
     # More data of the same moment follows.
     FLAG_MORE = 128
+
+    # Read.
+    ACCESS_READ = 0
+
+    # Assigned.
+    ACCESS_WRITE = 1
+
+    # Receiver of a method call.
+    ACCESS_CALL = 2
 
     # Answered from the cache.
     MEMO_HIT = 0
