@@ -31,14 +31,24 @@ public final class Fiber {
 
     /** One whose calls belong to the innermost open call of this thread. */
     public static Fiber here() {
-        Frame above = Local.current().top();
-        return new Fiber(above == null ? null : new Frame(above.id, null), null, null);
+        Local held = Allocations.hold();
+        try {
+            Frame above = Local.current().top();
+            return new Fiber(above == null ? null : new Frame(above.id, null), null, null);
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     /** One that starts below the open call of this one, or null when there is none. */
     public Fiber child() {
-        Fork fork = isHere() ? Fork.begin() : null;
-        return fork == null ? null : new Fiber(new Frame(fork.parentId, null), fork, this);
+        Local held = Allocations.hold();
+        try {
+            Fork fork = isHere() ? Fork.begin() : null;
+            return fork == null ? null : new Fiber(new Frame(fork.parentId, null), fork, this);
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     /** Whether it runs on this thread. */
@@ -55,17 +65,22 @@ public final class Fiber {
      * already ran here.
      */
     public Outside resume() {
-        Local local = Local.current();
-        if (owner == local) {
-            return null;
+        Local held = Allocations.hold();
+        try {
+            Local local = Local.current();
+            if (owner == local) {
+                return null;
+            }
+            // A coroutine without a dispatcher can go on inside another one, and even wait for its end.
+            Fiber around = local.fiber;
+            // One that begins inside its starter is work of the starter as well.
+            boolean stops = around != null && around != starter && around.stopOn(local);
+            Outside outside = new Outside(local.top(), around, stops);
+            start(local);
+            return outside;
+        } finally {
+            Allocations.release(held);
         }
-        // A coroutine without a dispatcher can go on inside another one, and even wait for its end.
-        Fiber around = local.fiber;
-        // One that begins inside its starter is work of the starter as well.
-        boolean stops = around != null && around != starter && around.stopOn(local);
-        Outside outside = new Outside(local.top(), around, stops);
-        start(local);
-        return outside;
     }
 
     private synchronized void start(Local local) {
@@ -95,20 +110,26 @@ public final class Fiber {
             if (frame.fiber == this && !frame.hasEnded) {
                 frame.local = local;
                 local.recorder.put(local.stream, KIND_RESUME, 0, frame.id, 0, Clock.now());
+                Allocations.markUncounted(local);
             }
         }
     }
 
     /** It waits, on the same thread as {@link #resume}. */
     public void suspend(Outside outside) {
-        Local local = Local.current();
-        stopOn(local);
-        local.top = outside.top;
-        local.fiber = outside.fiber;
-        if (outside.hasStopped) {
-            outside.fiber.start(local);
+        Local held = Allocations.hold();
+        try {
+            Local local = Local.current();
+            stopOn(local);
+            local.top = outside.top;
+            local.fiber = outside.fiber;
+            if (outside.hasStopped) {
+                outside.fiber.start(local);
+            }
+            local.release();
+        } finally {
+            Allocations.release(held);
         }
-        local.release();
     }
 
     private synchronized boolean stopOn(Local local) {
@@ -123,6 +144,7 @@ public final class Fiber {
         Local local = owner;
         Recorder recorder = local.recorder;
         top = local.top();
+        Allocations.recordFor(local);
         synchronized (recorder) {
             for (Frame frame = top; frame != null; frame = frame.below) {
                 if (frame.fiber == this && !frame.hasEnded) {
@@ -140,41 +162,56 @@ public final class Fiber {
 
     /** It is done. The one that waits for it may say so first. */
     public synchronized void finish() {
-        if (fork == null || hasEnded) {
-            return;
-        }
-        hasEnded = true;
-        if (attachment.id != 0) {
-            Local here = Local.current();
-            Local local = owner != null ? owner : here;
-            local.acquire();
-            if (owner == null) {
-                // Only what runs can end.
-                if (last != null && last != local.recorder) {
-                    last.deliver(generation);
+        Local held = Allocations.hold();
+        try {
+            if (fork == null || hasEnded) {
+                return;
+            }
+            hasEnded = true;
+            if (attachment.id != 0) {
+                Local here = Local.current();
+                Local local = owner != null ? owner : here;
+                local.acquire();
+                if (owner == null) {
+                    // Only what runs can end.
+                    if (last != null && last != local.recorder) {
+                        last.deliver(generation);
+                    }
+                    fork.attach(attachment, local, Frame.ASYNC);
                 }
-                fork.attach(attachment, local, Frame.ASYNC);
+                fork.detach(attachment, local, true);
+                if (local == here) {
+                    local.release();
+                }
             }
-            fork.detach(attachment, local, true);
-            if (local == here) {
-                local.release();
-            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
     /** The open call of this thread has waited for its end. */
     public void join() {
-        finish();
-        if (fork != null) {
-            fork.join();
+        Local held = Allocations.hold();
+        try {
+            finish();
+            if (fork != null) {
+                fork.join();
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
     /** Nobody will wait for it. */
     public void release() {
-        finish();
-        if (fork != null) {
-            fork.release();
+        Local held = Allocations.hold();
+        try {
+            finish();
+            if (fork != null) {
+                fork.release();
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 }

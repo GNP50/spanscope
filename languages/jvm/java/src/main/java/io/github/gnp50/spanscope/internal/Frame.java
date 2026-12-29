@@ -37,26 +37,32 @@ public class Frame {
     }
 
     final void start(Site site, int flags, Local local) {
-        Frame above = local.top();
-        this.local = local;
-        below = above;
-        isRoot = (flags & ROOT) != 0;
-        local.acquire();
-        isAsync = (flags & ASYNC) != 0;
-        if (isAsync) {
-            fiber = local.fiber;
-        }
-        Recorder recorder = local.recorder;
-        synchronized (recorder) {
-            id = recorder.newId();
-            processor(recorder, local.stream);
-            long at = Clock.now();
-            recorder.put(local.stream, KIND_START | flags, site.id(), id, above == null ? 0 : above.id, at);
+        Local held = Allocations.hold();
+        try {
+            Frame above = local.top();
+            this.local = local;
+            below = above;
+            isRoot = (flags & ROOT) != 0;
+            local.acquire();
+            isAsync = (flags & ASYNC) != 0;
             if (isAsync) {
-                recorder.put(local.stream, KIND_RESUME, 0, id, 0, at);
+                fiber = local.fiber;
             }
+            Recorder recorder = local.recorder;
+            synchronized (recorder) {
+                id = recorder.newId();
+                processor(recorder, local.stream);
+                long at = Clock.now();
+                recorder.put(local.stream, KIND_START | flags, site.id(), id, above == null ? 0 : above.id, at);
+                if (isAsync) {
+                    recorder.put(local.stream, KIND_RESUME, 0, id, 0, at);
+                }
+                Allocations.markUncounted(local);
+            }
+            local.top = this;
+        } finally {
+            Allocations.release(held);
         }
-        local.top = this;
     }
 
     private void processor(Recorder recorder, long stream) {
@@ -70,32 +76,41 @@ public class Frame {
 
     /** Ends it, once. */
     protected final void end(int flags) {
-        long at = Clock.now();
-        Local here = Local.current();
-        // A call of a coroutine ends where the coroutine runs, or is cancelled.
-        Local local = fiber != null ? here : this.local;
-        if (local == here) {
-            local.acquire();
-        }
-        Recorder recorder = local.recorder;
-        if (recorder == null) {
-            hasEnded = true;
-            return;
-        }
-        synchronized (recorder) {
-            if (hasEnded) {
+        Local held = Allocations.hold();
+        try {
+            long at = Clock.now();
+            Local here = Local.current();
+            // A call of a coroutine ends where the coroutine runs, or is cancelled.
+            Local local = fiber != null ? here : this.local;
+            if (local == here) {
+                local.acquire();
+            }
+            Recorder recorder = local.recorder;
+            if (recorder == null) {
+                hasEnded = true;
                 return;
             }
-            hasEnded = true;
-            processor(recorder, local.stream);
-            if (isAsync && !isPaused && (fiber == null || fiber.isOn(local))) {
-                recorder.put(local.stream, KIND_SUSPEND, 0, id, 0, at);
+            synchronized (recorder) {
+                if (hasEnded) {
+                    return;
+                }
+                hasEnded = true;
+                processor(recorder, local.stream);
+                // What it allocated on the thread that opened it can no longer be read.
+                if (fiber == null && local != here && local.top == this) {
+                    recorder.put(local.stream, KIND_ALLOCATED | FLAG_DETACHED << 8, 0, 0, 0, 0);
+                }
+                if (isAsync && !isPaused && (fiber == null || fiber.isOn(local))) {
+                    recorder.put(local.stream, KIND_SUSPEND, 0, id, 0, at);
+                }
+                recorder.put(local.stream, KIND_END | flags, 0, id, 0, isRoot && !Clock.IS_FAKE ? Clock.now() : at);
             }
-            recorder.put(local.stream, KIND_END | flags, 0, id, 0, isRoot && !Clock.IS_FAKE ? Clock.now() : at);
-        }
-        if (local == here) {
-            local.top();
-            local.release();
+            if (local == here) {
+                local.top();
+                local.release();
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
@@ -106,29 +121,44 @@ public class Frame {
 
     /** Lets it go on after {@link #pause}. */
     public final void resume() {
-        Local here = Local.current();
-        Local before = local;
-        here.acquire();
-        if (before != here && before.recorder != null && before.recorder != here.recorder) {
-            before.recorder.deliver(pausedAt);
+        Local held = Allocations.hold();
+        try {
+            Local here = Local.current();
+            Local before = local;
+            here.acquire();
+            if (before != here && before.recorder != null && before.recorder != here.recorder) {
+                before.recorder.deliver(pausedAt);
+            }
+            isPaused = false;
+            local = here;
+            fiber = here.fiber;
+            below = here.top();
+            event(KIND_RESUME, 0, 0);
+            if (here.recorder != null) {
+                synchronized (here.recorder) {
+                    Allocations.markUncounted(here);
+                }
+            }
+            here.top = this;
+        } finally {
+            Allocations.release(held);
         }
-        isPaused = false;
-        local = here;
-        fiber = here.fiber;
-        below = here.top();
-        event(KIND_RESUME, 0, 0);
-        here.top = this;
     }
 
     private long pausedAt;
 
     /** Stops it. What runs until {@link #resume} belongs to its caller. */
     public final void pause() {
-        event(KIND_SUSPEND, 0, 0);
-        isPaused = true;
-        pausedAt = local.recorder.generation;
-        if (local.top == this) {
-            local.top = below;
+        Local held = Allocations.hold();
+        try {
+            event(KIND_SUSPEND, 0, 0);
+            isPaused = true;
+            pausedAt = local.recorder.generation;
+            if (local.top == this) {
+                local.top = below;
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 

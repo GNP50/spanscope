@@ -21,6 +21,8 @@ final class Calibration {
             long inner = Long.MAX_VALUE;
             long outer = Long.MAX_VALUE;
             long begin = Clock.now();
+            // Most calls are inside another one, and then counting what they allocate costs more.
+            Span around = Span.open(site, 0);
             while (Clock.now() - begin < TIME) {
                 synchronized (local.recorder) {
                     local.recorder.forget();
@@ -37,6 +39,7 @@ final class Calibration {
                 inner = Math.min(inner, inside / CALLS);
                 outer = Math.min(outer, (total - inside) / CALLS);
             }
+            around.close();
             Engine.calibrate(inner, Math.max(outer, 0));
         } finally {
             Local.replace(before);

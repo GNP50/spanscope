@@ -61,62 +61,109 @@ public final class Place {
                 || options.writes().length > 0);
     }
 
+    /** Before the code makes what it hands over, which is no work of the program. */
+    public static void hold() {
+        Allocations.hold();
+    }
+
+    /** After it has been handed over. */
+    public static void release() {
+        Allocations.release(Allocations.counting());
+    }
+
     public static Span enter(int number) {
-        return Collector.isReady() ? ALL.get(number).open(0) : null;
+        Local held = Allocations.hold();
+        try {
+            return Collector.isReady() ? ALL.get(number).open(0) : null;
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     /** The first of `values` is the object, or null in a static method. */
     public static Span enter(int number, Object[] values) {
-        if (!Collector.isReady()) {
-            return null;
-        }
-        Place place = ALL.get(number);
-        Span span = place.open(0);
-        if (span != null) {
-            try {
-                place.declare(span, values);
-            } catch (Throwable error) {
-                span.fail(error);
-                span.close();
-                throw error;
+        Local held = Allocations.hold();
+        try {
+            if (!Collector.isReady()) {
+                return null;
             }
+            Place place = ALL.get(number);
+            Span span = place.open(0);
+            if (span != null) {
+                try {
+                    place.declare(span, values);
+                } catch (Throwable error) {
+                    span.fail(error);
+                    span.close();
+                    // The changed method will not get to release its hold.
+                    release();
+                    throw error;
+                }
+            }
+            return span;
+        } finally {
+            Allocations.release(held);
         }
-        return span;
     }
 
     /** For functions that can stop and go on. */
     public static Span enterAsync(int number, Object[] values) {
-        Place place = ALL.get(number);
-        Trace options = place.options;
-        if (options != null && (!options.size().isEmpty() || options.memoProbe() || options.key().length > 0
-                || options.track().length > 0)) {
-            throw place.wrong("size, memoProbe, and track need a function that returns without stopping; "
-                    + "use them on the normal functions it calls");
+        Local held = Allocations.hold();
+        try {
+            Place place = ALL.get(number);
+            Trace options = place.options;
+            if (options != null && (!options.size().isEmpty() || options.memoProbe() || options.key().length > 0
+                    || options.track().length > 0)) {
+                throw place.wrong("size, memoProbe, and track need a function that returns without stopping; "
+                        + "use them on the normal functions it calls");
+            }
+            Span span = place.open(Frame.ASYNC);
+            if (span != null && values != null) {
+                try {
+                    place.declare(span, values);
+                } catch (Throwable error) {
+                    release();
+                    throw error;
+                }
+            }
+            return span;
+        } finally {
+            Allocations.release(held);
         }
-        Span span = place.open(Frame.ASYNC);
-        if (span != null && values != null) {
-            place.declare(span, values);
-        }
-        return span;
     }
 
     public static void exit(Span span) {
-        if (span != null) {
-            span.close();
+        Local held = Allocations.hold();
+        try {
+            if (span != null) {
+                span.close();
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
     public static void exit(Object result, Span span) {
-        if (span != null) {
-            span.result(result);
-            span.close();
+        Local held = Allocations.hold();
+        try {
+            if (span != null) {
+                span.result(result);
+                span.close();
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
     public static void fail(Throwable error, Span span) {
-        if (span != null) {
-            span.fail(error);
-            span.close();
+        Local held = Allocations.hold();
+        try {
+            if (span != null) {
+                span.fail(error);
+                span.close();
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 

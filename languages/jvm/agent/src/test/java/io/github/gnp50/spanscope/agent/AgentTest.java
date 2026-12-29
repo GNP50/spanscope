@@ -236,4 +236,55 @@ class AgentTest {
         assertEquals("", outcome.output);
         assertTrue(outcome.counts().containsKey("main > unmarked > waits"), outcome.counts().toString());
     }
+
+    private static long bytesPerCall(Outcome outcome, String name) {
+        JsonObject chain = outcome.chain(name);
+        assertFalse(chain.has("alloc_unknown"), chain.toString());
+        return chain.get("alloc_bytes").getAsLong() / chain.get("count").getAsLong();
+    }
+
+    @Test
+    void countsWhatCallsAllocateWithoutItsOwn() throws Exception {
+        Outcome outcome = play("Allocating", "platform", "");
+        assertEquals("", outcome.output);
+        JsonObject capture = outcome.profile.getAsJsonObject("meta").getAsJsonObject("capture");
+        assertTrue(capture.get("alloc_bytes_tracked").getAsBoolean());
+        // Only bytes are counted: nothing may look like a measure of frees or peaks.
+        assertFalse(capture.has("heap_tracked"), capture.toString());
+        assertFalse(outcome.chain("Allocating.large").has("memory"));
+        // An array takes 16 bytes more than its length.
+        assertEquals((1 << 20) + 16, bytesPerCall(outcome, "Allocating.large"));
+        assertEquals(2 * 1016, bytesPerCall(outcome, "Allocating.parent"));
+        assertEquals(5016, bytesPerCall(outcome, "Allocating.child"));
+        assertEquals(0, bytesPerCall(outcome, "Allocating.nothing"));
+        // The arguments are read, compared and written by spanscope.
+        assertEquals(0, bytesPerCall(outcome, "Allocating.probed"));
+        assertEquals(0, bytesPerCall(outcome, "Allocating.tracked"));
+        // The array, and the one that Java makes to hand over the argument.
+        long block = bytesPerCall(outcome, "block");
+        assertTrue(block >= 10_016 && block < 10_100, "block " + block);
+    }
+
+    @Test
+    @EnabledForJreRange(min = JRE.JAVA_21)
+    void leavesOutWhatVirtualThreadsAllocate() throws Exception {
+        Outcome outcome = play("Allocating", "virtual", "");
+        assertEquals("", outcome.output);
+        JsonObject large = outcome.chain("Allocating.large");
+        assertTrue(large.get("alloc_unknown").getAsBoolean(), large.toString());
+        assertEquals(0, large.get("alloc_bytes").getAsLong());
+        // What runs on a platform thread is counted as ever.
+        assertEquals(2 * 1016, bytesPerCall(outcome, "Allocating.parent"));
+    }
+
+    @Test
+    void countsWhatCoroutinesAllocateOnEveryThread() throws Exception {
+        Outcome outcome = play("CoroutinesKt", "moving", "");
+        assertEquals("", outcome.output);
+        assertEquals((1 << 20) + 16, bytesPerCall(outcome, "fill"));
+        // Four arrays of 1 MB together, and what the coroutine itself needs. A pause of the
+        // machine can lose one of them, when a block ends before its caller has waited for it.
+        long hop = bytesPerCall(outcome, "hop");
+        assertTrue(hop > 980_000 && hop < 1_100_000, "hop " + hop);
+    }
 }

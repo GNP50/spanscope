@@ -20,6 +20,7 @@ suspend fun main(arguments: Array<String>) {
         "kinds" -> kinds()
         "flows" -> trace("flows", isRoot = true) { flows() }
         "unmarked" -> unmarked()
+        "moving" -> moving()
     }
 }
 

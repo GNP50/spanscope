@@ -3,6 +3,7 @@ package io.github.gnp50.spanscope.kotlin
 import io.github.gnp50.spanscope.Memo
 import io.github.gnp50.spanscope.Span
 import io.github.gnp50.spanscope.Spanscope
+import io.github.gnp50.spanscope.internal.Allocations
 import io.github.gnp50.spanscope.internal.Collector
 import io.github.gnp50.spanscope.internal.Data
 import io.github.gnp50.spanscope.internal.Fiber
@@ -66,13 +67,18 @@ public inline fun <T> root(name: String, vararg tags: String, block: (Span) -> T
 
 @PublishedApi
 internal fun open(name: String, isRoot: Boolean, vararg tags: String): Span {
-    if (Collector.isReady() && Data.isInFiber()) {
-        val site = Site.of(name, *tags)
-        if (site.isValid) {
-            return Span.open(site, if (isRoot) Frame.ASYNC or Frame.ROOT else Frame.ASYNC)
+    val held = Allocations.hold()
+    try {
+        if (Collector.isReady() && Data.isInFiber()) {
+            val site = Site.of(name, *tags)
+            if (site.isValid) {
+                return Span.open(site, if (isRoot) Frame.ASYNC or Frame.ROOT else Frame.ASYNC)
+            }
         }
+        return if (isRoot) Spanscope.root(name, *tags) else Spanscope.span(name, *tags)
+    } finally {
+        Allocations.release(held)
     }
-    return if (isRoot) Spanscope.root(name, *tags) else Spanscope.span(name, *tags)
 }
 
 /**

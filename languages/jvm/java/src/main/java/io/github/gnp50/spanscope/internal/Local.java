@@ -24,7 +24,7 @@ public final class Local {
     private static final ArrayDeque<Local> IDLE = new ArrayDeque<>();
     private static int chosen;
 
-    private final WeakReference<Thread> thread;
+    final WeakReference<Thread> thread;
     Recorder recorder;
     /** The sequence on the track of the recorder, 0 for the only one. */
     long stream;
@@ -32,6 +32,11 @@ public final class Local {
     Frame top;
     /** The coroutine that runs. */
     Fiber fiber;
+    /** Fields of {@link Allocations}. */
+    long counted;
+    int holds;
+    boolean hasCounted;
+    boolean isVirtual;
 
     private Local(Thread thread, Recorder recorder, long stream) {
         this.thread = new WeakReference<>(thread);
@@ -75,6 +80,7 @@ public final class Local {
         if (isVirtual(thread)) {
             // It gets its sequence at its first call.
             local = new Local(thread, null, 0);
+            local.isVirtual = true;
         } else {
             local = new Local(thread, new Recorder(thread.getName(), false), 0);
             synchronized (PLATFORM) {

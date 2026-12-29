@@ -120,34 +120,59 @@ public final class Data {
     }
 
     public static void size(Frame frame, long size) {
-        frame.event(KIND_SIZE, 0, Math.max(size, 0));
+        Local held = Allocations.hold();
+        try {
+            frame.event(KIND_SIZE, 0, Math.max(size, 0));
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     public static void metric(Frame frame, String name, double value) {
-        int id = Site.name(name);
-        if (id >= 0) {
-            frame.event(KIND_METRIC, id, Double.doubleToLongBits(value));
+        Local held = Allocations.hold();
+        try {
+            int id = Site.name(name);
+            if (id >= 0) {
+                frame.event(KIND_METRIC, id, Double.doubleToLongBits(value));
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
     public static void attribute(Frame frame, String name, String value) {
-        int id = Site.name(name);
-        if (id >= 0) {
-            text(frame, KIND_ATTRIBUTE, id, String.valueOf(value));
+        Local held = Allocations.hold();
+        try {
+            int id = Site.name(name);
+            if (id >= 0) {
+                text(frame, KIND_ATTRIBUTE, id, String.valueOf(value));
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
     public static void outcome(Frame frame, String value) {
-        text(frame, KIND_OUTCOME, 0, String.valueOf(value));
+        Local held = Allocations.hold();
+        try {
+            text(frame, KIND_OUTCOME, 0, String.valueOf(value));
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     /** Counts what happened in a cache. */
     public static void count(String cache, int operation, long amount) {
-        if (Collector.isReady()) {
-            int id = Site.name(cache);
-            if (id >= 0) {
-                Local.count(id, operation, amount);
+        Local held = Allocations.hold();
+        try {
+            if (Collector.isReady()) {
+                int id = Site.name(cache);
+                if (id >= 0) {
+                    Local.count(id, operation, amount);
+                }
             }
+        } finally {
+            Allocations.release(held);
         }
     }
 

@@ -26,16 +26,21 @@ public final class Fork {
 
     /** Announces work for the innermost open call, or returns null without one. */
     public static Fork begin() {
-        if (!Collector.isReady()) {
-            return null;
-        }
-        Local local = Local.current();
-        Frame parent = local.top();
-        if (parent == null) {
-            return null;
-        }
-        synchronized (local.recorder) {
-            return new Fork(parent, local);
+        Local held = Allocations.hold();
+        try {
+            if (!Collector.isReady()) {
+                return null;
+            }
+            Local local = Local.current();
+            Frame parent = local.top();
+            if (parent == null) {
+                return null;
+            }
+            synchronized (local.recorder) {
+                return new Fork(parent, local);
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
@@ -49,13 +54,18 @@ public final class Fork {
 
     /** Lets the calls of this thread belong to the call that asked for the work. */
     public Attachment attach() {
-        Attachment attachment = new Attachment();
-        Local local = Local.current();
-        attach(attachment, local, 0);
-        attachment.outside = local.top();
-        attachment.bottom = new Frame(parentId, attachment.outside);
-        local.top = attachment.bottom;
-        return attachment;
+        Local held = Allocations.hold();
+        try {
+            Attachment attachment = new Attachment();
+            Local local = Local.current();
+            attach(attachment, local, 0);
+            attachment.outside = local.top();
+            attachment.bottom = new Frame(parentId, attachment.outside);
+            local.top = attachment.bottom;
+            return attachment;
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     /** With `Frame.ASYNC` it comes and goes with the steps of a coroutine. */
@@ -82,11 +92,16 @@ public final class Fork {
 
     /** Ends the work, on the thread that did it, before anyone is told. */
     public void detach(Attachment attachment) {
-        Local local = attachment.local;
-        detach(attachment, local, true);
-        attachment.bottom.hasEnded = true;
-        local.top = attachment.outside;
-        local.release();
+        Local held = Allocations.hold();
+        try {
+            Local local = attachment.local;
+            detach(attachment, local, true);
+            attachment.bottom.hasEnded = true;
+            local.top = attachment.outside;
+            local.release();
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     void detach(Attachment attachment, Local local, boolean isLast) {
@@ -113,41 +128,51 @@ public final class Fork {
 
     /** The call has waited for the end of the work. */
     public void join() {
-        Local local = Local.current();
-        synchronized (this) {
-            if (isReleased || attached > 0) {
-                return;
+        Local held = Allocations.hold();
+        try {
+            Local local = Local.current();
+            synchronized (this) {
+                if (isReleased || attached > 0) {
+                    return;
+                }
+                isReleased = true;
             }
-            isReleased = true;
-        }
-        local.acquire();
-        Recorder recorder = local.recorder;
-        if (end != null && end != recorder) {
-            end.deliver(endGeneration);
-        }
-        synchronized (recorder) {
-            long now = Clock.now();
-            if (!parent.hasEnded) {
-                recorder.put(local.stream, KIND_JOIN, 0, id, parentId, now);
+            local.acquire();
+            Recorder recorder = local.recorder;
+            if (end != null && end != recorder) {
+                end.deliver(endGeneration);
             }
-            recorder.put(local.stream, KIND_RELEASE, 0, id, 0, now);
+            synchronized (recorder) {
+                long now = Clock.now();
+                if (!parent.hasEnded) {
+                    recorder.put(local.stream, KIND_JOIN, 0, id, parentId, now);
+                }
+                recorder.put(local.stream, KIND_RELEASE, 0, id, 0, now);
+            }
+            local.release();
+        } finally {
+            Allocations.release(held);
         }
-        local.release();
     }
 
     /** Nobody will wait for it, and it is done. */
     public void release() {
-        synchronized (this) {
-            if (isReleased || attached > 0) {
-                return;
+        Local held = Allocations.hold();
+        try {
+            synchronized (this) {
+                if (isReleased || attached > 0) {
+                    return;
+                }
+                isReleased = true;
             }
-            isReleased = true;
+            Local local = Local.current();
+            local.acquire();
+            synchronized (local.recorder) {
+                local.recorder.put(local.stream, KIND_RELEASE, 0, id, 0, Clock.now());
+            }
+            local.release();
+        } finally {
+            Allocations.release(held);
         }
-        Local local = Local.current();
-        local.acquire();
-        synchronized (local.recorder) {
-            local.recorder.put(local.stream, KIND_RELEASE, 0, id, 0, Clock.now());
-        }
-        local.release();
     }
 }

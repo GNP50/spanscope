@@ -1,7 +1,9 @@
 package io.github.gnp50.spanscope;
 
+import io.github.gnp50.spanscope.internal.Allocations;
 import io.github.gnp50.spanscope.internal.Data;
 import io.github.gnp50.spanscope.internal.Frame;
+import io.github.gnp50.spanscope.internal.Local;
 import io.github.gnp50.spanscope.internal.Site;
 import java.util.List;
 import java.util.stream.Stream;
@@ -29,9 +31,14 @@ public final class Span extends Frame implements AutoCloseable {
 
     /** For the other packages of spanscope. */
     public static Span open(Site site, int flags) {
-        Span span = new Span();
-        span.start(site, flags);
-        return span;
+        Local held = Allocations.hold();
+        try {
+            Span span = new Span();
+            span.start(site, flags);
+            return span;
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     private Data data() {
@@ -43,10 +50,15 @@ public final class Span extends Frame implements AutoCloseable {
 
     /** Tells how large the input is, to see how the time grows with it. */
     public Span size(long size) {
-        if (this != NONE) {
-            Data.size(this, size);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                Data.size(this, size);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /**
@@ -54,10 +66,15 @@ public final class Span extends Frame implements AutoCloseable {
      * the result depends on. With {@link #result} the results are compared as well.
      */
     public Span arguments(Object... values) {
-        if (this != NONE) {
-            data().arguments(this, values, false);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                data().arguments(this, values, false);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /**
@@ -65,66 +82,106 @@ public final class Span extends Frame implements AutoCloseable {
      * where they may hold passwords or personal data.
      */
     public Span shownArguments(Object... values) {
-        if (this != NONE) {
-            data().arguments(this, values, true);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                data().arguments(this, values, true);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /** Says what the call reads and writes, to see which calls could run at the same time. */
     public Span flow(Access... accesses) {
-        if (this != NONE) {
-            data().flow(this, Stream.of(accesses).map(access -> access.datum).toList());
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                data().flow(this, Stream.of(accesses).map(access -> access.datum).toList());
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /** For the other packages of spanscope. */
     public Span flow(List<Data.Datum> data) {
-        if (this != NONE) {
-            data().flow(this, data);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                data().flow(this, data);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /** Records whether the call changes this object, and which fields. */
     public Span track(Object object) {
-        if (this != NONE && object != null) {
-            data().track(this, object);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE && object != null) {
+                data().track(this, object);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /** Returns its argument, which is the result of the call. */
     public <T> T result(T value) {
-        if (this != NONE && data != null) {
-            data.result(value);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE && data != null) {
+                data.result(value);
+            }
+            return value;
+        } finally {
+            Allocations.release(held);
         }
-        return value;
     }
 
     /** Adds a number to the open runs. */
     public Span metric(String name, double value) {
-        if (this != NONE) {
-            Data.metric(this, name, value);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                Data.metric(this, name, value);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /** Adds a text to the open runs. */
     public Span attribute(String name, String value) {
-        if (this != NONE) {
-            Data.attribute(this, name, value);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                Data.attribute(this, name, value);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /** Says how the run ended. */
     public Span outcome(String value) {
-        if (this != NONE) {
-            Data.outcome(this, value);
+        Local held = Allocations.hold();
+        try {
+            if (this != NONE) {
+                Data.outcome(this, value);
+            }
+            return this;
+        } finally {
+            Allocations.release(held);
         }
-        return this;
     }
 
     /** The call ends with an exception. */
@@ -135,12 +192,17 @@ public final class Span extends Frame implements AutoCloseable {
     /** Ends the call, once. */
     @Override
     public void close() {
-        if (this == NONE || !isOpen()) {
-            return;
+        Local held = Allocations.hold();
+        try {
+            if (this == NONE || !isOpen()) {
+                return;
+            }
+            if (data != null) {
+                data.end(this, hasFailed);
+            }
+            end(hasFailed ? CANCELLED : 0);
+        } finally {
+            Allocations.release(held);
         }
-        if (data != null) {
-            data.end(this, hasFailed);
-        }
-        end(hasFailed ? CANCELLED : 0);
     }
 }

@@ -335,6 +335,9 @@ final class Transformer implements ClassFileTransformer {
             if (span < 0) {
                 span = newLocal(spanType());
             }
+            if (plan.readsArguments) {
+                call(PLACE.getInternalName(), "hold", "()V");
+            }
             push(plan.place);
             int parameters = getArgumentTypes().length;
             if (plan.readsArguments) {
@@ -353,6 +356,9 @@ final class Transformer implements ClassFileTransformer {
             } else {
                 call(PLACE.getInternalName(), "enter", (plan.readsArguments ? "(I[Ljava/lang/Object;)" : "(I)") + SPAN);
                 storeLocal(span);
+            }
+            if (plan.readsArguments) {
+                call(PLACE.getInternalName(), "release", "()V");
             }
             visitLabel(begin);
         }
@@ -391,6 +397,7 @@ final class Transformer implements ClassFileTransformer {
                 loadLocal(span);
                 call(SUSPENDED, "exit", "(Ljava/lang/Object;L" + SUSPENDED + ";)V");
             } else if (plan.readsResult && !result.equals(Type.VOID_TYPE)) {
+                call(PLACE.getInternalName(), "hold", "()V");
                 if (result.getSize() == 2) {
                     dup2();
                 } else {
@@ -399,6 +406,7 @@ final class Transformer implements ClassFileTransformer {
                 valueOf(result);
                 loadLocal(span);
                 call(PLACE.getInternalName(), "exit", "(Ljava/lang/Object;" + SPAN + ")V");
+                call(PLACE.getInternalName(), "release", "()V");
             } else {
                 loadLocal(span);
                 call(PLACE.getInternalName(), "exit", "(" + SPAN + ")V");

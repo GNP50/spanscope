@@ -1,9 +1,11 @@
 package io.github.gnp50.spanscope;
 
+import io.github.gnp50.spanscope.internal.Allocations;
 import io.github.gnp50.spanscope.internal.Collector;
 import io.github.gnp50.spanscope.internal.Data;
 import io.github.gnp50.spanscope.internal.Engine;
 import io.github.gnp50.spanscope.internal.Frame;
+import io.github.gnp50.spanscope.internal.Local;
 import io.github.gnp50.spanscope.internal.Site;
 import java.io.IOException;
 import java.util.concurrent.Callable;
@@ -33,11 +35,16 @@ public final class Spanscope {
     }
 
     private static Span open(String name, int flags, String... tags) {
-        if (!Collector.isReady()) {
-            return Span.NONE;
+        Local held = Allocations.hold();
+        try {
+            if (!Collector.isReady()) {
+                return Span.NONE;
+            }
+            Site site = Site.of(name, tags);
+            return site.isValid() ? Span.open(site, flags) : Span.NONE;
+        } finally {
+            Allocations.release(held);
         }
-        Site site = Site.of(name, tags);
-        return site.isValid() ? Span.open(site, flags) : Span.NONE;
     }
 
     /** Measures some work. A call that ends with an exception counts as cancelled. */

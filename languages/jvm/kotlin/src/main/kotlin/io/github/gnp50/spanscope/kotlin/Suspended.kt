@@ -1,6 +1,7 @@
 package io.github.gnp50.spanscope.kotlin
 
 import io.github.gnp50.spanscope.Span
+import io.github.gnp50.spanscope.internal.Allocations
 import io.github.gnp50.spanscope.internal.Collector
 import io.github.gnp50.spanscope.internal.Fiber
 import io.github.gnp50.spanscope.internal.Place
@@ -41,10 +42,15 @@ public class Suspended private constructor(
     }
 
     private fun end(result: Any?, error: Throwable?) {
-        val span = span ?: return
-        this.span = null
-        if (error != null) span.fail(error) else span.result(result)
-        span.close()
+        val held = Allocations.hold()
+        try {
+            val span = span ?: return
+            this.span = null
+            if (error != null) span.fail(error) else span.result(result)
+            span.close()
+        } finally {
+            Allocations.release(held)
+        }
     }
 
     private fun leave() {
@@ -57,27 +63,32 @@ public class Suspended private constructor(
         /** Called where the function begins, the first time and each time it goes on. */
         @JvmStatic
         public fun enter(number: Int, values: Array<Any?>?, continuation: Continuation<Any?>): Suspended? {
-            val known = Continuations.caller(continuation)
-            if (known is Suspended && known.number == number && !known.isRunning) {
-                known.isRunning = true
-                return known
-            }
-            if (!Collector.isReady()) {
-                return null
-            }
-            val call = Suspended(continuation, number)
-            if (continuation.context[SpanContext]?.fiber?.isHere != true) {
-                val fiber = Fiber.here()
-                call.own = continuation.context.withSpans(fiber)
-                call.outside = fiber.resume()
-            }
+            val held = Allocations.hold()
             try {
-                call.span = Place.enterAsync(number, values)
-            } catch (error: Throwable) {
-                call.leave()
-                throw error
+                val known = Continuations.caller(continuation)
+                if (known is Suspended && known.number == number && !known.isRunning) {
+                    known.isRunning = true
+                    return known
+                }
+                if (!Collector.isReady()) {
+                    return null
+                }
+                val call = Suspended(continuation, number)
+                if (continuation.context[SpanContext]?.fiber?.isHere != true) {
+                    val fiber = Fiber.here()
+                    call.own = continuation.context.withSpans(fiber)
+                    call.outside = fiber.resume()
+                }
+                try {
+                    call.span = Place.enterAsync(number, values)
+                } catch (error: Throwable) {
+                    call.leave()
+                    throw error
+                }
+                return call
+            } finally {
+                Allocations.release(held)
             }
-            return call
         }
 
         /** What the function gets as its continuation. */

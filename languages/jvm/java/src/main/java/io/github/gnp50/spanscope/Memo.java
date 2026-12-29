@@ -2,9 +2,11 @@ package io.github.gnp50.spanscope;
 
 import static java.util.Objects.requireNonNull;
 
+import io.github.gnp50.spanscope.internal.Allocations;
 import io.github.gnp50.spanscope.internal.Data;
 import io.github.gnp50.spanscope.internal.Encoder;
 import io.github.gnp50.spanscope.internal.Frame;
+import io.github.gnp50.spanscope.internal.Local;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Objects;
@@ -146,14 +148,22 @@ public final class Memo<T> {
             tell("bypass");
             return work.compute();
         }
-        byte[] encoded = Encoder.key(key);
-        if (encoded == null) {
-            throw new IllegalArgumentException(options.name
-                    + ": a part of the key cannot be compared by its content. "
-                    + "Name only what the result depends on");
+        Local held = Allocations.hold();
+        byte[] encoded;
+        ByteBuffer known;
+        Stored<T> found;
+        try {
+            encoded = Encoder.key(key);
+            if (encoded == null) {
+                throw new IllegalArgumentException(options.name
+                        + ": a part of the key cannot be compared by its content. "
+                        + "Name only what the result depends on");
+            }
+            known = ByteBuffer.wrap(encoded);
+            found = results.get(known);
+        } finally {
+            Allocations.release(held);
         }
-        ByteBuffer known = ByteBuffer.wrap(encoded);
-        Stored<T> found = results.get(known);
         if (found != null) {
             count(HIT, 1);
             tell("hit");
@@ -170,60 +180,80 @@ public final class Memo<T> {
     }
 
     private void verify(Object stored, Object again) {
-        byte[] first = Encoder.key(stored);
-        boolean isSame = first == null ? Objects.equals(stored, again) : Arrays.equals(first, Encoder.key(again));
-        if (!isSame) {
-            count(VERIFY_FAILURE, 1);
-            throw new VerifyError(options.name);
+        Local held = Allocations.hold();
+        try {
+            byte[] first = Encoder.key(stored);
+            boolean isSame = first == null ? Objects.equals(stored, again) : Arrays.equals(first, Encoder.key(again));
+            if (!isSame) {
+                count(VERIFY_FAILURE, 1);
+                throw new VerifyError(options.name);
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
     private T insert(ByteBuffer key, T result) {
-        long size = 0;
-        if (options.maxBytes != Long.MAX_VALUE) {
-            byte[] content = Encoder.key(result);
-            size = key.capacity() + (content == null ? 64 : content.length);
-        }
-        long dropped = 0;
-        long entries;
-        synchronized (this) {
-            Stored<T> known = results.get(key);
-            if (known != null) {
-                // Another thread was faster. Everybody gets the same object.
-                return known.result;
+        Local held = Allocations.hold();
+        try {
+            long size = 0;
+            if (options.maxBytes != Long.MAX_VALUE) {
+                byte[] content = Encoder.key(result);
+                size = key.capacity() + (content == null ? 64 : content.length);
             }
-            if (results.size() >= options.maxEntries || bytes + size > options.maxBytes) {
-                if (!options.isClearing || size > options.maxBytes || options.maxEntries == 0) {
-                    return result;
+            long dropped = 0;
+            long entries;
+            synchronized (this) {
+                Stored<T> known = results.get(key);
+                if (known != null) {
+                    // Another thread was faster. Everybody gets the same object.
+                    return known.result;
                 }
-                dropped = results.size();
-                results.clear();
-                bytes = 0;
+                if (results.size() >= options.maxEntries || bytes + size > options.maxBytes) {
+                    if (!options.isClearing || size > options.maxBytes || options.maxEntries == 0) {
+                        return result;
+                    }
+                    dropped = results.size();
+                    results.clear();
+                    bytes = 0;
+                }
+                results.put(key, new Stored<>(result, size));
+                bytes += size;
+                entries = results.size();
+                size = bytes;
             }
-            results.put(key, new Stored<>(result, size));
-            bytes += size;
-            entries = results.size();
-            size = bytes;
+            if (dropped > 0) {
+                count(EVICTION, dropped);
+            }
+            count(INSERT, 1);
+            Data.count(options.name, ENTRIES, entries);
+            Data.count(options.name, BYTES, size);
+            return result;
+        } finally {
+            Allocations.release(held);
         }
-        if (dropped > 0) {
-            count(EVICTION, dropped);
-        }
-        count(INSERT, 1);
-        Data.count(options.name, ENTRIES, entries);
-        Data.count(options.name, BYTES, size);
-        return result;
     }
 
     private void count(int operation, long amount) {
-        counts.addAndGet(operation, amount);
-        Data.count(options.name, operation, amount);
+        Local held = Allocations.hold();
+        try {
+            counts.addAndGet(operation, amount);
+            Data.count(options.name, operation, amount);
+        } finally {
+            Allocations.release(held);
+        }
     }
 
     /** Tells the run whether it needed the function. */
     private void tell(String what) {
-        Frame frame = Data.innermost();
-        if (frame != null) {
-            Data.attribute(frame, "memo." + options.name, what);
+        Local held = Allocations.hold();
+        try {
+            Frame frame = Data.innermost();
+            if (frame != null) {
+                Data.attribute(frame, "memo." + options.name, what);
+            }
+        } finally {
+            Allocations.release(held);
         }
     }
 
