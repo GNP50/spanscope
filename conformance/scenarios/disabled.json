@@ -1,0 +1,10 @@
+{
+ "program": "Collection is switched off. `run` has a size, compares arguments, and sets a metric; it adds up `square` of 1 to 10, which declares its data and is cached. The program prints the sum.",
+ "environment": {
+  "SPANSCOPE_ENABLED": "0"
+ },
+ "output": [
+  "385"
+ ],
+ "profile": null
+}

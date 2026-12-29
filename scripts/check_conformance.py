@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Run the scenarios of `conformance/` and compare their profiles with the reference.
+
+    scripts/check_conformance.py [--write] [--scenario NAME] [language ...]
+
+The reference is the Rust program: `--write` stores its profiles in the scenarios. All
+programs run on a clock that only they advance, so apart from what names the run and the
+language, the profiles must be identical. The exceptions of a language are listed with
+their reasons in `conformance/languages/<language>.json`.
+"""
+import argparse
+import difflib
+import fnmatch
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+FOLDER = ROOT / "conformance"
+TEXTS = json.loads((ROOT / "spanscope-core/src/languages.json").read_text(encoding="utf-8"))
+
+
+def cargo(*features):
+    """Builds the reference program and returns its path."""
+    target = ROOT / "target/conformance" / ("off" if features else "on")
+    environment = {**os.environ, "RUSTFLAGS": "--cfg spanscope_fake_clock"}
+    subprocess.run(["cargo", "build", "--release", "--quiet", "--locked", "--target-dir", target,
+                    *features], cwd=FOLDER / "rust", env=environment, check=True)
+    name = "spanscope-conformance" + (".exe" if os.name == "nt" else "")
+    return [str(target / "release" / name)]
+
+
+def rust(scenario):
+    # Rust switches collection off when it compiles.
+    return cargo("--no-default-features") if scenario == "disabled" else cargo()
+
+
+# Language: the command that plays a scenario, whose name is appended.
+PROGRAMS = {
+    "rust": rust,
+}
+
+
+def neutral_text(text, language):
+    """Replaces what the advice says differently in each language."""
+    texts = {**TEXTS["other"], **TEXTS[language]}
+    for advice in texts.get("overlap", {}).values():
+        text = text.replace(f" {advice}", "")
+    words = {**texts, "hidden": ", ".join(texts["hidden"])}
+    for key in ("hidden", "contention", "purity", "memo_probe_result", "flow", "trace"):
+        text = text.replace(words[key], f"{{{key}}}")
+    return text
+
+
+def neutral(profile, language):
+    """Leaves only what must be the same everywhere."""
+    meta = profile["meta"]
+    for key in ("program", "started_at", "host", "features", "build", "runtime"):
+        meta.pop(key, None)
+    for span in profile["spans"]:
+        del span["file"], span["line"]
+    # Labels in order of appearance: which values are equal matters, not their hashes.
+    labels = {root["uid"]: f"run {number}" for number, root in enumerate(profile["roots"])}
+    prints = {}
+
+    def walk(value):
+        if isinstance(value, dict):
+            return {key: found for key, item in value.items()
+                    if (found := entry(key, item)) is not DROPPED}
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        return labels.get(value, value) if isinstance(value, str) else value
+
+    def entry(key, item):
+        if key in ("file", "line"):
+            return DROPPED
+        if key == "fingerprint" and isinstance(item, str):
+            return prints.setdefault(item, f"value {len(prints)}")
+        # Names of types, as in `Vec<f64>` and `list`.
+        if key in ("type_name", "label"):
+            return DROPPED
+        if key in ("explanation", "title"):
+            return neutral_text(item, language)
+        return walk(item)
+
+    profile = walk(profile)
+    for cache in (profile.get("memo") or {}).get("functions", []):
+        # What the values occupy in the memory of the language.
+        del cache["bytes"]
+    for kind in (profile.get("objects") or {}).get("types", []):
+        kind["name"] = re.split(r"[.:]+", kind["name"])[-1]
+    return profile
+
+
+DROPPED = object()
+
+
+def leaves(value, path=""):
+    """Flat `path: value` lines."""
+    if isinstance(value, dict) and value:
+        for key in sorted(value):
+            yield from leaves(value[key], f"{path}.{key}" if path else key)
+    elif isinstance(value, list) and value:
+        for number, item in enumerate(value):
+            yield from leaves(item, f"{path}[{number}]")
+    else:
+        yield path, json.dumps(value, ensure_ascii=False)
+
+
+def play(language, name, scenario):
+    """Returns the output and the neutral profile, or `None` if there is none."""
+    with tempfile.TemporaryDirectory() as folder:
+        output = Path(folder) / "profile.json"
+        environment = {key: value for key, value in os.environ.items()
+                       if not key.startswith("SPANSCOPE_")}
+        environment.update(scenario.get("environment", {}))
+        environment.update(SPANSCOPE_OUTPUT=str(output), SPANSCOPE_FAKE_CLOCK="1")
+        run = subprocess.run([*PROGRAMS[language](name), name], cwd=ROOT, env=environment,
+                             capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if run.returncode != 0:
+            raise RuntimeError(f"exit code {run.returncode}\n{run.stderr}")
+        profile = None
+        if output.exists():
+            profile = neutral(json.loads(output.read_text(encoding="utf-8")), language)
+        return run.stdout.split(), profile
+
+
+def compare(expected, found, exceptions):
+    """The differences that no exception allows, and the exceptions that allowed one."""
+    used = set()
+
+    def allowed(path):
+        plain = re.sub(r"\[\d+\]", "[]", path)
+        for position, exception in enumerate(exceptions):
+            if any(fnmatch.fnmatchcase(plain, pattern.replace("[]", "[[]]"))
+                   for pattern in exception["paths"]):
+                return position
+        return None
+
+    lines = []
+    for side in (expected, found):
+        lines.append([f"{path} = {value}" for path, value in leaves(side)])
+    differences = [line for line in difflib.unified_diff(*lines, "expected", "found", lineterm="", n=0)
+                   if line[:1] in "+-" and line[:3] not in ("+++", "---")]
+    rest = []
+    for line in differences:
+        position = allowed(line[1:].split(" = ", 1)[0])
+        if position is None:
+            rest.append(line)
+        else:
+            used.add(position)
+    return rest, used
+
+
+def check_the_check():
+    """A changed count and a missing insight must not pass."""
+    expected = {"insights": ["memo.candidate"], "count": 3}
+    for found in ({**expected, "count": 4}, {**expected, "insights": []}):
+        assert compare(expected, found, [])[0], found
+    exception = {"paths": ["count"]}
+    assert compare(expected, {**expected, "count": 4}, [exception]) == ([], {0})
+    assert compare(expected, {**expected, "insights": []}, [exception])[0]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--write", action="store_true", help="store what the reference does")
+    parser.add_argument("--scenario", action="append")
+    parser.add_argument("languages", nargs="*", metavar="language")
+    options = parser.parse_args()
+    paths = sorted((FOLDER / "scenarios").glob("*.json"))
+    if options.scenario:
+        paths = [path for path in paths if path.stem in options.scenario]
+    assert paths, "no such scenario"
+    if options.write:
+        for path in paths:
+            scenario = json.loads(path.read_text(encoding="utf-8"))
+            scenario["output"], scenario["profile"] = play("rust", path.stem, scenario)
+            text = json.dumps(scenario, ensure_ascii=False, indent=1, sort_keys=False)
+            path.write_text(text + "\n", encoding="utf-8", newline="\n")
+        print(f"wrote {len(paths)} scenarios")
+        return
+    check_the_check()
+    failed = 0
+    for language in options.languages or PROGRAMS:
+        about = json.loads((FOLDER / "languages" / f"{language}.json").read_text(encoding="utf-8"))
+        for path in paths:
+            scenario = json.loads(path.read_text(encoding="utf-8"))
+            exceptions = [exception for exception in about["differences"]
+                          if path.stem in exception["scenarios"] or "*" in exception["scenarios"]]
+            try:
+                output, profile = play(language, path.stem, scenario)
+                rest, used = compare({"output": scenario["output"], "profile": scenario["profile"]},
+                                     {"output": output, "profile": profile}, exceptions)
+            except (RuntimeError, subprocess.SubprocessError, ValueError) as error:
+                rest, used = [str(error)], set()
+            else:
+                # An exception that is not needed hides the next real difference.
+                rest += [f"needless exception: {exception['reason']}"
+                         for position, exception in enumerate(exceptions)
+                         if position not in used and "*" not in exception["scenarios"]]
+            failed += bool(rest)
+            print(f"{language} {path.stem}: {'FAILED' if rest else 'ok'}")
+            for line in rest[:40]:
+                print(f"    {line}")
+            if len(rest) > 40:
+                print(f"    and {len(rest) - 40} more lines")
+    if failed:
+        sys.exit(f"{failed} scenarios failed")
+
+
+if __name__ == "__main__":
+    main()

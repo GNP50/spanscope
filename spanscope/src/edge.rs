@@ -4,16 +4,39 @@
 use spanscope_core::config::{ConfigError, Platform};
 use spanscope_core::host::{install, Edge, Host};
 use spanscope_core::runtime::{self as engine, Cost, Reading};
+#[cfg(spanscope_fake_clock)]
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
+#[cfg(not(spanscope_fake_clock))]
 use std::time::Instant;
 
+#[cfg(not(spanscope_fake_clock))]
 static START: OnceLock<Instant> = OnceLock::new();
 
 /// Nanoseconds since the first use of the profiler.
+#[cfg(not(spanscope_fake_clock))]
 #[inline]
 pub(crate) fn now() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+#[cfg(spanscope_fake_clock)]
+pub(crate) fn now() -> u64 {
+    clock::NOW.load(Ordering::Relaxed)
+}
+
+/// The clock of the programs in `conformance/`: time passes only when they say so.
+#[cfg(spanscope_fake_clock)]
+pub mod clock {
+    use super::{AtomicU64, Ordering};
+
+    pub(super) static NOW: AtomicU64 = AtomicU64::new(0);
+
+    /// Lets time pass.
+    pub fn advance(nanoseconds: u64) {
+        NOW.fetch_add(nanoseconds, Ordering::Relaxed);
+    }
 }
 
 /// The calls of one thread.
@@ -114,7 +137,10 @@ fn resume(paused: u8) {
 }
 
 /// The clock and the processor time of all threads of the process so far.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    not(spanscope_fake_clock)
+))]
 fn processor() -> Option<Reading> {
     let mut time = libc::timespec {
         tv_sec: 0,
@@ -128,7 +154,10 @@ fn processor() -> Option<Reading> {
     })
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(any(
+    not(any(target_os = "linux", target_os = "macos")),
+    spanscope_fake_clock
+))]
 fn processor() -> Option<Reading> {
     None
 }

@@ -58,6 +58,8 @@ pub mod config;
 mod dataflow;
 #[cfg(feature = "enabled")]
 mod edge;
+#[cfg(all(feature = "enabled", spanscope_fake_clock))]
+pub use edge::clock;
 #[cfg(feature = "enabled")]
 pub mod export;
 #[cfg(feature = "io-tracker")]

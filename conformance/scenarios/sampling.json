@@ -1,0 +1,129 @@
+{
+ "program": "40 runs with a sample rate of 0. `run` is a root: 10 ns, `inside`. `inside`: 10 ns.",
+ "environment": {
+  "SPANSCOPE_SAMPLE_RATE": "0"
+ },
+ "output": [],
+ "profile": {
+  "schema_version": 1,
+  "meta": {
+   "version": null,
+   "git_sha": null,
+   "duration_ns": 800,
+   "threads": 1,
+   "capture": {
+    "sample_rate": 0.0,
+    "sampled_out_roots": 40,
+    "evicted_roots": 0,
+    "dropped_records": 0,
+    "snapshot_complete": true,
+    "pending_threads": [],
+    "rss_supported": false
+   }
+  },
+  "spans": [],
+  "chains": [],
+  "graph": {
+   "nodes": [],
+   "edges": []
+  },
+  "roots": [],
+  "threads": [
+   {
+    "id": 0,
+    "name": "main",
+    "busy_ns": 0,
+    "exited": false
+   }
+  ],
+  "analysis": {
+   "status": "insufficient_data",
+   "insights": [],
+   "sections": {
+    "anomalies": {
+     "status": "insufficient_data",
+     "explanation": "Outlier detection needs at least 8 runs in a group.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "changepoints": {
+     "status": "insufficient_data",
+     "explanation": "Changepoint detection needs at least 10 runs.",
+     "data": {
+      "algorithm": "binary-segmentation-v1"
+     }
+    },
+    "clusters": {
+     "status": "insufficient_data",
+     "explanation": "Clustering needs at least 8 retained runs; 0 were available.",
+     "data": {
+      "algorithm": "kmeans-v1"
+     }
+    },
+    "complexity": {
+     "status": "insufficient_data",
+     "explanation": "Growth fits need a numeric root metric with at least 8 runs and 4 distinct values above 1.",
+     "data": {
+      "algorithm": "least-squares-growth-v1"
+     }
+    },
+    "cores": {
+     "status": "skipped",
+     "explanation": "This needs a completed root on Linux or macOS.",
+     "data": {
+      "algorithm": "process-cpu-time-v1"
+     }
+    },
+    "deterministic_diagnostics": {
+     "status": "insufficient_data",
+     "explanation": "No observed chains were available for deterministic diagnostics.",
+     "data": {
+      "algorithm": "deterministic-v1"
+     }
+    },
+    "object_churn": {
+     "status": "skipped",
+     "explanation": "No object-tracking data in this profile.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "parallelism": {
+     "status": "insufficient_data",
+     "explanation": "No retained root ran a function with {flow}.",
+     "data": {
+      "algorithm": "declared-data-flow-v1",
+      "blind_spots": [
+       "global variables",
+       "thread_local! state",
+       "interior mutability",
+       "I/O",
+       "code without a flow declaration",
+       "locks, allocator, and cache contention"
+      ],
+      "cores": [
+       2,
+       4,
+       8,
+       16
+      ],
+      "groups": [],
+      "groups_omitted": 0,
+      "pairs": [],
+      "pairs_omitted": 0,
+      "roots": [],
+      "roots_omitted": 0,
+      "runs": {
+       "analysed": 0,
+       "released": 0,
+       "truncated": 0,
+       "with_flow": 0
+      },
+      "upper_bound": true
+     }
+    }
+   }
+  }
+ }
+}

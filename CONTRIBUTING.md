@@ -87,6 +87,32 @@ The workspace denies `missing_docs` and `unsafe_code`: every public item needs r
 exception, because every C entry point is unsafe; there each `unsafe` block needs the comment.
 Its tests compile C programs with the system compiler (`CC` and `CXX` override it).
 
+## Conformance
+
+The same annotations must give the same profile in every language. `conformance/scenarios/`
+holds one small program per file: what it does in words, and the profile that the Rust
+version in `conformance/rust/` gives. Time passes only when a program says so, so the
+profiles can be compared exactly:
+
+```sh
+python3 scripts/check_conformance.py            # every language
+python3 scripts/check_conformance.py python     # one of them
+```
+
+To add a scenario, describe it in a new file as `{"program": "…"}`, write it in every
+language, and store the reference with `--write --scenario NAME`. Read the stored profile:
+it is what every language will have to reproduce. `--write` is also needed when the engine
+changes a profile on purpose.
+
+To add a language, write its scenarios in `conformance/<language>/`, name the command that
+runs them in `scripts/check_conformance.py`, and list in
+`conformance/languages/<language>.json` what the language cannot do, with the reason. The
+events that a package sends are described in [docs/events.md](docs/events.md), and
+`conformance/values.json` holds the encoded values to test against. Then add the numbers of
+the format to `scripts/generate_wire.py`, the generated code to
+`scripts/generate_bindings.py`, and the texts of the advice to
+`spanscope-core/src/languages.json`.
+
 ## Pull requests
 
 - Keep each pull request focused on one change; add or update tests with it. A bug fix comes

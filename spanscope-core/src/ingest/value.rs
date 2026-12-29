@@ -21,8 +21,9 @@ pub enum Value<'a> {
     Float(u64),
     Text(&'a str),
     Bytes(&'a [u8]),
-    /// Lists and tuples.
     List(Vec<Value<'a>>),
+    /// A fixed number of values.
+    Tuple(Vec<Value<'a>>),
     /// Each item with its encoding.
     Set(Vec<&'a [u8]>),
     /// The encoding of each key, and its value.
@@ -82,6 +83,14 @@ impl<'a> Reader<'a> {
         Some((&before[..before.len() - self.rest.len()], value))
     }
 
+    fn values(&mut self, depth: usize) -> Option<Vec<Value<'a>>> {
+        let mut items = Vec::new();
+        for _ in 0..self.count()? {
+            items.push(self.value(depth + 1)?);
+        }
+        Some(items)
+    }
+
     fn value(&mut self, depth: usize) -> Option<Value<'a>> {
         if depth > MAX_DEPTH {
             return None;
@@ -94,13 +103,8 @@ impl<'a> Reader<'a> {
             tag::FLOAT => Value::Float(self.eight()?),
             tag::TEXT => Value::Text(self.text()?),
             tag::BYTES => Value::Bytes(self.data()?),
-            tag::LIST | tag::TUPLE => {
-                let mut items = Vec::new();
-                for _ in 0..self.count()? {
-                    items.push(self.value(depth + 1)?);
-                }
-                Value::List(items)
-            }
+            tag::LIST => Value::List(self.values(depth)?),
+            tag::TUPLE => Value::Tuple(self.values(depth)?),
             tag::SET => {
                 let mut items = Vec::new();
                 for _ in 0..self.count()? {
@@ -163,7 +167,7 @@ impl<'a> Value<'a> {
     pub fn is_unobservable(&self) -> bool {
         match self {
             Value::Unobservable => true,
-            Value::List(items) => items.iter().any(Value::is_unobservable),
+            Value::List(items) | Value::Tuple(items) => items.iter().any(Value::is_unobservable),
             Value::Map(entries) => entries.iter().any(|(_, value)| value.is_unobservable()),
             Value::Object { fields, .. } => fields.iter().any(|(_, value)| value.is_unobservable()),
             _ => false,
@@ -180,9 +184,13 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Feeds the data of the value, without tags and lengths, which would make even
-    /// a zero look telling. Numbers take at least eight bytes, like in Rust.
+    /// Feeds the data of the value as the `Hash` of the same Rust value would, so that
+    /// a datum looks as telling in every language: numbers take eight bytes, and only
+    /// what can grow has a length.
     pub fn data(&self, sink: &mut impl Hasher) {
+        let length = |sink: &mut _, length: usize| {
+            Hasher::write(sink, &(length as u64).to_le_bytes());
+        };
         match self {
             Value::Null | Value::Unobservable | Value::Address(_) => {}
             Value::Bool(value) => sink.write(&[u8::from(*value)]),
@@ -191,10 +199,21 @@ impl<'a> Value<'a> {
                 None => sink.write(bytes),
             },
             Value::Float(bits) => sink.write(&bits.to_le_bytes()),
-            Value::Text(text) => sink.write(text.as_bytes()),
-            Value::Bytes(bytes) | Value::Buffer { bytes, .. } => sink.write(bytes),
-            Value::List(items) => items.iter().for_each(|item| item.data(sink)),
+            Value::Text(text) => {
+                sink.write(text.as_bytes());
+                sink.write(&[0xff]);
+            }
+            Value::Bytes(bytes) | Value::Buffer { bytes, .. } => {
+                length(sink, bytes.len());
+                sink.write(bytes);
+            }
+            Value::List(items) => {
+                length(sink, items.len());
+                items.iter().for_each(|item| item.data(sink));
+            }
+            Value::Tuple(items) => items.iter().for_each(|item| item.data(sink)),
             Value::Set(items) => {
+                length(sink, items.len());
                 for item in items {
                     if let Some(item) = Value::decode(item) {
                         item.data(sink);
@@ -202,6 +221,7 @@ impl<'a> Value<'a> {
                 }
             }
             Value::Map(entries) => {
+                length(sink, entries.len());
                 for (key, value) in entries {
                     if let Some(key) = Value::decode(key) {
                         key.data(sink);

@@ -774,7 +774,7 @@ impl TrackNode {
                     children,
                 }
             }
-            Value::List(items) => {
+            Value::List(items) | Value::Tuple(items) => {
                 for (index, item) in items.iter().enumerate() {
                     add(&mut state, Segment::Index(index), Self::from_value(item)?);
                 }

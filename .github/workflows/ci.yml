@@ -60,6 +60,10 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - run: python scripts/check_contract.py
       - run: python scripts/check_packages.py
+      - run: python scripts/generate_wire.py --check
+      - run: python scripts/generate_bindings.py --check
+      - run: python scripts/check_ffi.py
+      - run: python scripts/check_conformance.py rust
       - run: cargo install cargo-expand --version 1.0.118 --locked
       - run: python scripts/check_disabled_expansion.py
 

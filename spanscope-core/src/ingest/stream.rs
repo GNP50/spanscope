@@ -744,7 +744,7 @@ fn find_objects(value: &Value<'_>, found: &mut Vec<Object>) -> Option<()> {
                 find_objects(field, found)?;
             }
         }
-        Value::List(items) => {
+        Value::List(items) | Value::Tuple(items) => {
             for item in items {
                 find_objects(item, found)?;
             }
