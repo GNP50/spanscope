@@ -11,5 +11,5 @@ package spanscope_ffi
 // #cgo darwin,arm64 LDFLAGS: ${SRCDIR}/../../lib/darwin-arm64/libspanscope_ffi.a
 // #cgo darwin LDFLAGS: -liconv
 // #cgo windows,amd64 LDFLAGS: ${SRCDIR}/../../lib/windows-amd64/libspanscope_ffi.a
-// #cgo windows LDFLAGS: -lntdll -luserenv -lws2_32 -ldbghelp -lkernel32
+// #cgo windows LDFLAGS: -lntdll -luserenv -lws2_32 -ldbghelp -lkernel32 -lsynchronization
 import "C"
