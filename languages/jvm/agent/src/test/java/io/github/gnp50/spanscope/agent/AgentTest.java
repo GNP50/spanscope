@@ -160,6 +160,33 @@ class AgentTest {
         assertTrue(Arrays.asList(folder.toFile().list()).contains("profile.json"));
     }
 
+    /** Starts a program as "run" does, and checks that its main, and nothing else, is a run. */
+    private void isOneRun(String type, String chain, String... options) throws Exception {
+        List<String> command = new ArrayList<>(List.of(JAVA, "-jar", AGENT, "run", "-o", "profile.json",
+                "-include", "programs.*"));
+        command.addAll(List.of(options));
+        command.addAll(List.of("-cp", System.getProperty("java.class.path"), "programs." + type));
+        Outcome outcome = start(Map.of(), command.toArray(String[]::new));
+        assertEquals("", outcome.output);
+        assertEquals(1, outcome.counts().get(chain), outcome.counts().toString());
+        assertEquals(1, outcome.profile.getAsJsonArray("roots").size(), outcome.profile.toString());
+    }
+
+    @Test
+    void makesAKotlinMainARun() throws Exception {
+        isOneRun("PlainMainKt", "main > Programs.plain");
+        isOneRun("ArgumentsMainKt", "main > Programs.plain");
+        isOneRun("SuspendMainKt", "main > Programs.plain");
+    }
+
+    @Test
+    @EnabledForJreRange(min = JRE.JAVA_21)
+    void makesAMainWithoutArgumentsARun() throws Exception {
+        isOneRun("StaticMain", "StaticMain.main > StaticMain.Other.main > Programs.plain", "--enable-preview");
+        isOneRun("InstanceMain", "InstanceBase.main > InstanceMain.Other.main > Programs.plain",
+                "--enable-preview");
+    }
+
     @Test
     void followsCoroutines() throws Exception {
         Outcome outcome = play("CoroutinesKt", "dispatchers", "");

@@ -4,6 +4,8 @@ import io.github.gnp50.spanscope.Trace;
 import io.github.gnp50.spanscope.internal.Collector;
 import io.github.gnp50.spanscope.internal.Place;
 import io.github.gnp50.spanscope.internal.Site;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -14,6 +16,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.Attributes;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -150,14 +155,75 @@ final class Transformer implements ClassFileTransformer {
             }
             return null;
         }
-        boolean isMain = method.name.equals("main") && method.desc.startsWith("([Ljava/lang/String;" + (isSuspending ? CONTINUATION : ")V"))
-                && (method.access & Opcodes.ACC_STATIC) != 0;
+        boolean isMain = method.name.equals("main") && isEntry(loader, type, method);
         String name = options != null && !options.name().isEmpty() ? options.name()
                 : displayName(type.name, method.name);
         int place = Place.add(name, Site.file(type.name.replace('/', '.'), type.sourceFile), line(method), options,
                 options != null ? options.root() : isMain, parameters(method, isSuspending));
         return new Plan(place, options != null, Place.readsArguments(options), Place.readsResult(options),
                 isSuspending);
+    }
+
+    /** Whether a method with the name main is where a program begins. */
+    private static boolean isEntry(ClassLoader loader, ClassNode type, MethodNode method) {
+        boolean isStatic = (method.access & Opcodes.ACC_STATIC) != 0;
+        if (isStatic && (method.desc.startsWith("([Ljava/lang/String;)V")
+                || method.desc.startsWith("([Ljava/lang/String;" + CONTINUATION))) {
+            return true;
+        }
+        // For a Kotlin main without arguments, the compiler adds the main that Java wants.
+        if (isStatic && (method.desc.equals("()V") || method.desc.equals("(" + CONTINUATION + ")Ljava/lang/Object;"))
+                && type.methods.stream().anyMatch(other -> other.name.equals("main")
+                        && other.desc.equals("([Ljava/lang/String;)V") && (other.access & Opcodes.ACC_SYNTHETIC) != 0)) {
+            return true;
+        }
+        // Since Java 21, a main may have no arguments or need an object. Only that of the started class counts.
+        return (type.name + method.desc).equals(launched(loader));
+    }
+
+    /** The class and descriptor of the main that java calls, or null. */
+    private static String launched(ClassLoader loader) {
+        String start = startedClass();
+        for (String descriptor : new String[] {"([Ljava/lang/String;)V", "()V"}) {
+            // It may come from a class above the started one.
+            for (String name = start; name != null && !isForeign(name);) {
+                try (InputStream code = loader.getResourceAsStream(name + ".class")) {
+                    if (code == null) {
+                        break;
+                    }
+                    ClassNode type = new ClassNode();
+                    new ClassReader(code).accept(type, ClassReader.SKIP_CODE);
+                    if (type.methods.stream().anyMatch(method -> method.name.equals("main")
+                            && method.desc.equals(descriptor)
+                            && (method.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) == 0)) {
+                        return name + descriptor;
+                    }
+                    name = type.superName;
+                } catch (IOException error) {
+                    break;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The class that java was started with, with slashes, or null. */
+    private static String startedClass() {
+        String name = System.getProperty("jdk.module.main.class");
+        String command = System.getProperty("sun.java.command", "");
+        String path = System.getProperty("java.class.path", "");
+        if (name == null && path.endsWith(".jar") && command.startsWith(path)) {
+            // java -jar: the manifest names it.
+            try (JarFile jar = new JarFile(path)) {
+                Manifest manifest = jar.getManifest();
+                name = manifest == null ? null : manifest.getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
+            } catch (IOException error) {
+                return null;
+            }
+        } else if (name == null) {
+            name = command.split(" ", 2)[0];
+        }
+        return name == null || name.isEmpty() ? null : name.trim().replace('.', '/');
     }
 
     private static String displayName(String type, String method) {
