@@ -6,8 +6,9 @@ sidebar:
 ---
 
 ```sh
-spanscope report PROFILE... [options]    # Python
-cargo spanscope PROFILE... [options]     # Rust and C
+spanscope report PROFILE... [options]      # Python
+npx spanscope report PROFILE... [options]  # JavaScript
+cargo spanscope PROFILE... [options]       # Rust and C
 ```
 
 It is the same program, and it opens profiles of every language.

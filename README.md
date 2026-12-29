@@ -2,7 +2,7 @@
 
 [![GitHub stars](https://img.shields.io/github/stars/GNP50/spanscope?style=social)](https://github.com/GNP50/spanscope/stargazers)
 
-**A profiler for Rust, Python, and C that suggests what to change, not only where the time goes.** Mark the functions you care about, run your program, and open an offline HTML report. It points to calls you could cache, calls that look independent enough to run in parallel, and functions whose time grows quadratically.
+**A profiler for Rust, Python, JavaScript, and C that suggests what to change, not only where the time goes.** Mark the functions you care about, run your program, and open an offline HTML report. It points to calls you could cache, calls that look independent enough to run in parallel, and functions whose time grows quadratically.
 
 ![The Parallelism view: four sibling functions showed no data conflict, and overlapping them could save at most 53% of the time of their runs](docs/images/parallelism.png)
 
@@ -22,6 +22,7 @@ The links have the full measurements and how they were taken.
 | --- | --- | --- |
 | Rust 1.85+ | `cargo add --git https://github.com/GNP50/spanscope spanscope --features enabled` | [Rust](https://gnp50.github.io/spanscope/languages/rust/) |
 | Python 3.10+ | `pip install "spanscope-python @ git+https://github.com/GNP50/spanscope@multilanguage#subdirectory=languages/python"` | [Python](https://gnp50.github.io/spanscope/languages/python/) |
+| Node.js 22.15+, TypeScript | `python3 scripts/build_javascript.py`, in a clone, then `npm install` the package it makes | [JavaScript](https://gnp50.github.io/spanscope/languages/javascript/) |
 | C and C++ | `cargo build --release -p spanscope-c`, in a clone | [C](https://gnp50.github.io/spanscope/languages/c/) |
 
 spanscope is not in the package registries yet. Installing from Git compiles the engine, so it needs Rust for every language.
@@ -32,7 +33,7 @@ All languages share one engine and one report. The same marks give the same resu
 
 | Finding | How to ask |
 | --- | --- |
-| Where the time goes: hotspots, slow tails, high variance | Mark functions, or in Python run `spanscope run app.py` |
+| Where the time goes: hotspots, slow tails, high variance | Mark functions, or run `spanscope run` with a Python or JavaScript program |
 | The same arguments come back again and again | [Compare the arguments](https://gnp50.github.io/spanscope/guides/cache/) |
 | Calls next to each other share no data: they may run in parallel | [Declare what they read and write](https://gnp50.github.io/spanscope/guides/parallelism/) |
 | Time grows like n² with the input | [Declare the size of the input](https://gnp50.github.io/spanscope/guides/growth/) |
@@ -93,6 +94,27 @@ print(run(["10", "20", "12"]))
 ```
 
 <details>
+<summary>JavaScript and TypeScript</summary>
+
+```ts
+import { metric, span, trace } from "spanscope-javascript";
+
+const addUp = trace(function addUp(numbers: number[]) {
+  return numbers.reduce((sum, one) => sum + one);
+});
+
+const run = trace({ root: true }, function run(lines: string[]) {
+  const numbers = span("parse", () => lines.map(Number));
+  metric("lines", lines.length);
+  return addUp(numbers);
+});
+
+console.log(run(["10", "20", "12"]));
+```
+
+</details>
+
+<details>
 <summary>C</summary>
 
 ```c
@@ -136,6 +158,7 @@ cargo install --git https://github.com/GNP50/spanscope cargo-spanscope --locked 
 cargo spanscope spanscope.json --open
 
 spanscope report spanscope.json --open                                            # Python
+npx spanscope report spanscope.json --open                                        # JavaScript
 ```
 
 [Your first profile](https://gnp50.github.io/spanscope/start/first-profile/) goes through this step by step.
@@ -150,7 +173,7 @@ cargo run --release -p cargo-spanscope -- profile.json --output report --open
 
 ## When to use something else
 
-- **Small functions called very often.** Recording a call costs about 150 ns in Rust on an i7-7700, and about 820 ns in Python on a 2.1 GHz Xeon. In functions that take about that long, the measurement distorts the result. Start with a sampling profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the hot spot.
+- **Small functions called very often.** Recording a call costs about 150 ns in Rust on an i7-7700, and about 430 ns in JavaScript and 820 ns in Python on a 2.1 GHz Xeon. In functions that take about that long, the measurement distorts the result. Start with a sampling profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the hot spot.
 - **A first look at a large codebase you do not know.** In most languages you choose and mark the functions by hand. Use a sampling profiler to find the area, then mark that part.
 
 Version 0.1.0 is an early release. The profile and its index are held in memory by the browser, so very large profiles can be slow or fail to open.

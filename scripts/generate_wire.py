@@ -48,8 +48,18 @@ def python(groups):
     return lines
 
 
+def typescript(groups):
+    lines = [f"// {NOTE}"]
+    for group, values in groups:
+        lines.append("")
+        for name, value, text in values:
+            lines += [f"/** {text} */", f"export const {full(group, name)} = {value};"]
+    return lines
+
+
 # Each package adds its own file here.
 TARGETS = {
+    "languages/javascript/src/wire.ts": typescript,
     "languages/python/src/spanscope/_wire.py": python,
 }
 

@@ -40,6 +40,14 @@ object is recognized by its address. Properties are not read, because that would
 code. Single reads and writes are not counted.
 
 </TabItem>
+<TabItem label="JavaScript">
+
+`tracked({ id: "number", skip: ["scratch"] })(Cart)`, also as the decorator `@tracked(…)`, names
+the identity and the properties to leave out. Without it an object is recognized by itself, as
+long as it lives. Private `#fields` cannot be read from outside, and getters are not run. Single
+reads and writes are not counted.
+
+</TabItem>
 </Tabs>
 
 Changes made in a function that watches nothing are noticed at the next call that does, but

@@ -39,6 +39,16 @@ which arguments a function changes, so name those:
 ```
 
 </TabItem>
+<TabItem label="JavaScript">
+
+`flow: true` reads every argument and writes the result. It does not know which arguments a
+function changes, so name those:
+
+```ts
+trace({ flow: { reads: ["rows", "this.scale"], writes: ["state"], result: true } }, fn);
+```
+
+</TabItem>
 </Tabs>
 
 ## What the report says
@@ -56,6 +66,9 @@ Functions without a conflict between any two form a group. The insight `parallel
 appears for at least 10 cases of every pair and a saving above 5%. For each run with
 complete evidence you also see T1 (all active time), T∞ (the longest chain of
 dependencies), and the time that 2, 4, 8, and 16 cores would need.
+
+For asynchronous functions the saving includes the time they wait, because two waits can
+overlap even on one thread. T1 and T∞ count only the time in which code ran.
 
 **All these times are upper bounds.** They ignore threads, locks, the allocator, and shared
 caches. The advice depends on what can run at the same time in your language: in CPython with

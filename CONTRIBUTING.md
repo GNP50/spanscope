@@ -76,6 +76,14 @@ python -m mypy
 ruff check . && ruff format --check .
 ```
 
+The JavaScript package, in `languages/javascript` with Node.js 22.15 or later:
+
+```sh
+python3 scripts/build_javascript.py    # the library, dist/, and target/packages/*.tgz
+npm run check
+npm run build:testing && npm test      # with a clock that the tests control
+```
+
 The viewer:
 
 ```sh

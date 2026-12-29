@@ -49,6 +49,12 @@ Set `SPANSCOPE_ENABLED=0`. `@trace` then returns the function itself, so a call 
 nothing more. `@memo` still caches.
 
 </TabItem>
+<TabItem label="JavaScript">
+
+Set `SPANSCOPE_ENABLED=0`. `trace` then returns the function itself, so a call costs nothing
+more. `memo` still caches.
+
+</TabItem>
 <TabItem label="C">
 
 Compile with `-DSPANSCOPE_DISABLED`. The macros then expand to nothing, and you do not need

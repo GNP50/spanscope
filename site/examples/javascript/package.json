@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "spanscope-javascript": "file:../../../languages/javascript"
+  }
+}

@@ -488,7 +488,7 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_spanscope_ffi_checksum_func_lose() != 446:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    if lib.uniffi_spanscope_ffi_checksum_func_report() != 435:
+    if lib.uniffi_spanscope_ffi_checksum_func_report() != 29737:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_spanscope_ffi_checksum_func_site() != 55794:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
@@ -1724,14 +1724,14 @@ def lose(events: int) -> None:
         *_uniffi_lowered_args,
     )
     return _uniffi_lift_return(_uniffi_ffi_result)
-def report(arguments: typing.List[str]) -> ReportOutcome:
+def report(options: typing.List[str]) -> ReportOutcome:
     """
     Runs `spanscope report` with these arguments, the ones of `cargo spanscope`.
 """
 
-    _UniffiFfiConverterSequenceString.check_lower(arguments)
+    _UniffiFfiConverterSequenceString.check_lower(options)
     _uniffi_lowered_args = (
-        _UniffiFfiConverterSequenceString.lower(arguments),
+        _UniffiFfiConverterSequenceString.lower(options),
     )
     _uniffi_lift_return = _UniffiFfiConverterTypeReportOutcome.lift
     _uniffi_error_converter = None

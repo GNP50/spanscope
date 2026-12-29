@@ -3,14 +3,14 @@ title: When to use something else
 description: Cases in which another tool answers faster.
 ---
 
-- **Small functions called very often.** Recording a call costs about 150 ns in Rust and
-  about 800 ns in Python; the page of each language says how that was measured. In functions
+- **Small functions called very often.** Recording a call costs about 150 ns in Rust,
+  430 ns in JavaScript, and 800 ns in Python; the page of each language says how that was measured. In functions
   that take about that long, the measurement distorts the result. Start with a sampling
   profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the
   hot spot.
 - **A first look at a large codebase you do not know.** In most languages you choose and mark
   the functions by hand. Use a sampling profiler to find the area, then mark that part. In
-  Python, `spanscope run` measures a program without marks.
+  Python and JavaScript, `spanscope run` measures a program without marks.
 - **Production.** spanscope keeps every recent run in memory and writes a file at the end. It
   is a tool for development, tests, and benchmarks. For requests across services use
   OpenTelemetry.

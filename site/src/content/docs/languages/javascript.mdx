@@ -1,0 +1,137 @@
+---
+title: JavaScript and TypeScript
+description: Promises, workers, programs without marks, decorators, and web servers.
+sidebar:
+  order: 3
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+npm cannot install from a folder of a Git repository, so build the package once. That needs
+Rust 1.85 and Python 3:
+
+```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+python3 spanscope/scripts/build_javascript.py
+npm install spanscope/target/packages/spanscope-javascript-0.1.0.tgz
+```
+
+You need Node.js 22.15 or later. The package has its types and is an ES module; `require` works
+too. Recording starts by itself at the first traced call. When the library cannot be loaded you
+get one warning, and the program runs without a profile. That is also what happens in Bun and
+Deno, which do not tell which promise goes on.
+
+<Reports language="javascript" />
+
+## What you can mark
+
+`trace` takes a function and gives back one with the same type, name, and properties. It works on
+functions, `async` functions, generators, and asynchronous generators.
+
+```ts
+const parse = trace(function parse(row: string) { /* ... */ });
+const load = trace({ root: true, name: "load" }, async () => { /* ... */ });
+
+span("write", () => { /* ... */ });      // a block; `work` may be asynchronous
+{
+  using block = span("write");           // the same with `using`
+}
+```
+
+The name of a function expression refers to the function *without* measurement. In a recursive
+function, call the constant: use an arrow function, or give the two different names.
+
+With standard decorators, as in TypeScript 5 or later, `@traced` marks a method, `@traceClass`
+all methods of a class, and `@tracked` a class whose objects you follow. Without them:
+`traceClass(Parser)`.
+
+## Promises
+
+You need nothing more for `await`, `Promise.all`, `Promise.race`, timers, and callbacks:
+spanscope knows which call a promise belongs to. An asynchronous function is active only while
+its code runs, not while it waits. Calls in `Promise.all` appear as work next to each other, and
+the one that waits for them comes after them.
+
+## Workers
+
+A worker has its own thread. Send it the open call as plain data:
+
+```ts
+const context = propagate();                    // in the caller
+worker.postMessage({ rows, context });
+await once(worker, "message");
+join(context);
+
+attach(context, () => parse(rows));             // in the worker
+```
+
+All threads write one profile. A process made with `fork` or `cluster` writes its own, with its
+number in the name, as in `spanscope.1234.json`.
+
+## Without marks
+
+```sh
+npx spanscope run app.js --its --arguments
+npx spanscope run --include yaml benchmark.js    # an installed package instead
+```
+
+This measures every named function in the folder of the program, also in TypeScript that Node.js
+runs directly. The files stay as they are: the code is changed while it loads. With other
+programs that start Node.js, use `NODE_OPTIONS="--import spanscope-javascript/register"`.
+
+Each call costs more than it seems, because V8 can no longer build small functions into their
+callers. The package `yaml` took 9.0 s for 9.6 million calls
+instead of 0.8 s, with 8 of the 10 functions with
+the most time the same as in `node --cpu-prof`. With `markdown-it`, which calls many tiny
+functions, only 2 of 10 were the same: there use `--exclude`, or mark a few functions by hand.
+(Node.js 22.24.0, yaml 2.9.1, markdown-it 15.2.2, one recording each.)
+
+## Web servers
+
+```ts
+import { handler, requests } from "spanscope-javascript/http";
+
+app.use(requests({ route: (request) => request.route?.path ?? request.url })); // Express
+createServer(handler((request, response) => { /* ... */ }));                   // node:http
+```
+
+Each request is a run, with method and path as attributes and the status as outcome. `route`
+replaces the numbers in a path, so that similar requests are compared.
+
+## Which values it can compare
+
+`memoProbe`, `flow`, and `memo` read numbers, strings, plain objects, arrays, `Map`, `Set`,
+`Date`, `URL`, typed arrays, and buffers. They never run your getters or `toJSON`, and never
+consume an iterator. Functions, promises, and objects of your classes are *unobservable*, until
+you use `tracked` on the class. `track` also reads objects of classes without it.
+
+## What a span costs
+
+Time of one call beyond the plain call, inside a run, including the time to hand over the
+events. Median of 9 rounds of 20,000 calls on a Xeon at 2.10 GHz:
+
+| Mark | Node.js 22.24.0 | 24.24.0 | 26.15.1 |
+| --- | --- | --- | --- |
+| `trace(fn)` | 430 ns | 430 ns | 430 ns |
+| `span(name, work)` | 450 ns | 440 ns | 460 ns |
+| `size` | 860 ns | 820 ns | 930 ns |
+| `memoProbe`, one integer | 1,740 ns | 1,840 ns | 1,880 ns |
+| `flow: true`, one integer | 2,810 ns | 2,910 ns | 2,930 ns |
+| `memo`, a hit | 1,240 ns | 1,460 ns | 1,150 ns |
+| `async` function with one `await` | 3,830 ns | 4,280 ns | 4,320 ns |
+
+Once an asynchronous function is traced, every other `await` in the program also takes about
+0.4 µs longer in Node.js 22,
+and 1 µs in 24 and 26. Measure on your machine with `node languages/javascript/examples/overhead.mjs`.
+
+## Limits
+
+- `size`, `memoProbe`, and `track` need a function that returns without stopping. Use them on
+  the synchronous functions that an asynchronous one calls. `flow` and `memo` work on both.
+- Profiles hold no memory, I/O calls, or untraced functions.
+- `process.exit()` and most signals still write the profile; `SIGKILL` and a crash of
+  Node.js itself do not.
+- It does not run in browsers.
+
+<Features language="javascript" />

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 
+import build_javascript
 import build_python
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +98,17 @@ def python(path, _):
     return [sys.executable, path]
 
 
+def javascript(path, _):
+    folder = EXAMPLES / "javascript"
+    if not getattr(javascript, "is_ready", False):
+        build_javascript.copy_library("release")
+        build_javascript.npm("run", "build")
+        javascript.is_ready = True
+        once(shutil.which("npm"), "install", "--no-package-lock", "--silent", cwd=folder)
+        once("node", build_javascript.PACKAGE / "node_modules/typescript/bin/tsc", "-p", folder)
+    return ["node", path]
+
+
 def c(path, folder):
     once("cargo", "build", "--release", "--quiet", "--locked", "-p", "spanscope-c")
     program = folder / path.stem
@@ -107,7 +119,7 @@ def c(path, folder):
 
 
 # Language: returns the command that runs an example.
-RUNNERS = {"rust": rust, "python": python, "c": c}
+RUNNERS = {"rust": rust, "python": python, "javascript": javascript, "c": c}
 
 
 def play(language, path, reports):

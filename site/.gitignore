@@ -3,3 +3,4 @@
 /.astro/
 /public/reports/
 /examples/rust/target/
+/examples/javascript/node_modules/

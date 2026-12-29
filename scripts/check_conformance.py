@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 
+import build_javascript
 import build_python
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,10 +55,22 @@ def python(_):
     return [sys.executable, str(FOLDER / "python/scenarios.py")]
 
 
+@functools.lru_cache
+def javascript_package():
+    build_javascript.copy_library("release")
+    build_javascript.npm("run", "build:testing")
+
+
+def javascript(_):
+    javascript_package()
+    return ["node", str(FOLDER / "javascript/scenarios.mjs")]
+
+
 # Language: the command that plays a scenario, whose name is appended.
 PROGRAMS = {
     "rust": rust,
     "python": python,
+    "javascript": javascript,
 }
 
 

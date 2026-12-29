@@ -31,10 +31,24 @@ def official(language):
     return generate
 
 
+def react_native(library, out):
+    """`uniffi-bindgen-react-native` also writes code for Node. npm installs it, cargo compiles it."""
+    package = ROOT / "languages/javascript"
+    tool = package / "node_modules/uniffi-bindgen-react-native/bin/cli.cjs"
+    if not tool.exists():
+        run("npm", "ci", "--prefix", package, shell=platform.system() == "Windows")
+    run("node", tool, "generate", "napi", "bindings", "--no-format", "--lib-colocated",
+        "--library", library, "--ts-dir", out)
+
+
 # Language: what generates it, and the files to keep with their place in the repository.
 LANGUAGES = {
     "python": (official("python"), {
         "spanscope_ffi.py": "languages/python/src/spanscope/_ffi.py",
+    }),
+    "javascript": (react_native, {
+        "spanscope_ffi.ts": "languages/javascript/src/ffi/spanscope_ffi.ts",
+        "spanscope_ffi-ffi.ts": "languages/javascript/src/ffi/spanscope_ffi-ffi.ts",
     }),
 }
 

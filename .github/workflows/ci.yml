@@ -52,6 +52,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
       - run: python -m pip install -r scripts/requirements.txt
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
@@ -63,7 +66,7 @@ jobs:
       - run: python scripts/generate_wire.py --check
       - run: python scripts/generate_bindings.py --check
       - run: python scripts/check_ffi.py
-      - run: python scripts/check_conformance.py rust python
+      - run: python scripts/check_conformance.py rust python javascript
       - run: cargo install cargo-expand --version 1.0.118 --locked
       - run: python scripts/check_disabled_expansion.py
 
@@ -99,6 +102,44 @@ jobs:
       - run: ruff check . && ruff format --check .
         if: matrix.python == '3.12'
         working-directory: languages/python
+
+  javascript:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: ["22", "24", "26"]
+        include:
+          - { os: macos-latest, node: "24" }
+          - { os: windows-latest, node: "24" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: python scripts/build_javascript.py
+      # The tests use the source tree. This shows that the package holds all it needs.
+      - run: |
+          mkdir target/installed
+          cp site/examples/javascript/first.ts target/installed
+          cd target/installed
+          echo '{ "type": "module" }' > package.json
+          npm install ../packages/spanscope-javascript-0.1.0.tgz
+          node first.ts
+          npx spanscope report spanscope.json --output report --no-open
+        shell: bash
+      - run: npm run check
+        working-directory: languages/javascript
+      - run: npm run build:testing && npm test
+        working-directory: languages/javascript
 
   viewer:
     runs-on: ubuntu-latest

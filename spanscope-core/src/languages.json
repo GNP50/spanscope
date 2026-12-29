@@ -64,5 +64,22 @@
       "threads": "This interpreter runs threads at the same time: use a ThreadPoolExecutor.",
       "waits": "Only one thread runs Python code at a time here: threads or asyncio overlap calls that wait, while calls that compute need a ProcessPoolExecutor, which copies their data."
     }
+  },
+  "javascript": {
+    "name": "JavaScript",
+    "trace": "trace",
+    "size": "trace({ size: (items) => items.length }, …)",
+    "memo_probe": "trace({ memoProbe: true }, …)",
+    "memo_probe_result": "memoProbe: { result: true }",
+    "memo_probe_values": "memoProbe: { values: true }",
+    "flow": "trace({ flow: { reads, writes } }, …)",
+    "track": "trace({ track: [\"arg\"] }, …)",
+    "purity": "with memo({ verify: true }, …)",
+    "hidden": ["module variables", "closures", "objects reached through another name"],
+    "contention": "starting the workers, copying the data, or the garbage collector",
+    "overlap": {
+      "wait": "Join these waits with Promise.all.",
+      "async": "One thread runs all JavaScript code, so Promise.all overlaps only calls that wait. Calls that compute need worker_threads, which copy their data unless it is in a SharedArrayBuffer."
+    }
   }
 }

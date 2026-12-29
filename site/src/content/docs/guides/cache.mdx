@@ -87,6 +87,26 @@ there, lists and dictionaries can be arguments, and `1` and `1.0` differ. Method
 `memo_clear("eta")` address a function by name.
 
 </TabItem>
+<TabItem label="JavaScript">
+
+```ts
+const eta = spanscope.memo(
+  {
+    key: (fiber, frequency) => [fiber.length, frequency],
+    maxEntries: 32,                // or maxBytes: 512 * 2 ** 20
+    onFull: "skip",                // or "clear"
+    toggle: "APP_ETA_CACHE",
+    verify: "APP_ETA_VERIFY",      // or true
+  },
+  function eta(fiber: Fiber, frequency: number) { /* ... */ },
+);
+```
+
+All callers get the same object: do not change it. Of an asynchronous function the promise is
+stored, so calls that come while it is open wait for the same work. A promise that fails is
+dropped. `memoStats("eta")` and `memoClear("eta")` address a function by name.
+
+</TabItem>
 </Tabs>
 
 The profile counts hits, misses, and what was dropped, and every run gets the attribute

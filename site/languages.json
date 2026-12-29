@@ -1,5 +1,6 @@
 [
   { "id": "rust", "name": "Rust", "code": "rust", "example": "rust/src/bin/*.rs", "page": "languages/rust" },
   { "id": "python", "name": "Python", "code": "python", "example": "python/*.py", "page": "languages/python" },
+  { "id": "javascript", "name": "JavaScript", "code": "ts", "example": "javascript/*.ts", "page": "languages/javascript" },
   { "id": "c", "name": "C", "code": "c", "example": "c/*.c", "page": "languages/c" }
 ]

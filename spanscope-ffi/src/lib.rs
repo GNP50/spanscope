@@ -264,13 +264,13 @@ pub struct ReportOutcome {
 
 /// Runs `spanscope report` with these arguments, the ones of `cargo spanscope`.
 #[uniffi::export]
-pub fn report(arguments: Vec<String>) -> ReportOutcome {
+pub fn report(options: Vec<String>) -> ReportOutcome {
     let name = Name {
         command: "spanscope report",
         program: "spanscope",
         version: env!("CARGO_PKG_VERSION"),
     };
-    let arguments = arguments.into_iter().map(Into::into).collect::<Vec<_>>();
+    let arguments = options.into_iter().map(Into::into).collect::<Vec<_>>();
     let outcome = command(name, &arguments);
     ReportOutcome {
         success: outcome.success,
