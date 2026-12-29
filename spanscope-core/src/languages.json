@@ -133,6 +133,23 @@
       "threads": "Give them to an executor from Spanscope.executor, or in Kotlin start them with async on Dispatchers.Default inside of coroutineScope."
     }
   },
+  "swift": {
+    "name": "Swift",
+    "trace": "@Traced",
+    "size": "@Traced(size: { (items: [Item]) in items.count })",
+    "memo_probe": "@Traced(memoProbe: true)",
+    "memo_probe_result": "@Traced(memoProbe: true, probeResult: true)",
+    "memo_probe_values": "@Traced(memoProbe: true, showArguments: true)",
+    "flow": "@Traced(flow: true)",
+    "track": "@Traced(track: [\"item\"])",
+    "purity": "with the option verify: true of a Memo",
+    "hidden": ["global and static variables", "objects reached through another reference"],
+    "contention": "starting tasks, locks, actors, reference counting, or caches",
+    "overlap": {
+      "wait": "Start them with async let or a task group, await them together, and then call Spanscope.join().",
+      "threads": "Start them with async let or a task group, await them together, and then call Spanscope.join()."
+    }
+  },
   "ruby": {
     "name": "Ruby",
     "trace": "trace",

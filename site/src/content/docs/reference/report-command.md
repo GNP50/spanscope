@@ -12,6 +12,7 @@ go run github.com/GNP50/spanscope/languages/go/cmd/spanscope report PROFILE... [
 java -jar spanscope-agent-0.1.0.jar report PROFILE... [options]  # Java and Kotlin
 spanscope report PROFILE... [options]      # C#, after `dotnet tool install spanscope-csharp-tool`
 spanscope report PROFILE... [options]      # Ruby
+swift run spanscope-cli report PROFILE... [options]  # Swift
 cargo spanscope PROFILE... [options]       # Rust and C
 ```
 

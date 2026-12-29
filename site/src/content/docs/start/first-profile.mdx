@@ -145,6 +145,32 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    step into `first.rb`.
 
    </TabItem>
+   <TabItem label="Swift">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_swift.py
+   ```
+
+   That needs Swift 6.2 or later and Python 3. Put this into `Package.swift` next to the clone,
+   and the program of the next step into `Sources/First/first.swift`:
+
+   ```swift
+   // swift-tools-version: 6.2
+   import PackageDescription
+
+   let package = Package(
+       name: "first",
+       platforms: [.macOS(.v13)],
+       dependencies: [.package(path: "spanscope/languages/swift")],
+       targets: [
+           .executableTarget(
+               name: "First",
+               dependencies: [.product(name: "Spanscope", package: "swift")]),
+       ])
+   ```
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -221,6 +247,13 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    ```
 
    </TabItem>
+   <TabItem label="Swift">
+
+   ```sh
+   swift run -c release First
+   ```
+
+   </TabItem>
    <TabItem label="C">
 
    ```sh
@@ -289,6 +322,13 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
 
    ```sh
    spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Swift">
+
+   ```sh
+   swift run spanscope-cli report spanscope.json --open
    ```
 
    </TabItem>

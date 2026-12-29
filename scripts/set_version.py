@@ -55,6 +55,7 @@ PLACES = {
     "languages/dotnet/Directory.Build.props": [rf"<Version>{VERSION}</Version>"],
     "languages/dotnet/src/Spanscope/Internal/Collector.cs": [rf'Version = "{VERSION}"'],
     "languages/ruby/lib/spanscope/version.rb": [rf'VERSION = "{VERSION}"'],
+    "languages/swift/Sources/SpanscopeRuntime/Collector.swift": [rf'packageVersion = "{VERSION}"'],
     "viewer/package.json": [rf'(?m)^  "version": "{VERSION}"'],
     "viewer/package-lock.json": [rf'"name": "spanscope-viewer",\s+"version": "{VERSION}"'],
 }

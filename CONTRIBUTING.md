@@ -113,6 +113,13 @@ python3 scripts/build_ruby.py          # the library, for this machine, and targ
 ruby -I lib -e 'Dir["test/test_*.rb"].each { require File.expand_path(_1) }'
 ```
 
+The Swift package, in `languages/swift` with Swift 6.2 or later:
+
+```sh
+python3 scripts/build_swift.py         # the library, for this machine
+swift test
+```
+
 The viewer:
 
 ```sh

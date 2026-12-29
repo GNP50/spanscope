@@ -1,0 +1,174 @@
+---
+title: Swift
+description: Macros, async code, actors, tasks and threads, and what the measurement costs.
+sidebar:
+  order: 9
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+The package links a compiled library, which is not in the Git repository, so build it once. That
+needs Rust 1.85 and Python 3:
+
+```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+python3 spanscope/scripts/build_swift.py
+```
+
+Then depend on the folder, in your `Package.swift`:
+
+```swift
+let package = Package(
+    name: "first",
+    platforms: [.macOS(.v13)],
+    dependencies: [.package(path: "spanscope/languages/swift")],
+    targets: [
+        .executableTarget(
+            name: "First",
+            dependencies: [.product(name: "Spanscope", package: "swift")]),
+    ])
+```
+
+You need Swift 6.2 or later, on Linux with glibc or on macOS 13 or later. It was built and tested
+with Swift 6.4.4 on Linux x86-64; **it has not been tried on macOS yet**. There is no package for
+iOS. The command that makes the report comes with the package:
+`swift run spanscope-cli report spanscope.json --open`.
+
+<Reports language="swift" />
+
+## What you can mark
+
+```swift
+import Spanscope
+
+@Traced
+func load(_ name: String) throws -> [Row] { /* ... */ }
+
+let total = withSpan("add up") { rows.reduce(0) { $0 + $1.price } }
+```
+
+`@Traced` goes in front of a function or method with a body, also one that is `async`, `throws`,
+`rethrows`, `mutating`, generic, or isolated to an actor. Its name is `Type.function`, or what
+you give with `name:`. `withSpan` measures a block. A call that throws counts as cancelled.
+
+| Option | Meaning |
+| --- | --- |
+| `root: true` | One run of the work to study |
+| `size: { (rows: [Row]) in rows.count }` | The size of the input. The closure gets every parameter, with their types written out |
+| `memoProbe: true`, `memoKey:` | Compare the arguments, to see whether a cache would help |
+| `probeResult: true`, `showArguments: true` | Compare results too, and keep the arguments as text |
+| `flow: true`, `reads:`, `writes:` | The data that the call reads and makes |
+| `track: ["cart"]` | What changes in an object |
+| `tags:` | Words to filter by |
+
+A `Memo` is a cache that reports its hits:
+
+```swift
+let areas = Memo<Shape, Double>("area", maxEntries: 1000)
+func area(_ shape: Shape) -> Double { areas.value(for: shape) { slowArea(shape) } }
+```
+
+`Spanscope.metric`, `attribute`, `outcome`, and `size` annotate the run or the call that is open.
+`@Tracked(id: "number", ignore: ["cache"])` on a type says which stored property names an object
+and which to leave out.
+
+A local function inside a `@Traced` function cannot be `@Traced` itself: Swift reports a
+recursive macro expansion. Use `withSpan` in it. A `@Traced` closure does not exist either.
+
+## Async code, actors, and threads
+
+Swift does not tell a program when it suspends an `async` function. Such a function has its total
+time, *with* what it waits for, and its self time is shown as unavailable.
+
+Tasks find their caller by themselves: `async let`, task groups, and `Task { }` inherit it.
+Swift does not say whether the caller waited for them, so call `Spanscope.join()` after the
+`await`. Without it, the report calls pairs of them `unknown` instead of independent.
+
+```swift
+@Traced(root: true)
+func run() async throws {
+    async let one = download(1)
+    async let two = download(2)
+    _ = try await (one, two)
+    Spanscope.join()
+}
+```
+
+A `Task` started inside a synchronous span does not belong to it: it belongs to the closest
+`async` span around it, or to none. A call on an actor begins when the actor runs it, so the time
+that it waited to get in is in its caller's time, not in its own.
+
+Threads and dispatch queues inherit nothing. Take a handoff where the work is asked for:
+
+```swift
+let handoff = Spanscope.propagate()
+DispatchQueue.global().async(group: group) { handoff.run { download(page) } }
+group.wait()
+handoff.join()
+```
+
+## Write the profile
+
+It is written when the program ends. `Spanscope.flush()` writes it earlier and reports errors,
+and `Spanscope.initialize(output:sampleRate:autoFlush:)`, before the first span, replaces the
+`SPANSCOPE_*` [settings](/spanscope/reference/settings/).
+
+## What building costs
+
+The macros are compiled with [swift-syntax](https://github.com/swiftlang/swift-syntax), which
+takes long to build once. Clean builds of a program that depends on the package, dependencies
+already downloaded, 4 vCPU:
+
+| Depends on | Debug | Release |
+| --- | --- | --- |
+| `Spanscope` | 55 s | 419 s |
+| `SpanscopeRuntime` | 13 s | 10 s |
+
+`SpanscopeRuntime` is the same without `@Traced` and `@Tracked`, and compiles no swift-syntax.
+(Swift 6.4.4, one build each.)
+
+## What a span costs
+
+Time of one call, inside a run, in a release build. Median of 9 rounds of 20,000 calls with
+Swift 6.4.4 on a Xeon at 2.10 GHz:
+
+| Mark | Recording | With `SPANSCOPE_ENABLED=0` |
+| --- | --- | --- |
+| `@Traced` | 320 ns | 17 ns |
+| `withSpan` | 310 ns | 20 ns |
+| `@Traced(memoProbe: true)`, one integer | 780 ns | 20 ns |
+| `@Traced` on an `async` function | 860 ns | 150 ns |
+| `@Traced` inside an `async` call | 490 ns | 16 ns |
+
+Measure on your machine with `swift run -c release Overhead` in `languages/swift/Benchmarks`.
+
+Two libraries with a span on every function, compared with `perf` on the unmarked program.
+`perf` samples were given to the closest marked function on their stack:
+
+| Program | Alone | Measured | Calls | Same among the 10 with the most self time |
+| --- | --- | --- | --- | --- |
+| Ink 0.6.0, Markdown | 0.16 s | 1.04 s | 2.5 million | 8 |
+| SwiftSoup 2.15.1, HTML | 0.20 s | 3.88 s | 10 million | 3 |
+
+SwiftSoup consists of tiny functions, and there the measurement distorts the result. Find the
+area with `perf` or Instruments, and mark a few functions by hand. (Wall time is the median of 5
+runs; one recording each; `perf` with `cpu-clock` at 4 kHz over 10 runs.)
+
+## Which values it can compare
+
+`memoProbe`, `reads`, `track`, and the key of a `Memo` read numbers, strings, `Data`, arrays,
+sets, dictionaries, optionals, tuples, enums, and the stored properties of structs and classes,
+through `Mirror`. No method of yours runs. Functions, sequences that can be read once, and values
+that contain themselves are *unobservable*. Closure parameters are left out.
+
+## Limits
+
+- `async` functions have no self time.
+- Single reads and writes of an object are not counted: the object is compared before and after.
+- Profiles hold no memory, I/O calls, or unmarked functions, and nothing marks them without you.
+- No signposts for Instruments.
+- On Linux the library is built for glibc; musl is not supported.
+- A crash and `SIGKILL` lose the profile.
+
+<Features language="swift" />

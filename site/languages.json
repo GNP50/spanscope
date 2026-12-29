@@ -7,5 +7,6 @@
   { "id": "kotlin", "name": "Kotlin", "code": "kotlin", "example": "kotlin/*.kt", "page": "languages/kotlin" },
   { "id": "csharp", "name": "C#", "code": "csharp", "example": "csharp/*.cs", "page": "languages/csharp" },
   { "id": "ruby", "name": "Ruby", "code": "ruby", "example": "ruby/*.rb", "page": "languages/ruby" },
+  { "id": "swift", "name": "Swift", "code": "swift", "example": "swift/*.swift", "page": "languages/swift" },
   { "id": "c", "name": "C", "code": "c", "example": "c/*.c", "page": "languages/c" }
 ]

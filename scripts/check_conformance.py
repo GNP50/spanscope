@@ -26,6 +26,7 @@ import build_javascript
 import build_jvm
 import build_python
 import build_ruby
+import build_swift
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "conformance"
@@ -118,6 +119,19 @@ def csharp(_):
     return csharp_program()
 
 
+@functools.lru_cache
+def swift_program():
+    build_swift.copy_library("release")
+    folder = FOLDER / "swift/scenarios"
+    subprocess.run(["swift", "build"], cwd=folder, check=True)
+    path = subprocess.check_output(["swift", "build", "--show-bin-path"], cwd=folder, text=True)
+    return str(Path(path.strip()) / "Scenarios")
+
+
+def swift(_):
+    return [swift_program()]
+
+
 # Both write the same package name into the profile, and get the same advice.
 TEXTS["kotlin"] = TEXTS["java"]
 
@@ -131,6 +145,7 @@ PROGRAMS = {
     "go": go,
     "java": java,
     "kotlin": kotlin,
+    "swift": swift,
 }
 
 

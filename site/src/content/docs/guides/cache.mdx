@@ -202,6 +202,27 @@ and `Spanscope.memo_clear(name)` work without a profile too. Together with `trac
 in front of the `def`.
 
 </TabItem>
+<TabItem label="Swift">
+
+```swift
+struct EtaKey: Hashable { let fiberLength: Double; let frequency: Double }
+
+let etas = Memo<EtaKey, Double>("eta",
+    maxEntries: 32,                   // or maxBytes: 512 << 20
+    clearWhenFull: true,              // otherwise it stores no more
+    toggle: "APP_ETA_CACHE",
+    verifyWith: "APP_ETA_VERIFY")     // or verify: true
+
+func eta(_ key: EtaKey) -> Double {
+    etas.value(for: key) { solve(key) }
+}
+```
+
+The key is a `Hashable` value: put into it everything that the result depends on. All callers
+get the same result. A thrown error is not stored. `etas.stats` and `etas.clear()` work without
+a profile too.
+
+</TabItem>
 </Tabs>
 
 The profile counts hits, misses, and what was dropped, and every run gets the attribute

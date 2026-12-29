@@ -104,6 +104,20 @@ def step(rows, state) = ...
 `"self.rows"` and `"@rows"` name a part of the object.
 
 </TabItem>
+<TabItem label="Swift">
+
+`flow: true` reads every parameter, takes what an `inout` parameter holds afterwards as
+written, and the result as new data. Otherwise name them:
+
+```swift
+@Traced(reads: ["rows", "state"], writes: ["state"])
+func step(rows: [Row], state: inout State) -> Summary { /* ... */ }
+```
+
+A call that waits for tasks says so with `Spanscope.join()`, as
+[the Swift page](/spanscope/languages/swift/) shows.
+
+</TabItem>
 </Tabs>
 
 ## What the report says

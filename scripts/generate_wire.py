@@ -97,8 +97,18 @@ def ruby(groups):
     return lines + ["  end", "end"]
 
 
+def swift(groups):
+    lines = [f"// {NOTE}", "", "/// The numbers of the event format.", "enum Wire {"]
+    for group, values in groups:
+        for name, value, text in values:
+            name = pascal(full(group, name))
+            lines += [f"    /// {text}", f"    static let {name[0].lower()}{name[1:]}: UInt32 = {value}"]
+    return lines + ["}"]
+
+
 # Each package adds its own file here.
 TARGETS = {
+    "languages/swift/Sources/SpanscopeRuntime/Wire.swift": swift,
     "languages/ruby/lib/spanscope/wire.rb": ruby,
     "languages/dotnet/src/Spanscope/Wire.g.cs": csharp,
     "languages/go/internal/wire/wire.go": go,

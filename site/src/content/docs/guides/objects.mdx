@@ -87,6 +87,14 @@ names an object with `Spanscope.tracked(Cart, id: :number, skip: [:cached])`; wi
 object is recognized by its identity. Single reads and writes are not counted.
 
 </TabItem>
+<TabItem label="Swift">
+
+`@Traced(track: ["cart"])` compares the argument before and after the call. Structs, classes,
+and collections are read through `Mirror`. `@Tracked(id: "number", ignore: ["cached"])` on a
+type says which stored property names an object; without it an object is recognized by its
+address. Single reads and writes are not counted.
+
+</TabItem>
 </Tabs>
 
 Changes made in a function that watches nothing are noticed at the next call that does, but

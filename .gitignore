@@ -52,3 +52,11 @@ spanscope.json
 /site/examples/csharp/bin/
 /site/examples/csharp/obj/
 /site/examples/csharp/target/
+
+# What `scripts/build_swift.py` and the builds of SwiftPM make.
+/languages/swift/artifacts/
+**/.build/
+/site/examples/swift/Package.resolved
+/languages/swift/Package.resolved
+/conformance/swift/scenarios/Package.resolved
+/languages/swift/Benchmarks/Package.resolved

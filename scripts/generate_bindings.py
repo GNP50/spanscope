@@ -82,6 +82,12 @@ def csharp(library, out):
 
 # Language: what generates it, and the files to keep with their place in the repository.
 LANGUAGES = {
+    # The header and the module map go into the binary that `build_swift.py` makes.
+    "swift": (official("swift"), {
+        "spanscope_ffi.swift": "languages/swift/Sources/SpanscopeFFI/spanscope_ffi.swift",
+        "spanscope_ffiFFI.h": "languages/swift/include/spanscope_ffiFFI.h",
+        "spanscope_ffiFFI.modulemap": "languages/swift/include/module.modulemap",
+    }),
     "ruby": (official("ruby"), {
         "spanscope_ffi.rb": "languages/ruby/lib/spanscope/ffi.rb",
     }),

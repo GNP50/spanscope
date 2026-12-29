@@ -87,6 +87,12 @@ Set `SPANSCOPE_ENABLED=0`. `trace` then leaves methods as they are, and `Spansco
 runs its block. A `memo` still caches.
 
 </TabItem>
+<TabItem label="Swift">
+
+Set `SPANSCOPE_ENABLED=0`. `@Traced` and `withSpan` then only run the code. A `Memo` still
+caches.
+
+</TabItem>
 <TabItem label="C">
 
 Compile with `-DSPANSCOPE_DISABLED`. The macros then expand to nothing, and you do not need

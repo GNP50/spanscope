@@ -22,6 +22,7 @@ import build_javascript
 import build_jvm
 import build_python
 import build_ruby
+import build_swift
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "site/examples"
@@ -142,6 +143,42 @@ def csharp(path, folder):
     return ["dotnet", out / f"{path.stem}.dll"]
 
 
+def swift(path, _):
+    """One package in `target` with a program for each example, so that they build once.
+
+    The examples are optimized, or their loops would hide what they show. The package
+    stays in debug mode: an optimized SwiftSyntax takes minutes to compile.
+    """
+    package = ROOT / "target/examples-swift"
+    if not getattr(swift, "is_ready", False):
+        build_swift.copy_library("release")
+        swift.is_ready = True
+        shutil.rmtree(package / "Sources", ignore_errors=True)
+        targets = []
+        for source in sorted(path.parent.glob("*.swift")):
+            folder = package / "Sources" / f"example_{source.stem}"
+            folder.mkdir(parents=True)
+            shutil.copy(source, folder)
+            targets.append(f"""
+        .executableTarget(
+            name: "example_{source.stem}",
+            dependencies: [.product(name: "Spanscope", package: "swift")],
+            swiftSettings: [.unsafeFlags(["-O"])]),""")
+        (package / "Package.swift").write_text(f"""// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "examples",
+    platforms: [.macOS(.v13)],
+    dependencies: [.package(path: {json.dumps(str(ROOT / "languages/swift"))})],
+    targets: [{"".join(targets)}
+    ])
+""", encoding="utf-8")
+        once("swift", "build", cwd=package)
+    binaries = subprocess.check_output(["swift", "build", "--show-bin-path"], cwd=package, text=True)
+    return [Path(binaries.strip()) / f"example_{path.stem}"]
+
+
 def c(path, folder):
     once("cargo", "build", "--release", "--quiet", "--locked", "-p", "spanscope-c")
     program = folder / path.stem
@@ -169,7 +206,7 @@ def kotlin(path, _):
 
 
 # Language: returns the command that runs an example.
-RUNNERS = {"csharp": csharp, "ruby": ruby, "rust": rust, "python": python, "javascript": javascript, "go": go, "java": java,
+RUNNERS = {"swift": swift, "csharp": csharp, "ruby": ruby, "rust": rust, "python": python, "javascript": javascript, "go": go, "java": java,
            "kotlin": kotlin, "c": c}
 
 

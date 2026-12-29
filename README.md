@@ -2,7 +2,7 @@
 
 [![GitHub stars](https://img.shields.io/github/stars/GNP50/spanscope?style=social)](https://github.com/GNP50/spanscope/stargazers)
 
-**A profiler for Rust, Python, JavaScript, Go, Java, Kotlin, C#, Ruby, and C that suggests what to change, not only where the time goes.** Mark the functions you care about, run your program, and open an offline HTML report. It points to calls you could cache, calls that look independent enough to run in parallel, and functions whose time grows quadratically.
+**A profiler for Rust, Python, JavaScript, Go, Java, Kotlin, C#, Ruby, Swift, and C that suggests what to change, not only where the time goes.** Mark the functions you care about, run your program, and open an offline HTML report. It points to calls you could cache, calls that look independent enough to run in parallel, and functions whose time grows quadratically.
 
 ![The Parallelism view: four sibling functions showed no data conflict, and overlapping them could save at most 53% of the time of their runs](docs/images/parallelism.png)
 
@@ -28,6 +28,7 @@ The links have the full measurements and how they were taken.
 | Kotlin 2.2+ | the same | [Kotlin](https://gnp50.github.io/spanscope/languages/kotlin/) |
 | C#, .NET 10 | `python3 scripts/build_dotnet.py` and `dotnet pack`, in a clone, then `dotnet add package` from that folder | [C#](https://gnp50.github.io/spanscope/languages/csharp/) |
 | Ruby 3.3+ | `python3 scripts/build_ruby.py`, in a clone, then `gem install` the gem it makes | [Ruby](https://gnp50.github.io/spanscope/languages/ruby/) |
+| Swift 6.2+ (Linux, macOS) | `python3 scripts/build_swift.py`, in a clone, then add `languages/swift` to your `Package.swift` | [Swift](https://gnp50.github.io/spanscope/languages/swift/) |
 | C and C++ | `cargo build --release -p spanscope-c`, in a clone | [C](https://gnp50.github.io/spanscope/languages/c/) |
 
 spanscope is not in the package registries yet. Installing from Git compiles the engine, so it needs Rust for every language.
@@ -272,6 +273,29 @@ puts run(%w[10 20 12])
 </details>
 
 <details>
+<summary>Swift</summary>
+
+```swift
+import Spanscope
+
+@Traced(root: true)
+func run(_ lines: [String]) -> Int {
+    let numbers = withSpan("parse") { lines.compactMap { Int($0) } }
+    Spanscope.metric("lines", Double(lines.count))
+    return addUp(numbers)
+}
+
+@Traced
+func addUp(_ numbers: [Int]) -> Int {
+    numbers.reduce(0, +)
+}
+
+print(run(["10", "20", "12"]))
+```
+
+</details>
+
+<details>
 <summary>C</summary>
 
 ```c
@@ -321,6 +345,7 @@ go run github.com/GNP50/spanscope/languages/go/cmd/spanscope report spanscope.js
 java -jar spanscope-agent-0.1.0.jar report spanscope.json --open                  # Java and Kotlin
 spanscope report spanscope.json --open                                            # C#
 spanscope report spanscope.json --open                                            # Ruby
+swift run spanscope-cli report spanscope.json --open                              # Swift
 ```
 
 [Your first profile](https://gnp50.github.io/spanscope/start/first-profile/) goes through this step by step.
@@ -335,7 +360,7 @@ cargo run --release -p cargo-spanscope -- profile.json --output report --open
 
 ## When to use something else
 
-- **Small functions called very often.** Recording a call costs about 150 ns in Rust on an i7-7700, and about 225 ns in Java and Kotlin (JDK 21), 330 ns in Go, 430 ns in JavaScript, 820 ns in Python, 190 ns in C#, and 900 ns in Ruby 3.3 on a 2.1 GHz Xeon. In functions that take about that long, the measurement distorts the result. Start with a sampling profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the hot spot.
+- **Small functions called very often.** Recording a call costs about 150 ns in Rust on an i7-7700, and about 225 ns in Java and Kotlin (JDK 21), 330 ns in Go, 430 ns in JavaScript, 820 ns in Python, 190 ns in C#, 900 ns in Ruby 3.3, and 320 ns in Swift on a 2.1 GHz Xeon. In functions that take about that long, the measurement distorts the result. Start with a sampling profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the hot spot.
 - **A first look at a large codebase you do not know.** In most languages you choose and mark the functions by hand. Use a sampling profiler to find the area, then mark that part.
 
 Version 0.1.0 is an early release. The profile and its index are held in memory by the browser, so very large profiles can be slow or fail to open.
