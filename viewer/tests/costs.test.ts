@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import costsFixture from '../fixtures/costs.json';
 import fixture from '../fixtures/example.json';
 import { spanName, validateAndIndex } from '../src/model';
-import { growthCurve, hasCosts, parseCosts } from '../src/model/costs';
+import { growthCurve, hasCosts, isThreadWait, parseCosts } from '../src/model/costs';
 
 const index = validateAndIndex(costsFixture);
 const costs = parseCosts(index);
@@ -22,6 +22,15 @@ describe('hidden costs', () => {
     const root = costs.io!.functions.find(item => name(item.span) === 'import::file')!;
     expect(root.inclusiveCalls).toBeGreaterThanOrEqual(reader.calls);
   });
+  it('tells waits for other threads from I/O', () => {
+    const worker = costs.io!.functions.find(item => name(item.span) === 'import::add_totals')!;
+    expect(worker.operations.map(item => item.name)).toEqual(['lock']);
+    expect(worker.operations.every(isThreadWait)).toBe(true);
+    const reader = costs.io!.functions.find(item => name(item.span) === 'import::read_rows')!;
+    expect(reader.operations.some(isThreadWait)).toBe(false);
+    expect(costs.cores!.threads).toBe(5);
+    expect(costs.cores!.average).toBeLessThan(2);
+  });
   it('draws the chosen model through the observed durations', () => {
     const [growth] = costs.growth!.functions;
     expect(growth.model).toBe('O(n²)');
@@ -39,7 +48,7 @@ describe('hidden costs', () => {
   it('survives earlier and malformed profiles', () => {
     const old = validateAndIndex(fixture);
     expect(hasCosts(old)).toBe(false);
-    expect(parseCosts(old)).toEqual({ sampling: null, io: null, growth: null, probes: [] });
+    expect(parseCosts(old)).toEqual({ cores: null, sampling: null, io: null, growth: null, probes: [] });
     const broken = structuredClone(costsFixture) as unknown as { analysis: { sections: Record<string, { data: unknown }> } };
     broken.analysis.sections.sampling.data = { suggestions: [null, 3] };
     broken.analysis.sections.io.data = 'x';

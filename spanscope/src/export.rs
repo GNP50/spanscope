@@ -364,7 +364,34 @@ impl<'a> ExportView<'a> {
                 heap_tracked: self.snapshot.heap_tracked,
                 span_cost: span_cost(self.snapshot.span_cost),
             },
+            build: Some(self.build()),
         }
+    }
+
+    fn build(&self) -> profile::Build {
+        profile::Build {
+            debug_assertions: cfg!(debug_assertions),
+            target_features: target_features(),
+            options: self
+                .snapshot
+                .options
+                .iter()
+                .map(|(options, functions)| profile::BuildOptions {
+                    values: options
+                        .split(' ')
+                        .filter_map(|option| option.split_once('='))
+                        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                        .collect(),
+                    functions: *functions,
+                })
+                .collect(),
+        }
+    }
+
+    /// Threads that completed a span.
+    fn threads_at_work(&self) -> usize {
+        let threads = self.snapshot.threads.iter();
+        threads.filter(|thread| thread.busy_ns > 0).count()
     }
 
     /// Export ID of a descriptor, matched by its stable identity.
@@ -852,6 +879,19 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
     }
 }
 
+/// Those that change how the compiler vectorizes, not all it knows.
+fn target_features() -> Vec<String> {
+    macro_rules! enabled {
+        ($($name:literal),*) => { [$(($name, cfg!(target_feature = $name))),*] };
+    }
+    let known = enabled!(
+        "aes", "avx", "avx2", "avx512bw", "avx512f", "avx512vl", "bmi1", "bmi2", "dotprod", "fma",
+        "lzcnt", "popcnt", "sha3", "sse3", "sse4.1", "sse4.2", "ssse3", "sve", "sve2"
+    );
+    let enabled = known.into_iter().filter(|(_, enabled)| *enabled);
+    enabled.map(|(name, _)| name.to_owned()).collect()
+}
+
 fn span_cost(cost: crate::runtime::SpanCost) -> Option<profile::SpanCost> {
     (cost != crate::runtime::SpanCost::default()).then_some(profile::SpanCost {
         inner_ns: cost.inner_ns,
@@ -969,6 +1009,13 @@ impl Serialize for ExportView<'_> {
             cost.root_inner_ns + cost.root_outer_ns
         };
         crate::analysis::tracing_cost(&mut analysis, &self.spans, &self.chains, span_cost_ns);
+        crate::analysis::unoptimized(&mut analysis, &self.build());
+        crate::cores::extend(
+            &mut analysis,
+            self.snapshot.activity,
+            self.threads_at_work(),
+            self.snapshot.duration_ns,
+        );
         let sizes = self.sizes();
         crate::growth::extend(&mut analysis, &self.spans, &sizes);
         #[cfg(feature = "io-tracker")]

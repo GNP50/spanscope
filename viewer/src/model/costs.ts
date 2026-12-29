@@ -2,7 +2,7 @@ import { asNumber } from './format';
 import { list, num, object, str, type Json, type SectionInfo } from './json';
 import type { ExactProfile, ProfileIndex } from './types';
 
-/** Typed, defensive views of the `sampling`, `io` and `growth` analysis sections. */
+/** Typed, defensive views of the `sampling`, `io`, `cores` and `growth` analysis sections. */
 
 export type ExactProbe = NonNullable<ExactProfile['memo']>['probes'][number];
 
@@ -70,13 +70,26 @@ export interface SizeGrowth {
   points: { size: number; meanNs: number; minNs: number; calls: number }[];
 }
 
+/** How many processors the whole process kept busy while runs were open. */
+export interface Cores extends SectionInfo {
+  average: number;
+  available: number;
+  threads: number;
+  elapsedNs: number;
+  cpuNs: number;
+}
+
 export interface Costs {
+  cores: Cores | null;
   sampling: Sampling | null;
   io: (SectionInfo & { functions: IoFunction[] }) | null;
   growth: (SectionInfo & { functions: SizeGrowth[] }) | null;
   /** Probed functions, the most time in repeated calls first. */
   probes: ExactProbe[];
 }
+
+/** Waits for threads of the same program; every other operation is I/O or a timer. */
+export const isThreadWait = (operation: IoOperation): boolean => ['lock', 'park', 'futex', 'pthread_join'].includes(operation.name);
 
 export const hasCosts = (index: ProfileIndex): boolean =>
   ['sampling', 'io', 'growth'].some(key => index.profile.analysis.sections[key]) || Boolean(index.profile.memo?.probes.length);
@@ -112,7 +125,20 @@ export function parseCosts(index: ProfileIndex): Costs {
   const sampling = section('sampling');
   const io = section('io');
   const growth = section('growth');
+  const cores = section('cores');
   return {
+    // Without a completed run the section holds no measurement.
+    cores:
+      cores && num(cores.data.elapsed_ns) > 0
+        ? {
+            ...cores.info,
+            average: num(cores.data.average_cores),
+            available: num(cores.data.available_cores),
+            threads: num(cores.data.threads),
+            elapsedNs: num(cores.data.elapsed_ns),
+            cpuNs: num(cores.data.cpu_ns),
+          }
+        : null,
     sampling: sampling && {
       ...sampling.info,
       rateHz: num(sampling.data.rate_hz),

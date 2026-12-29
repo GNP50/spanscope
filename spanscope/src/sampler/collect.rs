@@ -1,7 +1,9 @@
 //! Interrupts running threads and copies their call stacks.
 //!
-//! A background thread asks the kernel which threads are running and sends each of
-//! them `SIGPROF`. The handler follows the chain of frame pointers and stores the
+//! Every thread gets a timer on its own processor time that sends it `SIGPROF`; a
+//! background thread finds new threads. The signal must come from such a timer: sent by
+//! another thread, it would wait while the target queues for a processor and then arrive
+//! at the end of `sched_yield` or of a lock, wherever the work was. The handler follows the chain of frame pointers and stores the
 //! return addresses in a preallocated slot; names are looked up only at export.
 #![allow(unsafe_code)]
 
@@ -10,7 +12,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(crate) const SUPPORTED: bool = true;
 
@@ -18,7 +20,8 @@ const DEPTH: usize = 96;
 const SLOTS: usize = 256;
 /// Different stacks kept; samples of further ones count as lost.
 const MAX_STACKS: usize = 100_000;
-const MAX_THREADS: usize = 128;
+/// Threads sampled at a time.
+const MAX_THREADS: usize = 1_024;
 /// Frames farther from the interrupted one than this are not on its stack.
 const MAX_STACK_BYTES: usize = 64 << 20;
 /// No open span on the thread.
@@ -31,6 +34,8 @@ const READY: u32 = 2;
 struct Slot {
     state: AtomicU32,
     chain: AtomicU32,
+    /// Periods that the sample stands for.
+    weight: AtomicU32,
     length: AtomicUsize,
     frames: [AtomicUsize; DEPTH],
 }
@@ -39,6 +44,7 @@ static RING: [Slot; SLOTS] = [const {
     Slot {
         state: AtomicU32::new(FREE),
         chain: AtomicU32::new(OUTSIDE),
+        weight: AtomicU32::new(1),
         length: AtomicUsize::new(0),
         frames: [const { AtomicUsize::new(0) }; DEPTH],
     }
@@ -57,6 +63,13 @@ thread_local! {
 /// Tells later samples of this thread which chain is open.
 pub(crate) fn set_chain(chain: Option<u32>) {
     CHAIN.with(|current| current.set(chain.unwrap_or(OUTSIDE)));
+}
+
+/// What a sample of this thread would carry now; `None` while it is not sampled.
+#[cfg(test)]
+pub(crate) fn sampled_chain() -> Option<Option<u32>> {
+    let chain = CHAIN.with(Cell::get);
+    (!PAUSED.with(Cell::get)).then_some((chain != OUTSIDE).then_some(chain))
 }
 
 /// Keeps the profiler's own export out of the samples.
@@ -135,9 +148,23 @@ fn read_frame(address: usize) -> Option<[usize; 2]> {
     (read == size as i64).then_some(words)
 }
 
+/// How often the timer expired for this one signal. The kernel looks at the timers only
+/// at its own beat, which can be slower than the sampling rate.
+fn expirations(information: &libc::siginfo_t) -> u32 {
+    if information.si_code != libc::SI_TIMER {
+        return 1;
+    }
+    // On 64-bit Linux: signal, error, code, padding, timer, overrun.
+    let words: *const libc::siginfo_t = information;
+    // SAFETY: the structure is 128 bytes long, and the kernel fills in this field for a
+    // signal of a timer.
+    let overrun = unsafe { *words.cast::<i32>().add(5) };
+    1 + u32::try_from(overrun).unwrap_or(0)
+}
+
 extern "C" fn handle(
     _signal: libc::c_int,
-    _information: *mut libc::siginfo_t,
+    information: *mut libc::siginfo_t,
     context: *mut libc::c_void,
 ) {
     if PAUSED.with(Cell::get) || !RUNNING.load(Ordering::Relaxed) {
@@ -147,13 +174,16 @@ extern "C" fn handle(
     // it was.
     let errno = unsafe { *libc::__errno_location() };
     let slot = &RING[NEXT.fetch_add(1, Ordering::Relaxed) % SLOTS];
+    // SAFETY: with SA_SIGINFO the kernel passes valid information.
+    let weight = expirations(unsafe { &*information });
     let claimed = slot
         .state
         .compare_exchange(FREE, WRITING, Ordering::Acquire, Ordering::Relaxed);
     if claimed.is_err() {
-        LOST.fetch_add(1, Ordering::Relaxed);
+        LOST.fetch_add(u64::from(weight), Ordering::Relaxed);
         return;
     }
+    slot.weight.store(weight, Ordering::Relaxed);
     // SAFETY: with SA_SIGINFO the kernel passes a valid context.
     let (instruction, mut frame, stack) = registers(unsafe { &*context.cast() });
     slot.frames[0].store(instruction, Ordering::Relaxed);
@@ -192,6 +222,7 @@ fn drain() {
         }
         let length = slot.length.load(Ordering::Relaxed);
         let chain = slot.chain.load(Ordering::Relaxed);
+        let weight = u64::from(slot.weight.load(Ordering::Relaxed));
         let stack = Stack {
             chain: (chain != OUTSIDE).then_some(chain),
             frames: slot.frames[..length]
@@ -201,30 +232,81 @@ fn drain() {
         };
         slot.state.store(FREE, Ordering::Release);
         if stacks.len() < MAX_STACKS || stacks.contains_key(&stack) {
-            *stacks.entry(stack).or_default() += 1;
+            *stacks.entry(stack).or_default() += weight;
         } else {
-            LOST.fetch_add(1, Ordering::Relaxed);
+            LOST.fetch_add(weight, Ordering::Relaxed);
         }
     }
 }
 
-/// Threads of this process that are using a processor right now.
-fn running_threads(own: i32) -> Vec<i32> {
+/// The clock that counts the time a thread of this process was on a processor.
+fn thread_clock(thread: i32) -> libc::clockid_t {
+    // How Linux numbers such clocks.
+    const PER_THREAD: libc::clockid_t = 4;
+    const SCHEDULED: libc::clockid_t = 2;
+    ((!thread) << 3) | PER_THREAD | SCHEDULED
+}
+
+fn timespec(time: Duration) -> libc::timespec {
+    libc::timespec {
+        tv_sec: time.as_secs() as libc::time_t,
+        tv_nsec: time.subsec_nanos() as libc::c_long,
+    }
+}
+
+/// Sends a thread `SIGPROF` each time it has used a period of processor time.
+struct Timer(libc::timer_t);
+
+impl Timer {
+    /// The first signal comes when the thread has used `first` in total, or right away.
+    /// `None` when the thread has exited or the process has too many timers.
+    fn start(thread: i32, first: Duration, period: Duration) -> Option<Self> {
+        // SAFETY: the structure is plain data for which zero is valid.
+        let mut event: libc::sigevent = unsafe { std::mem::zeroed() };
+        event.sigev_notify = libc::SIGEV_THREAD_ID;
+        event.sigev_signo = libc::SIGPROF;
+        event.sigev_notify_thread_id = thread;
+        let mut timer: libc::timer_t = std::ptr::null_mut();
+        // SAFETY: both pointers are valid for the duration of the call.
+        if unsafe { libc::timer_create(thread_clock(thread), &mut event, &mut timer) } != 0 {
+            return None;
+        }
+        let timer = Self(timer);
+        let times = libc::itimerspec {
+            it_interval: timespec(period),
+            // Zero would switch the timer off.
+            it_value: timespec(first.max(Duration::from_nanos(1))),
+        };
+        let absolute = libc::TIMER_ABSTIME;
+        // SAFETY: the timer exists and the pointers are valid; the old value is optional.
+        let set = unsafe { libc::timer_settime(timer.0, absolute, &times, std::ptr::null_mut()) };
+        (set == 0).then_some(timer)
+    }
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        // SAFETY: the timer was created and is deleted only here.
+        unsafe { libc::timer_delete(self.0) };
+    }
+}
+
+/// Processor time that a thread has used, `None` once it has exited.
+fn used(thread: i32) -> Option<Duration> {
+    let mut time = timespec(Duration::ZERO);
+    // SAFETY: the pointer is valid for the duration of the call.
+    let status = unsafe { libc::clock_gettime(thread_clock(thread), &mut time) };
+    (status == 0).then(|| Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
+}
+
+/// Threads of this process except `own`.
+fn threads(own: i32) -> Vec<i32> {
     let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
         return Vec::new();
     };
     tasks
         .filter_map(|task| task.ok()?.file_name().to_str()?.parse::<i32>().ok())
         .filter(|&task| task != own)
-        .filter(|task| {
-            let status = std::fs::read(format!("/proc/self/task/{task}/stat"));
-            // The state follows the name, which may itself contain parentheses.
-            status.is_ok_and(|status| {
-                let end = status.iter().rposition(|&byte| byte == b')');
-                end.and_then(|end| status.get(end + 2)) == Some(&b'R')
-            })
-        })
-        .take(MAX_THREADS)
         .collect()
 }
 
@@ -264,31 +346,32 @@ pub(crate) fn start(rate: u32) -> bool {
 }
 
 fn sample(period: Duration) {
-    // SAFETY: neither call has preconditions.
-    let (process, own) = unsafe {
-        (
-            libc::getpid(),
-            libc::syscall(libc::SYS_gettid) as libc::pid_t,
-        )
-    };
+    // SAFETY: the call has no preconditions.
+    let own = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
     let mut random = 0x9e37_79b9_7f4a_7c15_u64;
-    let mut next = Instant::now();
+    let mut timers = HashMap::<i32, Option<Timer>>::new();
+    let mut at_start = true;
     loop {
-        // An irregular beat does not lock onto a loop of the program.
-        random ^= random << 13;
-        random ^= random >> 7;
-        random ^= random << 17;
-        let jitter = 0.75 + (random % 1_024) as f64 / 2_048.0;
-        next += period.mul_f64(jitter);
-        let now = Instant::now();
-        match next.checked_duration_since(now) {
-            Some(wait) => std::thread::sleep(wait),
-            None => next = now,
+        let threads = threads(own);
+        timers.retain(|thread, _| threads.contains(thread));
+        for thread in threads {
+            if timers.len() >= MAX_THREADS || timers.contains_key(&thread) {
+                continue;
+            }
+            // A random first moment also gives threads shorter than a period their share,
+            // and threads that work in step different places.
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            let mut first = period.mul_f64((random % 1_024) as f64 / 1_024.0);
+            if at_start {
+                // The time before the start is not part of the recording.
+                first += used(thread).unwrap_or_default();
+            }
+            timers.insert(thread, Timer::start(thread, first, period));
         }
-        for thread in running_threads(own) {
-            // SAFETY: at worst the thread has exited and the call fails.
-            unsafe { libc::syscall(libc::SYS_tgkill, process, thread, libc::SIGPROF) };
-        }
+        at_start = false;
+        std::thread::sleep(period);
         drain();
     }
 }
@@ -304,5 +387,25 @@ pub(crate) fn snapshot() -> Sampling {
         stacks: stacks
             .map(|(stack, count)| (stack.clone(), *count))
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_of_a_thread_stands_still_while_it_sleeps() {
+        // SAFETY: the call has no preconditions.
+        let own = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
+        let before = used(own).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        let slept = used(own).unwrap() - before;
+        assert!(slept < Duration::from_millis(15), "{slept:?}");
+        while used(own).unwrap() - before < Duration::from_millis(5) {}
+        assert!(threads(0).contains(&own) && !threads(own).contains(&own));
+        let missing = i32::MAX - 1;
+        assert_eq!(used(missing), None);
+        assert!(Timer::start(missing, Duration::ZERO, Duration::from_millis(4)).is_none());
     }
 }

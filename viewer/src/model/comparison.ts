@@ -139,6 +139,27 @@ export function relativeDelta(baseline: bigint, candidate: bigint): number | nul
   return Number(candidate) / Number(baseline) - 1;
 }
 
+type Build = NonNullable<ProfileIndex['profile']['meta']['build']>;
+
+/** One line for each compiler setting that differs; the runtime crate has the same rules. */
+export function buildDifferences(baseline: Build | null | undefined, candidate: Build | null | undefined): string[] {
+  if (!baseline || !candidate) return [];
+  const differences: string[] = [];
+  const add = (what: string, read: (build: Build) => string) => {
+    const [before, after] = [read(baseline), read(candidate)];
+    if (before !== after) differences.push(`${what}: ${before} and ${after}`);
+  };
+  add('debug assertions', build => (build.debug_assertions ? 'on' : 'off'));
+  add('processor features', build => build.target_features.join(', ') || 'none');
+  // Without traced functions the options are unknown, not equal to the defaults.
+  if (!baseline.options.length || !candidate.options.length) return differences;
+  const names = new Set([...baseline.options, ...candidate.options].flatMap(options => Object.keys(options.values)));
+  for (const name of [...names].sort()) {
+    add(name, build => [...new Set(build.options.map(options => options.values[name] ?? 'default'))].sort().join(' or '));
+  }
+  return differences;
+}
+
 export function compareProfiles(baseline: ProfileIndex, candidate: ProfileIndex): ProfileComparison {
   const before = aggregateRoutines(baseline);
   const after = aggregateRoutines(candidate);
@@ -163,6 +184,8 @@ export function compareProfiles(baseline: ProfileIndex, candidate: ProfileIndex)
   }
   const warnings: string[] = [];
   if (baseline.profile.meta.program !== candidate.profile.meta.program) warnings.push(`Programs differ: ${baseline.profile.meta.program} vs ${candidate.profile.meta.program}.`);
+  const builds = buildDifferences(baseline.profile.meta.build, candidate.profile.meta.build);
+  if (builds.length) warnings.push(`The programs were compiled differently, so this compares more than the code: ${builds.join('; ')}.`);
   if (asNumber(baseline.profile.meta.capture.sample_rate) !== asNumber(candidate.profile.meta.capture.sample_rate)) warnings.push('Sampling rates differ; call counts and aggregate costs may not be directly comparable.');
   if (!baseline.profile.meta.capture.snapshot_complete || !candidate.profile.meta.capture.snapshot_complete) warnings.push('At least one snapshot is incomplete. Interpret aggregate deltas with care.');
   if (baseline.profile.roots.length !== candidate.profile.roots.length) warnings.push(`The profiles hold ${baseline.profile.roots.length} and ${candidate.profile.roots.length} runs, so their elapsed times may cover different work.`);

@@ -8,7 +8,7 @@
 use crate::profile::{self, AnalysisStatus};
 use crate::runtime::SampledStack;
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[cfg(all(
     target_os = "linux",
@@ -38,6 +38,11 @@ mod collect {
 
     pub(crate) fn set_chain(_chain: Option<u32>) {}
 
+    #[cfg(test)]
+    pub(crate) fn sampled_chain() -> Option<Option<u32>> {
+        Some(None)
+    }
+
     pub(crate) fn start(_rate: u32) -> bool {
         false
     }
@@ -47,6 +52,8 @@ mod collect {
     }
 }
 
+#[cfg(test)]
+pub(crate) use collect::sampled_chain;
 pub(crate) use collect::{set_chain, snapshot, start, Pause};
 
 /// Return addresses from the innermost frame outward, and the open chain.
@@ -149,22 +156,122 @@ struct Symbols {
     by_address: HashMap<usize, Vec<usize>>,
 }
 
+/// Whether a part of a path is a closure or an async block, and not a function with a
+/// name: `{closure#0}`, or `{async_fn#0}` and `{async_block#0}` in debug information.
+fn is_body(part: &str) -> bool {
+    let kind = part
+        .strip_prefix('{')
+        .and_then(|part| part.strip_suffix('}'))
+        .and_then(|part| part.split_once('#'))
+        .map(|(kind, _)| kind);
+    part == "{{closure}}"
+        || kind.is_some_and(|kind| {
+            kind == "closure"
+                || ["_fn", "_block", "_closure"]
+                    .iter()
+                    .any(|end| kind.ends_with(end))
+        })
+}
+
 /// A closure's time is that of the function that contains it.
 fn without_closures(mut name: &str) -> &str {
-    loop {
-        let outer = match name.rsplit_once("::") {
-            Some((outer, "{{closure}}")) => outer,
-            Some((outer, last)) if last.starts_with("{closure#") && last.ends_with('}') => outer,
-            _ => return name,
-        };
+    while let Some((outer, _)) = name.rsplit_once("::").filter(|(_, last)| is_body(last)) {
         name = outer;
     }
+    name
+}
+
+/// The generic arguments at the end of a name.
+fn arguments(name: &str) -> Vec<&str> {
+    let list = name[last_part(name).1..].trim_start_matches("::");
+    let Some(list) = list.strip_prefix('<').and_then(|l| l.strip_suffix('>')) else {
+        return Vec::new();
+    };
+    let bytes = list.as_bytes();
+    let (mut arguments, mut start, mut depth) = (Vec::new(), 0, 0_usize);
+    for (at, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'<' | b'(' | b'[' | b'{' => depth += 1,
+            b'>' if at > 0 && bytes[at - 1] == b'-' => {}
+            b'>' | b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                arguments.push(list[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    arguments.push(list[start..].trim());
+    arguments
+}
+
+/// The function that contains `body`, a closure or async block without a path. The
+/// generic function that runs it has the path among its arguments: for
+/// `{async_block#0}`, that is `poll<app::load::{async_fn#0}::{async_block_env#0}>`.
+fn container<'a>(body: &str, caller: &'a str) -> Option<&'a str> {
+    let environment = format!("::{}", body.replacen('#', "_env#", 1));
+    let mut names = arguments(caller)
+        .into_iter()
+        .map(without_arguments)
+        .filter_map(|path| path.strip_suffix(&environment))
+        .map(|path| without_closures(path.rsplit(['&', ' ']).next().unwrap_or(path)));
+    let name = names.next()?;
+    // Two closures of different functions: nothing tells which one it is.
+    if names.any(|other| other != name) {
+        return None;
+    }
+    // `app::{impl#0}::load`: the number says nothing to a reader.
+    Some(if name.contains("{impl#") {
+        simple_name(name)
+    } else {
+        name
+    })
+}
+
+/// Where the last part of a path starts and where its generic arguments do: `load` in
+/// `app::load::<a::B>`, in `load<a::B, fn(c::D)>`, as debug information writes it, and in
+/// `<a::B as c::D>::load`.
+fn last_part(name: &str) -> (usize, usize) {
+    let bytes = name.as_bytes();
+    let (mut start, mut end) = (0, bytes.len());
+    let mut depth = 0_usize;
+    for (at, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'<' | b'(' | b'[' | b'{' => {
+                // A type in front of the path, as in the last example, is no argument.
+                if byte == b'<' && depth == 0 && at > 0 && end == bytes.len() {
+                    end = at;
+                }
+                depth += 1;
+            }
+            // The arrow in `fn(A) -> B` closes nothing.
+            b'>' if at > 0 && bytes[at - 1] == b'-' => {}
+            b'>' | b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 && at > 0 && bytes[at - 1] == b':' => {
+                // `::<` still belongs to the part before it.
+                if bytes.get(at + 1) != Some(&b'<') {
+                    (start, end) = (at + 1, bytes.len());
+                }
+            }
+            _ => {}
+        }
+    }
+    (start, end)
+}
+
+/// One `#[trace]` covers every instance of a generic function, so they are one here.
+fn without_arguments(name: &str) -> &str {
+    let name = &name[..last_part(name).1];
+    name.strip_suffix("::").unwrap_or(name)
 }
 
 fn simple_name(name: &str) -> &str {
-    // Generic arguments of a v0 symbol follow the name.
-    let name = name.split("::<").next().unwrap_or(name);
-    name.rsplit("::").next().unwrap_or(name)
+    let name = without_arguments(name);
+    &name[last_part(name).0..]
+}
+
+fn has_path(name: &str) -> bool {
+    last_part(name).0 > 0
 }
 
 /// What a descriptor says about its function.
@@ -174,43 +281,76 @@ pub(crate) struct Traced<'a> {
     pub(crate) file: &'a str,
 }
 
+/// The functions at an address as the debug information names them.
 fn places(address: usize) -> Vec<Place> {
     let mut places = Vec::<Place>::new();
-    let mut inside_closure = false;
     backtrace::resolve(address as *mut std::ffi::c_void, |symbol| {
         let Some(name) = symbol.name() else { return };
-        let name = format!("{name:#}");
-        let name = without_closures(&name);
-        // An inlined closure has no path of its own: the next frame contains it.
-        let closure = name.starts_with("{closure#") || name.starts_with("{{closure}}");
-        if closure && !name.contains('<') {
-            inside_closure = true;
-            return;
-        }
-        inside_closure = false;
         let file = symbol.filename().and_then(|file| file.to_str());
         places.push(Place {
-            name: name.to_owned(),
+            name: format!("{name:#}"),
             file: file.map(str::to_owned),
             line: symbol.lineno().unwrap_or(0),
         });
     });
-    if inside_closure && places.is_empty() {
-        places.push(Place {
+    places
+}
+
+/// Replaces closures and async blocks with the functions that contain them. `callers`
+/// are the innermost functions at the addresses that call this one.
+fn named(places: &[Place], callers: &[&Place]) -> Vec<Place> {
+    let mut named = Vec::<Place>::new();
+    for (at, place) in places.iter().enumerate() {
+        let mut name = without_arguments(without_closures(without_arguments(&place.name)));
+        if is_body(name) {
+            let found = match places.get(at + 1) {
+                Some(caller) => container(name, &caller.name),
+                None => callers
+                    .iter()
+                    .find_map(|caller| container(name, &caller.name)),
+            };
+            // Without a name, its time goes to the next function, which contains it or
+            // awaits it.
+            let Some(found) = found else { continue };
+            name = found;
+        }
+        named.push(Place {
+            name: name.to_owned(),
+            file: place.file.clone(),
+            line: place.line,
+        });
+    }
+    if named.is_empty() && !places.is_empty() {
+        named.push(Place {
             name: "{closure}".into(),
             file: None,
             line: 0,
         });
     }
-    places
+    named
 }
 
 impl Symbols {
-    fn resolve(addresses: impl Iterator<Item = usize>, traced: &[Traced<'_>]) -> Self {
-        let mut at = BTreeMap::<usize, Vec<Place>>::new();
-        for address in addresses {
-            at.entry(address).or_insert_with(|| places(address));
+    fn resolve(sampling: &[SampledStack], traced: &[Traced<'_>]) -> Self {
+        let mut raw = BTreeMap::<usize, Vec<Place>>::new();
+        let mut callers = HashMap::<usize, BTreeSet<usize>>::new();
+        for (_, frames, _) in sampling {
+            let mut callee = None;
+            for address in frames.iter().enumerate().map(code_address) {
+                raw.entry(address).or_insert_with(|| places(address));
+                if let Some(callee) = callee.replace(address) {
+                    callers.entry(callee).or_default().insert(address);
+                }
+            }
         }
+        let at = raw
+            .iter()
+            .map(|(&address, places)| {
+                let callers = callers.get(&address).into_iter().flatten();
+                let callers = callers.filter_map(|caller| raw[caller].first());
+                (address, named(places, &callers.collect::<Vec<_>>()))
+            })
+            .collect::<BTreeMap<_, _>>();
         // Where it was inlined, a function appears without its path. Use the full
         // name when the same file has exactly one such function.
         let mut full_names = HashMap::<(&str, &str), Option<&str>>::new();
@@ -218,7 +358,7 @@ impl Symbols {
             let Some(file) = place.file.as_deref() else {
                 continue;
             };
-            if place.name.contains("::") {
+            if has_path(&place.name) {
                 let name = place.name.as_str();
                 full_names
                     .entry((file, simple_name(name)))
@@ -343,10 +483,7 @@ pub(crate) fn extend(
         );
         return;
     }
-    let addresses = sampling
-        .iter()
-        .flat_map(|(_, frames, _)| frames.iter().enumerate().map(code_address));
-    let mut symbols = Symbols::resolve(addresses, traced);
+    let mut symbols = Symbols::resolve(sampling, traced);
     symbols.shorten_paths();
     let mut hidden = BTreeMap::<usize, Hidden>::new();
     let mut outside = 0;
@@ -509,10 +646,11 @@ pub(crate) fn extend(
             AnalysisStatus::InsufficientData
         },
         format!(
-            "Call stacks of the threads that were running, about {rate} times per second. Waiting \
-             threads are not sampled. Suggestions are untraced functions of the program below the \
-             innermost traced one, with at least {:.0}% of {MIN_SAMPLES} or more samples; a \
-             function is left out when one untraced callee has nearly all of its time.{advice}",
+            "Call stacks of the threads that worked, about {rate} for each second of processor time \
+             that a thread used. Waiting threads are not sampled. Suggestions are untraced \
+             functions of the program below the innermost traced one, with at least {:.0}% of \
+             {MIN_SAMPLES} or more samples; a function is left out when one untraced callee has \
+             nearly all of its time.{advice}",
             MIN_SHARE * 100.0
         ),
         data,
@@ -534,6 +672,67 @@ mod tests {
         assert_eq!(without_closures(argument), argument);
         assert_eq!(simple_name("<app::Row as app::Print>::print"), "print");
         assert_eq!(simple_name("app::parse::<u8>"), "parse");
+        assert_eq!(simple_name("load<a::B, fn(c::D)>"), "load");
+        assert_eq!(simple_name("app::load::<a::B, fn(c::D) -> e::F>"), "load");
+        assert_eq!(
+            simple_name("<a::B<c::D> as e::F<g::H>>::load::<u8>"),
+            "load"
+        );
+        assert_eq!(simple_name("<app::Row<a::B>>::load"), "load");
+        assert_eq!(simple_name("app::Row<a::B>::load"), "load");
+        assert_eq!(simple_name("memcpy"), "memcpy");
+        for (name, whole) in [
+            ("app::load::<a::B>", "app::load"),
+            ("load<a::B, [c::D; 2]>", "load"),
+            ("{closure#0}<a::B, fn(c::D)>", "{closure#0}"),
+            ("<a::B as e::F<g::H>>::load", "<a::B as e::F<g::H>>::load"),
+            ("app::Row<a::B>::load", "app::Row<a::B>::load"),
+        ] {
+            assert_eq!(without_arguments(name), whole);
+        }
+        assert!(has_path("app::load") && has_path("<a::B as e::F>::load"));
+        assert!(!has_path("load<a::B>") && !has_path("load::<a::B>"));
+    }
+
+    #[test]
+    fn closures_get_the_name_of_their_function() {
+        assert_eq!(
+            without_closures("app::load::{async_fn#0}::{async_block#1}"),
+            "app::load"
+        );
+        assert_eq!(without_closures("app::{impl#0}"), "app::{impl#0}");
+        assert_eq!(
+            arguments("poll<fn(a::B, c::D) -> e::F<g>, [u8; 2]>"),
+            ["fn(a::B, c::D) -> e::F<g>", "[u8; 2]"]
+        );
+        assert!(arguments("<app::Row<u8> as app::Print>::print").is_empty());
+        for (body, caller, name) in [
+            (
+                "{async_block#0}",
+                "poll<app::load::{async_fn#0}::{async_block_env#0}<other::f::{async_block_env#0}>>",
+                Some("app::load"),
+            ),
+            (
+                "{async_fn#0}",
+                "poll<&mut app::{impl#3}::load::{async_fn_env#0}, u8>",
+                Some("load"),
+            ),
+            (
+                "{closure#1}",
+                "fold<u8, app::load::{closure_env#1}>",
+                Some("app::load"),
+            ),
+            // An async function that awaits another one does not name it.
+            ("{async_fn#0}", "{async_fn#0}", None),
+            ("{async_fn#0}", "poll<app::load::{async_fn_env#1}>", None),
+            (
+                "{closure#0}",
+                "fold<app::load::{closure_env#0}, app::store::{closure_env#0}>",
+                None,
+            ),
+        ] {
+            assert_eq!(container(body, caller), name, "{body} in {caller}");
+        }
     }
 
     #[test]

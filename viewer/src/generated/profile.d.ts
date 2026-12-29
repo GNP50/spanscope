@@ -600,6 +600,10 @@ export interface MemoArgument {
  */
 export interface Metadata {
   /**
+   * How the program was compiled; absent in earlier profiles.
+   */
+  build?: Build | null;
+  /**
    * Capture sampling and completeness evidence.
    */
   capture: Capture;
@@ -635,6 +639,40 @@ export interface Metadata {
    * Application version if supplied by the host.
    */
   version?: string | null;
+  [k: string]: unknown;
+}
+/**
+ * Compiler settings that decide how fast the program is. Two profiles are comparable only when they agree here.
+ */
+export interface Build {
+  /**
+   * Whether spanscope was compiled with debug assertions, as in Cargo's `dev` profile.
+   */
+  debug_assertions: boolean;
+  /**
+   * Compiler options of the crates with a `#[trace]` function, one entry for each distinct combination. Empty when only manual spans were recorded.
+   */
+  options: BuildOptions[];
+  /**
+   * Processor features beyond the least that the architecture guarantees, such as `avx2`, that the compiler could rely on. Sorted.
+   */
+  target_features: string[];
+  [k: string]: unknown;
+}
+/**
+ * One combination of compiler options.
+ */
+export interface BuildOptions {
+  /**
+   * Number of traced functions compiled with it.
+   */
+  functions: number;
+  /**
+   * Values by option name, such as `opt-level`. An option that was not passed to the compiler is absent. Only options that change speed are kept, never paths.
+   */
+  values: {
+    [k: string]: string;
+  };
   [k: string]: unknown;
 }
 /**

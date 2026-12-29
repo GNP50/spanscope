@@ -58,6 +58,90 @@ pub struct Metadata {
     pub features: Vec<String>,
     /// Capture sampling and completeness evidence.
     pub capture: Capture,
+    /// How the program was compiled; absent in earlier profiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<Build>,
+}
+
+/// Compiler settings that decide how fast the program is. Two profiles are comparable
+/// only when they agree here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Build {
+    /// Whether spanscope was compiled with debug assertions, as in Cargo's `dev` profile.
+    pub debug_assertions: bool,
+    /// Processor features beyond the least that the architecture guarantees, such as
+    /// `avx2`, that the compiler could rely on. Sorted.
+    pub target_features: Vec<String>,
+    /// Compiler options of the crates with a `#[trace]` function, one entry for each
+    /// distinct combination. Empty when only manual spans were recorded.
+    pub options: Vec<BuildOptions>,
+}
+
+/// One combination of compiler options.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BuildOptions {
+    /// Values by option name, such as `opt-level`. An option that was not passed to the
+    /// compiler is absent. Only options that change speed are kept, never paths.
+    pub values: BTreeMap<String, String>,
+    /// Number of traced functions compiled with it.
+    pub functions: u64,
+}
+
+impl Build {
+    /// Whether a traced crate was compiled without optimization.
+    pub fn is_unoptimized(&self) -> bool {
+        let mut levels = self.options.iter().map(|at| at.values.get("opt-level"));
+        levels.any(|level| level.is_some_and(|level| level == "0"))
+    }
+
+    /// One line for each setting that differs, `self` first. Numbers of functions and
+    /// the options of functions that only one profile has are no difference by themselves.
+    pub fn differences(&self, other: &Self) -> Vec<String> {
+        let mut differences = Vec::new();
+        if self.debug_assertions != other.debug_assertions {
+            let state = |on| if on { "on" } else { "off" };
+            differences.push(format!(
+                "debug assertions: {} and {}",
+                state(self.debug_assertions),
+                state(other.debug_assertions)
+            ));
+        }
+        if self.target_features != other.target_features {
+            let list = |features: &[String]| match features {
+                [] => "none".to_owned(),
+                _ => features.join(", "),
+            };
+            differences.push(format!(
+                "processor features: {} and {}",
+                list(&self.target_features),
+                list(&other.target_features)
+            ));
+        }
+        if self.options.is_empty() || other.options.is_empty() {
+            return differences;
+        }
+        let values = |build: &Self, name: &str| {
+            let of_crates = build.options.iter();
+            let mut values = of_crates
+                .map(|options| options.values.get(name).map_or("default", String::as_str))
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            values.sort();
+            values.dedup();
+            values.join(" or ")
+        };
+        let names = [self, other].into_iter().flat_map(|build| &build.options);
+        let names = names.flat_map(|options| options.values.keys());
+        for name in names.collect::<std::collections::BTreeSet<_>>() {
+            let (left, right) = (values(self, name), values(other, name));
+            if left != right {
+                differences.push(format!("{name}: {left} and {right}"));
+            }
+        }
+        differences
+    }
 }
 
 /// Non-sensitive host platform facts.

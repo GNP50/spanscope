@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ProfileWorker from '../worker?worker&inline';
 import type { ProfileIndex } from '../model';
+import { parseRepetitions } from '../model/repetitions';
 import { useProfile } from '../store';
 
 type Target = 'candidate' | 'baseline';
@@ -19,15 +20,16 @@ export function useLoader() {
   const [progress, setProgress] = useState<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const requestRef = useRef(0);
-  const pending = useRef(new Map<number, { target: Target; name: string }>());
+  const pending = useRef(new Map<number, { target: Target; name: string; opened: boolean }>());
   const latest = useRef({ candidate: 0, baseline: 0 });
   const setIndex = useProfile(state => state.setIndex);
   const setBaseline = useProfile(state => state.setBaseline);
+  const setRepetitions = useProfile(state => state.setRepetitions);
 
   const send = useCallback((target: Target, name: string, payload: { text?: string; file?: File }) => {
     const id = ++requestRef.current;
     latest.current[target] = id;
-    pending.current.set(id, { target, name });
+    pending.current.set(id, { target, name, opened: Boolean(payload.file) });
     setError('');
     setProgress(0);
     workerRef.current?.postMessage({ id, ...payload });
@@ -41,6 +43,7 @@ export function useLoader() {
       if (!request || latest.current[request.target] !== event.data.id) return;
       if (event.data.type === 'progress') setProgress(event.data.value ?? 0);
       else if (event.data.type === 'ready' && event.data.index) {
+        if (request.opened) setRepetitions(null);
         if (request.target === 'candidate') setIndex(event.data.index, request.name);
         else setBaseline(event.data.index, request.name);
         pending.current.delete(event.data.id);
@@ -55,11 +58,12 @@ export function useLoader() {
     if (inline) send('candidate', 'Candidate profile', { text: inline });
     const baseline = document.getElementById('spanscope-baseline')?.textContent;
     if (baseline) send('baseline', 'Baseline profile', { text: baseline });
+    setRepetitions(parseRepetitions(document.getElementById('spanscope-repetitions')?.textContent));
     return () => {
       worker.terminate();
       workerRef.current = null;
     };
-  }, [send, setBaseline, setIndex]);
+  }, [send, setBaseline, setIndex, setRepetitions]);
 
   const load = useCallback((file: File, target: Target = 'candidate') => send(target, file.name, { file }), [send]);
   return { load, error, progress };

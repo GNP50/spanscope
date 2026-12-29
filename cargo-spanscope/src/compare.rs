@@ -1,3 +1,4 @@
+use crate::repeat::{self, verdict, Side, Spread, Verdict};
 use spanscope::profile::{Chain, Profile};
 use std::collections::{BTreeMap, HashMap};
 
@@ -74,9 +75,9 @@ impl GateRule {
 }
 
 #[derive(Clone, Debug)]
-struct Routine {
-    name: String,
-    file: String,
+pub(crate) struct Routine {
+    pub(crate) name: String,
+    pub(crate) file: String,
     calls: u128,
     self_ns: u128,
     p99_ns: u128,
@@ -120,7 +121,7 @@ fn p99(buckets: &BTreeMap<u64, u128>, count: u128) -> u128 {
     0
 }
 
-fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
+pub(crate) fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
     let spans = profile
         .spans
         .iter()
@@ -159,14 +160,16 @@ fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
         .collect()
 }
 
-/// Value of a routine; `None` for a metric of the whole profile.
-fn value(routine: &Routine, metric: Metric) -> Option<u128> {
-    match metric {
-        Metric::SelfTime => Some(routine.self_ns),
-        Metric::P99 => Some(routine.p99_ns),
-        Metric::Calls => Some(routine.calls),
-        Metric::AllocBytes => Some(routine.alloc_bytes),
-        Metric::Wall => None,
+impl Routine {
+    /// Zero for a metric of the whole profile.
+    pub(crate) fn value(&self, metric: Metric) -> u128 {
+        match metric {
+            Metric::SelfTime => self.self_ns,
+            Metric::P99 => self.p99_ns,
+            Metric::Calls => self.calls,
+            Metric::AllocBytes => self.alloc_bytes,
+            Metric::Wall => 0,
+        }
     }
 }
 
@@ -190,10 +193,6 @@ pub(crate) fn wall_ns(profile: &Profile) -> u128 {
     total
 }
 
-fn evicted(profile: &Profile) -> bool {
-    profile.meta.capture.evicted_roots > 0
-}
-
 /// Whether a rule fails. A percentage increase from zero is undefined.
 fn exceeds(rule: &GateRule, baseline: u128, candidate: u128) -> bool {
     if baseline == 0 {
@@ -209,51 +208,39 @@ fn exceeds(rule: &GateRule, baseline: u128, candidate: u128) -> bool {
     }
 }
 
-pub(crate) fn evaluate(
-    baseline: &Profile,
-    candidate: &Profile,
-    rules: &[GateRule],
-) -> Vec<Violation> {
-    let before = aggregate(baseline);
-    let after = aggregate(candidate);
+/// Compares medians. With enough recordings, a difference within the noise passes.
+pub(crate) fn evaluate(baseline: &Side, candidate: &Side, rules: &[GateRule]) -> Vec<Violation> {
     let mut violations = Vec::new();
-    for (key, candidate_routine) in after {
-        let Some(baseline_routine) = before.get(&key) else {
-            continue;
-        };
-        for rule in rules {
-            // New and non-zero metrics remain visible in the HTML diff but do not
-            // fail percentage-only CI gates.
-            let (Some(baseline_value), Some(candidate_value)) = (
-                value(baseline_routine, rule.metric),
-                value(&candidate_routine, rule.metric),
-            ) else {
-                continue;
-            };
-            if exceeds(rule, baseline_value, candidate_value) {
-                violations.push(Violation {
-                    routine: candidate_routine.name.clone(),
-                    file: candidate_routine.file.clone(),
-                    metric: rule.metric,
-                    baseline: baseline_value,
-                    candidate: candidate_value,
-                    threshold_percent: rule.percent(),
-                });
-            }
-        }
-    }
-    let (before, after) = (wall_ns(baseline), wall_ns(candidate));
-    for rule in rules.iter().filter(|rule| rule.metric == Metric::Wall) {
-        if exceeds(rule, before, after) {
+    let mut check = |key: &str, name: &str, file: &str, rule: &GateRule| {
+        let before = baseline.values(key, rule.metric);
+        let after = candidate.values(key, rule.metric);
+        let medians = (Spread::of(&before).median, Spread::of(&after).median);
+        if exceeds(rule, medians.0, medians.1) && verdict(&before, &after) != Verdict::Noise {
             violations.push(Violation {
-                routine: "all runs".into(),
-                file: String::new(),
+                routine: name.into(),
+                file: file.into(),
                 metric: rule.metric,
-                baseline: before,
-                candidate: after,
+                baseline: medians.0,
+                candidate: medians.1,
                 threshold_percent: rule.percent(),
             });
         }
+    };
+    let (of_all, of_routines) = rules
+        .iter()
+        .partition::<Vec<_>, _>(|rule| rule.metric == Metric::Wall);
+    // New and non-zero metrics remain visible in the HTML diff but do not
+    // fail percentage-only CI gates.
+    for key in candidate.keys().intersection(&baseline.keys()) {
+        let Some(routine) = candidate.routine(key) else {
+            continue;
+        };
+        for rule in &of_routines {
+            check(key, &routine.name, &routine.file, rule);
+        }
+    }
+    for rule in of_all {
+        check("", "all runs", "", rule);
     }
     violations.sort_by(|left, right| {
         right
@@ -269,8 +256,8 @@ pub(crate) fn markdown_text(value: &str) -> String {
 }
 
 pub(crate) fn markdown(
-    (baseline_name, baseline): (&str, &Profile),
-    (candidate_name, candidate): (&str, &Profile),
+    (baseline_name, baseline): (&str, &Side),
+    (candidate_name, candidate): (&str, &Side),
     rules: &[GateRule],
     violations: &[Violation],
 ) -> String {
@@ -285,21 +272,36 @@ pub(crate) fn markdown(
         markdown_text(baseline_name),
         markdown_text(candidate_name)
     ));
-    let (before, after) = (wall_ns(baseline), wall_ns(candidate));
+    let differences = repeat::build_differences(baseline, candidate);
+    if !differences.is_empty() {
+        output.push_str(
+            "**The programs were compiled differently**, so this compares more than the code:\n\n",
+        );
+        for difference in &differences {
+            output.push_str(&format!("- {}\n", markdown_text(difference)));
+        }
+        output.push('\n');
+    }
+    let median = |side: &Side| Spread::of(&side.values("", Metric::Wall)).median;
+    let (before, after) = (median(baseline), median(candidate));
     if before > 0 && after > 0 {
         output.push_str(&format!(
             "Elapsed time of all runs: {:.3} ms → {:.3} ms ({:+.1}%), {} → {} runs.{}\n\n",
             before as f64 / 1e6,
             after as f64 / 1e6,
             after as f64 / before as f64 * 100.0 - 100.0,
-            baseline.roots.len(),
-            candidate.roots.len(),
-            if evicted(baseline) || evicted(candidate) {
+            baseline.runs(),
+            candidate.runs(),
+            if baseline.evicted() || candidate.evicted() {
                 " Runs that the recording limit evicted are missing from it."
             } else {
                 ""
             },
         ));
+    }
+    if baseline.recordings() > 1 || candidate.recordings() > 1 {
+        output.push_str(&repeat::markdown(baseline, candidate));
+        output.push('\n');
     }
     if rules.is_empty() {
         output.push_str("No failure thresholds were configured.\n");

@@ -258,17 +258,6 @@ fn hoist_trace(block: &mut syn::Block) -> Vec<syn::Stmt> {
     }
 }
 
-fn runtime_path() -> Result<TokenStream, Error> {
-    match proc_macro_crate::crate_name("spanscope") {
-        Ok(proc_macro_crate::FoundCrate::Itself) => Ok(quote!(::spanscope)),
-        Ok(proc_macro_crate::FoundCrate::Name(name)) => {
-            let ident = syn::Ident::new(&name, Span::call_site());
-            Ok(quote!(::#ident))
-        }
-        Err(error) => Err(Error::new(Span::call_site(), error)),
-    }
-}
-
 fn memoize_block(
     signature: &syn::Signature,
     block: &mut syn::Block,
@@ -279,7 +268,7 @@ fn memoize_block(
         Some(key) => key,
         None => default_key(signature, options.field.is_some())?,
     };
-    let rt = runtime_path()?;
+    let rt = crate::path::runtime_path()?;
     let m = quote!(#rt::__memo);
     let ident = &signature.ident;
     let name = options.name.as_ref().map_or_else(

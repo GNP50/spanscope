@@ -26,6 +26,8 @@ The links have the full measurements and how they were taken.
 | Time grows like n² with the input: [an algorithm to replace](docs/hidden-costs.md#growth-with-the-input) | `#[spanscope::trace(size = items.len())]` |
 | Time hides in a function without a span: [where to add one](docs/hidden-costs.md#untraced-functions) | The `sampler` feature (Linux) |
 | Many small reads, or the same file looked up again: [too many system calls](docs/hidden-costs.md#io-calls) | The `io-tracker` feature (Linux) |
+| Threads take turns instead of working at once: [waits for locks](docs/hidden-costs.md#waits-for-other-threads) | The `io-tracker` feature (Linux) |
+| A change is faster, or only the noise is different: [compare several recordings](docs/report.md#is-it-really-faster) | Nothing: record each version five times |
 
 spanscope says how much it knows. Calls are reported as independent only when every observed case has complete evidence. With a few cases in doubt they are `likely_independent`, with the number of those cases, and `unknown` otherwise. Possible savings are upper bounds. Read the code before you act on a suggestion.
 

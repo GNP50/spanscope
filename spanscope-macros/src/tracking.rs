@@ -1,7 +1,7 @@
 //! `#[derive(Tracked)]` and the `track(...)` rewrite of instrumented functions.
 
-use crate::enabled::runtime_path;
 use crate::flow::Hooks;
+use crate::path::runtime_path;
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{quote, quote_spanned, ToTokens};

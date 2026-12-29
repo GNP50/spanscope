@@ -436,3 +436,92 @@ fn elapsed_time_shows_what_running_in_parallel_gained() {
     assert!(markdown.contains("| all runs<br><sub></sub> | wall | 12000000 | 20000000 |"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn repeated_recordings_tell_a_change_from_noise() {
+    let dir = workdir();
+    let base: Value = serde_json::from_slice(&fs::read(fixture()).unwrap()).unwrap();
+    let chain = 1;
+    let span = base["chains"][chain]["path"].as_array().unwrap().last();
+    let name = base["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| Some(&entry["id"]) == span)
+        .unwrap()["name"]
+        .as_str()
+        .unwrap()
+        .replace('_', "\\_");
+    // Self time and elapsed time of each recording, in milliseconds.
+    let write = |side: &str, times: &[u64], level: &str| -> Vec<String> {
+        let recordings = times.iter().enumerate().map(|(position, time)| {
+            let mut profile = base.clone();
+            profile["chains"][chain]["self_ns"] = (time * 1_000_000).into();
+            let mut root = base["roots"][0].clone();
+            root["duration_ns"] = (time * 1_000_000).into();
+            profile["roots"] = vec![root].into();
+            profile["meta"]["program"] = format!("{side}-{time}").into();
+            profile["meta"]["build"] = serde_json::json!({
+                "debug_assertions": false,
+                "target_features": [],
+                "options": [{ "values": { "opt-level": level }, "functions": 1 }],
+            });
+            let path = dir.join(format!("{side}-{position}.json"));
+            fs::write(&path, serde_json::to_vec(&profile).unwrap()).unwrap();
+            path.to_str().unwrap().to_owned()
+        });
+        recordings.collect()
+    };
+    let summary = dir.join("summary.md");
+    let report = dir.join("report");
+    let compare = |baseline: &[String], candidate: &[String]| {
+        let mut args = candidate.iter().map(String::as_str).collect::<Vec<_>>();
+        for path in baseline {
+            args.extend(["--baseline", path]);
+        }
+        args.extend(["--fail-if", "wall:+5%", "--fail-if", "self:+5%"]);
+        args.extend(["--summary", summary.to_str().unwrap()]);
+        args.extend(["--output", report.to_str().unwrap()]);
+        let output = run(&args);
+        (
+            output.status.success(),
+            fs::read_to_string(&summary).unwrap(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+
+    let before = write("before", &[100, 104, 101, 180, 102], "3");
+    let slower = write("slower", &[140, 131, 133, 181, 190], "3");
+    let (passed, markdown, errors) = compare(&before, &slower);
+    // One slow recording of the baseline overlaps: not proof enough.
+    assert!(passed, "{markdown}{errors}");
+    assert!(markdown.contains("102.000 (100.000-180.000)"), "{markdown}");
+    assert!(markdown.contains("within the noise"), "{markdown}");
+    let html = fs::read_to_string(report.join("index.html")).unwrap();
+    assert!(html.contains("id=\"spanscope-repetitions\""));
+    // The recordings with the median time stand for the others.
+    assert!(html.contains("before-102") && html.contains("slower-140"));
+    assert!(!html.contains("before-180") && !html.contains("slower-190"));
+
+    let steady = write("steady", &[100, 104, 101, 103, 102], "3");
+    let (passed, markdown, _) = compare(&steady, &slower);
+    assert!(!passed, "{markdown}");
+    let row = format!("| {name}, self | 102.000 (100.000-104.000) | 140.000 (131.000-190.000) | +37.3% | higher |");
+    assert!(markdown.contains(&row), "{row}\n{markdown}");
+
+    // Too few to judge: the medians alone decide, as with single recordings.
+    let (passed, markdown, _) = compare(&before[..3], &slower[..3]);
+    assert!(!passed, "{markdown}");
+    assert!(markdown.contains("too few recordings"), "{markdown}");
+
+    let unoptimized = write("unoptimized", &[100], "0");
+    let (_, markdown, errors) = compare(&before[..1], &unoptimized);
+    assert!(!markdown.contains("Repeated recordings"));
+    assert!(errors.contains("opt-level: 3 and 0"), "{errors}");
+    assert!(markdown.contains("compiled differently"), "{markdown}");
+
+    let alone = run(&[&before[0], &before[1]]);
+    assert!(!alone.status.success());
+    assert!(String::from_utf8_lossy(&alone.stderr).contains("--baseline"));
+    fs::remove_dir_all(dir).unwrap();
+}

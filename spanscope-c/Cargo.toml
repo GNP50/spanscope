@@ -24,11 +24,11 @@ viewer = ["spanscope/viewer"]
 
 [dependencies]
 spanscope = { path = "../spanscope", version = "=0.1.0", features = ["enabled"] }
-# 0.3.77 needs a newer compiler than the MSRV.
-backtrace = ">=0.3.75, <0.3.77"
+# Cargo.lock stays below 0.3.77, which needs a newer compiler than the MSRV.
+backtrace = "0.3.71"
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.189"
+libc = "0.2.155"
 
 [dev-dependencies]
 serde_json.workspace = true

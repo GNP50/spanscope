@@ -15,7 +15,7 @@ include = ["src/**", "assets/**", "Cargo.toml", "README.md", "LICENSE-*"]
 [dependencies]
 spanscope = { path = "../spanscope", version = "=0.1.0", default-features = false, features = ["serialization"] }
 serde_json.workspace = true
-flate2 = "1.1.4"
+flate2 = "1.0.28"
 
 [lints]
 workspace = true

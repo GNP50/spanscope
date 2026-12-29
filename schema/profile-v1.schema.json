@@ -284,6 +284,58 @@
         }
       ]
     },
+    "Build": {
+      "description": "Compiler settings that decide how fast the program is. Two profiles are comparable only when they agree here.",
+      "type": "object",
+      "required": [
+        "debug_assertions",
+        "options",
+        "target_features"
+      ],
+      "properties": {
+        "debug_assertions": {
+          "description": "Whether spanscope was compiled with debug assertions, as in Cargo's `dev` profile.",
+          "type": "boolean"
+        },
+        "options": {
+          "description": "Compiler options of the crates with a `#[trace]` function, one entry for each distinct combination. Empty when only manual spans were recorded.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BuildOptions"
+          }
+        },
+        "target_features": {
+          "description": "Processor features beyond the least that the architecture guarantees, such as `avx2`, that the compiler could rely on. Sorted.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "BuildOptions": {
+      "description": "One combination of compiler options.",
+      "type": "object",
+      "required": [
+        "functions",
+        "values"
+      ],
+      "properties": {
+        "functions": {
+          "description": "Number of traced functions compiled with it.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "values": {
+          "description": "Values by option name, such as `opt-level`. An option that was not passed to the compiler is absent. Only options that change speed are kept, never paths.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "Capture": {
       "description": "Capture quality and snapshot semantics.",
       "type": "object",
@@ -1852,6 +1904,17 @@
         "threads"
       ],
       "properties": {
+        "build": {
+          "description": "How the program was compiled; absent in earlier profiles.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Build"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "capture": {
           "description": "Capture sampling and completeness evidence.",
           "allOf": [

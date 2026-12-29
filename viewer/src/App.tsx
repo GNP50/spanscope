@@ -27,11 +27,21 @@ function CurrentView({ view, index, chains, openBaseline }: { view: View; index:
   const filename = useProfile(state => state.filename);
   const baselineIndex = useProfile(state => state.baselineIndex);
   const baselineFilename = useProfile(state => state.baselineFilename);
+  const repetitions = useProfile(state => state.repetitions);
   switch (view) {
     case 'overview':
       return <Overview index={index} chains={chains} />;
     case 'compare':
-      return <Compare baseline={baselineIndex} candidate={index} baselineName={baselineFilename} candidateName={filename} onOpenBaseline={openBaseline} />;
+      return (
+        <Compare
+          baseline={baselineIndex}
+          candidate={index}
+          baselineName={baselineFilename}
+          candidateName={filename}
+          repetitions={repetitions}
+          onOpenBaseline={openBaseline}
+        />
+      );
     case 'insights':
       return <Insights index={index} />;
     case 'patterns':

@@ -80,6 +80,9 @@ pub(super) fn estimate() -> Cost {
 
 /// Traces empty calls on a thread state that no snapshot can see.
 fn measure(observed: bool) -> CallCost {
+    // The calls below carry a chain that is not in the table.
+    #[cfg(feature = "sampler")]
+    let _pause = crate::sampler::Pause::new();
     static EMPTY: SpanDescriptor = SpanDescriptor::with_id(0);
     let mut state = ThreadState::with_slot(Arc::new(Slot::new(0, None)), Cost::default());
     // Known chains keep the calls away from the process-wide table.
@@ -117,9 +120,24 @@ fn measure(observed: bool) -> CallCost {
         pair = pair.min(start.elapsed().as_nanos() as u64);
         inner = inner.min(state.frames[0].child_ns - before);
     }
+    #[cfg(feature = "sampler")]
+    crate::sampler::set_chain(None);
     let inner_ns = inner / CALLS;
     CallCost {
         inner_ns,
         outer_ns: (pair / CALLS).saturating_sub(inner_ns),
+    }
+}
+
+#[cfg(all(test, feature = "sampler"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_never_carry_the_chain_of_the_measurement() {
+        for observed in [false, true] {
+            measure(observed);
+            assert_eq!(crate::sampler::sampled_chain(), Some(None));
+        }
     }
 }

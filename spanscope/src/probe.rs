@@ -7,12 +7,13 @@
 
 use crate::memo::MemoKey;
 use crate::profile;
+use crate::runtime::lock;
 use crate::runtime::{SpanDescriptor, SpanGuard};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug, Write};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 
 /// Distinct argument fingerprints retained per probe; later new ones are counted only.
 pub(crate) const MAX_FINGERPRINTS: usize = 100_000;
@@ -27,12 +28,6 @@ const MAX_VALUES: usize = 10_000;
 const MAX_VALUE_BYTES: usize = 120;
 
 static PROBES: Mutex<Vec<&'static MemoProbe>> = Mutex::new(Vec::new());
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 /// Deterministic 64-bit fingerprint of a value's memo key.
 pub fn memo_fingerprint<T: MemoKey + ?Sized>(value: &T) -> u64 {

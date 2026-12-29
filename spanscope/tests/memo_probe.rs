@@ -61,7 +61,13 @@ impl Grid {
 }
 
 fn export() -> Profile {
-    let path = std::env::temp_dir().join(format!("spanscope-probe-{}.json", std::process::id()));
+    // The tests run at the same time in one process.
+    static EXPORTS: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "spanscope-probe-{}-{}.json",
+        std::process::id(),
+        EXPORTS.fetch_add(1, Ordering::Relaxed)
+    ));
     let config = ConfigBuilder::new()
         .output(&path)
         .format(OutputFormat::Json)
