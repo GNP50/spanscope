@@ -126,8 +126,8 @@ fn shared<R>(work: impl FnOnce(&mut Shared) -> R) -> R {
     work(lock(&SHARED).get_or_insert_with(Shared::default))
 }
 
-/// Splits a block into records. Returns the latest time.
-pub(super) fn read(track: &mut Stream, block: &[u8]) -> u64 {
+/// Splits a block into records, whose clock started at `origin`. Returns the latest time.
+pub(super) fn read(track: &mut Stream, block: &[u8], origin: u64) -> u64 {
     let mut other: Option<(u64, Box<Stream>)> = None;
     let (mut rest, mut latest) = (block, 0);
     while let Some((record, tail)) = rest.split_first_chunk::<RECORD_SIZE>() {
@@ -142,7 +142,7 @@ pub(super) fn read(track: &mut Stream, block: &[u8]) -> u64 {
             site: u32::from_le_bytes(record[4..8].try_into().expect("four bytes")),
             call: eight(8),
             value: eight(16),
-            at: eight(24),
+            at: eight(24).saturating_sub(origin),
             payload: None,
         };
         if event.has(flag::PAYLOAD) {

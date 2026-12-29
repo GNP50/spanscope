@@ -3213,9 +3213,6 @@
      "data": {
       "algorithm": "declared-data-flow-v1",
       "blind_spots": [
-       "global variables",
-       "thread_local! state",
-       "interior mutability",
        "I/O",
        "code without a flow declaration",
        "locks, allocator, and cache contention"
@@ -3236,17 +3233,13 @@
         "conflicts": [
          {
           "cases": 12,
-          "example": "alloc::vec::Vec<f64>",
           "kind": "read_after_write",
-          "name": "totals",
-          "type": "alloc::vec::Vec<f64>"
+          "name": "totals"
          },
          {
           "cases": 12,
-          "example": "alloc::vec::Vec<f64>",
           "kind": "write_after_write",
-          "name": "totals",
-          "type": "alloc::vec::Vec<f64>"
+          "name": "totals"
          }
         ],
         "first": 1,

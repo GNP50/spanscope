@@ -25,6 +25,8 @@ use stream::Stream;
 
 /// Latest time of any event, which is the only clock there is.
 static LATEST: AtomicU64 = AtomicU64::new(0);
+/// What the clock of the events said when the collection started.
+static ORIGIN: AtomicU64 = AtomicU64::new(0);
 /// Process that started the collection. A forked child must not go on with it.
 static PROCESS: AtomicU32 = AtomicU32::new(0);
 static COST: Mutex<Option<SpanCost>> = Mutex::new(None);
@@ -80,6 +82,12 @@ pub fn start(config: ConfigBuilder<Events>, runtime: Runtime) -> Result<(), Conf
     Ok(())
 }
 
+/// Tells what the clock of the events says now, if it does not start at zero.
+/// Subtracting it here is cheaper than once per event in the package.
+pub fn set_origin(now_ns: u64) {
+    ORIGIN.store(now_ns, Ordering::Relaxed);
+}
+
 /// Whether this process collects.
 pub fn is_collecting() -> bool {
     PROCESS.load(Ordering::Acquire) == std::process::id()
@@ -125,7 +133,7 @@ pub fn close_track(id: u32) -> Result<(), Refused> {
 /// Reads the records of one block, in order.
 pub fn submit(id: u32, block: &[u8]) -> Result<(), Refused> {
     let track = track(id)?;
-    let latest = stream::read(&mut lock(&track), block);
+    let latest = stream::read(&mut lock(&track), block, ORIGIN.load(Ordering::Relaxed));
     LATEST.fetch_max(latest, Ordering::Relaxed);
     Ok(())
 }
@@ -178,6 +186,7 @@ pub fn flush(current: Option<u32>, now_ns: u64) -> Result<PathBuf, crate::export
     if !is_collecting() {
         return Err(crate::export::ExportError::NotInitialized);
     }
+    let now_ns = now_ns.saturating_sub(ORIGIN.load(Ordering::Relaxed));
     LATEST.fetch_max(now_ns, Ordering::Relaxed);
     let current = current
         .and_then(|id| track(id).ok())

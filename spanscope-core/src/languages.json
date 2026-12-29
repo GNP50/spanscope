@@ -56,7 +56,7 @@
     "memo_probe_values": "memo_probe=probe(values=True)",
     "flow": "@trace(flow=flow(...))",
     "track": "@trace(track=[\"arg\"])",
-    "purity": "with @memo(verify=0.1)",
+    "purity": "with @memo(verify=True)",
     "hidden": ["module globals", "closures", "objects reached through another name"],
     "contention": "starting the work, locks, or the interpreter",
     "overlap": {

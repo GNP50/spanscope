@@ -4368,9 +4368,7 @@
       "shared_data": [
        {
         "cases": 12,
-        "example": "[f64]",
-        "name": "order",
-        "type": "[f64]"
+        "name": "order"
        }
       ],
       "untraced_cases": 0
@@ -4451,9 +4449,6 @@
      "data": {
       "algorithm": "declared-data-flow-v1",
       "blind_spots": [
-       "global variables",
-       "thread_local! state",
-       "interior mutability",
        "I/O",
        "code without a flow declaration",
        "locks, allocator, and cache contention"
@@ -4524,9 +4519,7 @@
         "shared_data": [
          {
           "cases": 12,
-          "example": "[f64]",
-          "name": "order",
-          "type": "[f64]"
+          "name": "order"
          }
         ],
         "untraced_cases": 0
@@ -4547,9 +4540,7 @@
         "shared_data": [
          {
           "cases": 12,
-          "example": "[f64]",
-          "name": "order",
-          "type": "[f64]"
+          "name": "order"
          }
         ],
         "through": [],
@@ -4564,10 +4555,8 @@
         "conflicts": [
          {
           "cases": 12,
-          "example": "alloc::vec::Vec<f64>",
           "kind": "read_after_write",
-          "name": "stock",
-          "type": "alloc::vec::Vec<f64>"
+          "name": "stock"
          }
         ],
         "first": 1,
@@ -4588,10 +4577,8 @@
         "conflicts": [
          {
           "cases": 12,
-          "example": "alloc::vec::Vec<f64>",
           "kind": "read_after_write",
-          "name": "rates",
-          "type": "alloc::vec::Vec<f64>"
+          "name": "rates"
          }
         ],
         "first": 2,

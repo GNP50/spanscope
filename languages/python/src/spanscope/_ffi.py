@@ -883,6 +883,19 @@ _uniffi_check_contract_api_version(_UniffiLib)
 # Public interface members begin here.
 
 
+class _UniffiFfiConverterUInt64(_UniffiConverterPrimitiveInt):
+    CLASS_NAME = "u64"
+    VALUE_MIN = 0
+    VALUE_MAX = 2**64
+
+    @staticmethod
+    def read(buf):
+        return buf.read_u64()
+
+    @staticmethod
+    def write(value, buf):
+        buf.write_u64(value)
+
 class _UniffiFfiConverterString:
     @staticmethod
     def check_lower(value):
@@ -1149,7 +1162,8 @@ class Config:
     Settings of `ConfigBuilder`. What is `None` comes from `SPANSCOPE_*`, then from the
     defaults.
 """
-    def __init__(self, *, output:typing.Optional[str] = _DEFAULT, format:typing.Optional[OutputFormat] = _DEFAULT, sample_rate:typing.Optional[float] = _DEFAULT, max_roots:typing.Optional[int] = _DEFAULT, subtract_overhead:typing.Optional[bool] = _DEFAULT, overwrite:typing.Optional[bool] = _DEFAULT, program:typing.Optional[str] = _DEFAULT, version:typing.Optional[str] = _DEFAULT, git_sha:typing.Optional[str] = _DEFAULT):
+    def __init__(self, *, origin_ns:int = 0, output:typing.Optional[str] = _DEFAULT, format:typing.Optional[OutputFormat] = _DEFAULT, sample_rate:typing.Optional[float] = _DEFAULT, max_roots:typing.Optional[int] = _DEFAULT, subtract_overhead:typing.Optional[bool] = _DEFAULT, overwrite:typing.Optional[bool] = _DEFAULT, program:typing.Optional[str] = _DEFAULT, version:typing.Optional[str] = _DEFAULT, git_sha:typing.Optional[str] = _DEFAULT):
+        self.origin_ns = origin_ns
         if output is _DEFAULT:
             self.output = None
         else:
@@ -1191,8 +1205,10 @@ class Config:
 
 
     def __str__(self):
-        return "Config(output={}, format={}, sample_rate={}, max_roots={}, subtract_overhead={}, overwrite={}, program={}, version={}, git_sha={})".format(self.output, self.format, self.sample_rate, self.max_roots, self.subtract_overhead, self.overwrite, self.program, self.version, self.git_sha)
+        return "Config(origin_ns={}, output={}, format={}, sample_rate={}, max_roots={}, subtract_overhead={}, overwrite={}, program={}, version={}, git_sha={})".format(self.origin_ns, self.output, self.format, self.sample_rate, self.max_roots, self.subtract_overhead, self.overwrite, self.program, self.version, self.git_sha)
     def __eq__(self, other):
+        if self.origin_ns != other.origin_ns:
+            return False
         if self.output != other.output:
             return False
         if self.format != other.format:
@@ -1217,6 +1233,7 @@ class _UniffiFfiConverterTypeConfig(_UniffiConverterRustBuffer):
     @staticmethod
     def read(buf):
         return Config(
+            origin_ns=_UniffiFfiConverterUInt64.read(buf),
             output=_UniffiFfiConverterOptionalString.read(buf),
             format=_UniffiFfiConverterOptionalTypeOutputFormat.read(buf),
             sample_rate=_UniffiFfiConverterOptionalFloat64.read(buf),
@@ -1230,6 +1247,7 @@ class _UniffiFfiConverterTypeConfig(_UniffiConverterRustBuffer):
 
     @staticmethod
     def check_lower(value):
+        _UniffiFfiConverterUInt64.check_lower(value.origin_ns)
         _UniffiFfiConverterOptionalString.check_lower(value.output)
         _UniffiFfiConverterOptionalTypeOutputFormat.check_lower(value.format)
         _UniffiFfiConverterOptionalFloat64.check_lower(value.sample_rate)
@@ -1242,6 +1260,7 @@ class _UniffiFfiConverterTypeConfig(_UniffiConverterRustBuffer):
 
     @staticmethod
     def write(value, buf):
+        _UniffiFfiConverterUInt64.write(value.origin_ns, buf)
         _UniffiFfiConverterOptionalString.write(value.output, buf)
         _UniffiFfiConverterOptionalTypeOutputFormat.write(value.format, buf)
         _UniffiFfiConverterOptionalFloat64.write(value.sample_rate, buf)
@@ -1552,19 +1571,6 @@ class _UniffiFfiConverterTypeSpanscopeError(_UniffiConverterRustBuffer):
             buf.write_i32(4)
         if isinstance(value, SpanscopeError.Export):
             buf.write_i32(5)
-
-class _UniffiFfiConverterUInt64(_UniffiConverterPrimitiveInt):
-    CLASS_NAME = "u64"
-    VALUE_MIN = 0
-    VALUE_MAX = 2**64
-
-    @staticmethod
-    def read(buf):
-        return buf.read_u64()
-
-    @staticmethod
-    def write(value, buf):
-        buf.write_u64(value)
 
 class _UniffiFfiConverterSequenceString(_UniffiConverterRustBuffer):
     @classmethod

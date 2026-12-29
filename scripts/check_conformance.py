@@ -11,6 +11,7 @@ their reasons in `conformance/languages/<language>.json`.
 import argparse
 import difflib
 import fnmatch
+import functools
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+import build_python
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "conformance"
@@ -39,9 +42,22 @@ def rust(scenario):
     return cargo("--no-default-features") if scenario == "disabled" else cargo()
 
 
+@functools.lru_cache
+def python_library():
+    build_python.copy_library("release")
+
+
+def python(_):
+    """The package from the source tree, with a library that was just built."""
+    python_library()
+    os.environ["PYTHONPATH"] = str(ROOT / "languages/python/src")
+    return [sys.executable, str(FOLDER / "python/scenarios.py")]
+
+
 # Language: the command that plays a scenario, whose name is appended.
 PROGRAMS = {
     "rust": rust,
+    "python": python,
 }
 
 
@@ -81,8 +97,11 @@ def neutral(profile, language):
         if key == "fingerprint" and isinstance(item, str):
             return prints.setdefault(item, f"value {len(prints)}")
         # Names of types, as in `Vec<f64>` and `list`.
-        if key in ("type_name", "label"):
+        if key in ("type_name", "label", "example", "type"):
             return DROPPED
+        if key == "blind_spots":
+            hidden = {**TEXTS["other"], **TEXTS[language]}["hidden"]
+            return [text for text in item if text not in hidden]
         if key in ("explanation", "title"):
             return neutral_text(item, language)
         return walk(item)
@@ -113,13 +132,14 @@ def leaves(value, path=""):
 
 def play(language, name, scenario):
     """Returns the output and the neutral profile, or `None` if there is none."""
+    command = [*PROGRAMS[language](name), name]
     with tempfile.TemporaryDirectory() as folder:
         output = Path(folder) / "profile.json"
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith("SPANSCOPE_")}
         environment.update(scenario.get("environment", {}))
         environment.update(SPANSCOPE_OUTPUT=str(output), SPANSCOPE_FAKE_CLOCK="1")
-        run = subprocess.run([*PROGRAMS[language](name), name], cwd=ROOT, env=environment,
+        run = subprocess.run(command, cwd=ROOT, env=environment,
                              capture_output=True, text=True, encoding="utf-8", timeout=120)
         if run.returncode != 0:
             raise RuntimeError(f"exit code {run.returncode}\n{run.stderr}")
@@ -185,9 +205,11 @@ def main():
         print(f"wrote {len(paths)} scenarios")
         return
     check_the_check()
+    features = set(json.loads((FOLDER / "features.json").read_text(encoding="utf-8")))
     failed = 0
     for language in options.languages or PROGRAMS:
         about = json.loads((FOLDER / "languages" / f"{language}.json").read_text(encoding="utf-8"))
+        assert set(about["features"]) == features, f"{language}: features of conformance/features.json"
         for path in paths:
             scenario = json.loads(path.read_text(encoding="utf-8"))
             exceptions = [exception for exception in about["differences"]

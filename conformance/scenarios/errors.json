@@ -591,9 +591,6 @@
      "data": {
       "algorithm": "declared-data-flow-v1",
       "blind_spots": [
-       "global variables",
-       "thread_local! state",
-       "interior mutability",
        "I/O",
        "code without a flow declaration",
        "locks, allocator, and cache contention"

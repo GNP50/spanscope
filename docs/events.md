@@ -19,7 +19,7 @@ A block is a sequence of 32-byte records. All numbers are little-endian.
 | 4 | `u32` | `site`: number of a place from `site()`, or of a name from `intern()` |
 | 8 | `u64` | `call`: number of the call, unique in the process and never zero |
 | 16 | `u64` | `value` |
-| 24 | `u64` | `at`: nanoseconds since the collection started |
+| 24 | `u64` | `at`: nanoseconds on the clock of the package |
 
 With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to a multiple of
 32 bytes.
@@ -55,8 +55,8 @@ With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to 
 - **Order.** Events of a stream are in order. Between streams, the cause comes first: code that
   starts work submits its block before the work can run, and code that ends work submits its
   block before it reports the end.
-- **Clock.** `at` comes from a monotonic clock of the language that starts at zero. The engine
-  has no clock of its own.
+- **Clock.** `at` comes from a monotonic clock of the language. `start` gets what it says at that
+  moment as `origin_ns`, and the engine subtracts it. The engine has no clock of its own.
 - **Numbers of calls are never reused.** The engine survives it, but the profile is wrong.
 - **Bad input.** A record that makes no sense is dropped and counted in `dropped_records`. When
   the length of a payload is wrong, the rest of the block is dropped as well.

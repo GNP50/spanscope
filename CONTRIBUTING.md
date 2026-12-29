@@ -65,6 +65,16 @@ python3 scripts/check_packages.py
 CI also runs `python scripts/check_disabled_expansion.py`, which needs
 `cargo install cargo-expand --version 1.0.118 --locked`.
 
+The Python package, in `languages/python` with `pip install pytest mypy ruff`. The first
+command builds the library that the package loads:
+
+```sh
+python3 scripts/build_python.py
+python -m pytest
+python -m mypy
+ruff check . && ruff format --check .
+```
+
 The viewer:
 
 ```sh
@@ -106,7 +116,8 @@ changes a profile on purpose.
 
 To add a language, write its scenarios in `conformance/<language>/`, name the command that
 runs them in `scripts/check_conformance.py`, and list in
-`conformance/languages/<language>.json` what the language cannot do, with the reason. The
+`conformance/languages/<language>.json` what the language cannot do, with the reason, and
+which of the features in `conformance/features.json` it has. The
 events that a package sends are described in [docs/events.md](docs/events.md), and
 `conformance/values.json` holds the encoded values to test against. Then add the numbers of
 the format to `scripts/generate_wire.py`, the generated code to

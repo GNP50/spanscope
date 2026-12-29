@@ -1,4 +1,28 @@
 {
   "name": "Rust",
-  "differences": []
+  "differences": [],
+  "features": {
+    "spans": "yes",
+    "async": "yes",
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": "yes",
+    "context": "yes",
+    "automatic": {
+      "state": "no",
+      "note": "Rust has no way to do this. `cargo spanscope` and the sampler name the functions that are worth a `#[trace]`."
+    },
+    "memory": "yes",
+    "sampler": {
+      "state": "partial",
+      "note": "Linux with the GNU C library, x86-64 and ARM64."
+    },
+    "io": {
+      "state": "partial",
+      "note": "Linux with the GNU C library, x86-64 and ARM64."
+    }
+  }
 }

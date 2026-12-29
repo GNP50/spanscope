@@ -9,3 +9,11 @@ __pycache__/
 /profile.json
 /profile.json.gz
 /report/
+
+# The library that a Python wheel includes; `scripts/build_python.py` copies it.
+/languages/python/src/spanscope/*.so
+/languages/python/src/spanscope/*.dylib
+/languages/python/src/spanscope/*.dll
+/languages/python/THIRD-PARTY-NOTICES.md
+/languages/python/build/
+*.egg-info/

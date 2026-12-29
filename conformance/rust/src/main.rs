@@ -28,7 +28,7 @@ mod nested {
             parse();
         }
         {
-            spanscope::span!("report");
+            let _span = spanscope::span!("report");
             advance(400);
         }
         advance(7);

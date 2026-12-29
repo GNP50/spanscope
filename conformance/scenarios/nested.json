@@ -59,7 +59,7 @@
     "p50_ns": 1407,
     "p90_ns": 1407,
     "p99_ns": 1407,
-    "self_ns": 507,
+    "self_ns": 107,
     "self_time_kind": "synchronous",
     "active_ns": 1407,
     "poll_count": 0,
@@ -84,18 +84,18 @@
      1
     ],
     "count": 1,
-    "total_ns": 0,
-    "min_ns": 0,
-    "max_ns": 0,
-    "mean_ns": 0.0,
+    "total_ns": 400,
+    "min_ns": 400,
+    "max_ns": 400,
+    "mean_ns": 400.0,
     "std_ns": 0.0,
     "m2_ns2": 0.0,
-    "p50_ns": 0,
-    "p90_ns": 0,
-    "p99_ns": 0,
-    "self_ns": 0,
+    "p50_ns": 400,
+    "p90_ns": 400,
+    "p99_ns": 400,
+    "self_ns": 400,
     "self_time_kind": "synchronous",
-    "active_ns": 0,
+    "active_ns": 400,
     "poll_count": 0,
     "cancelled": 0,
     "alloc_bytes": 0,
@@ -105,7 +105,7 @@
      "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
      "buckets": [
       {
-       "upper_ns": 0,
+       "upper_ns": 400,
        "count": 1
       }
      ]
@@ -186,13 +186,13 @@
     {
      "span": 0,
      "total_ns": 1407,
-     "self_ns": 507,
+     "self_ns": 107,
      "calls": 1
     },
     {
      "span": 1,
-     "total_ns": 0,
-     "self_ns": 0,
+     "total_ns": 400,
+     "self_ns": 400,
      "calls": 1
     },
     {
@@ -213,7 +213,7 @@
      "from": 0,
      "to": 1,
      "calls": 1,
-     "total_ns": 0
+     "total_ns": 400
     },
     {
      "from": 0,
@@ -248,7 +248,7 @@
      [
       1,
       1,
-      0
+      400
      ],
      [
       2,
@@ -262,8 +262,8 @@
      ]
     ],
     "chain_self_ns": {
-     "0": 507,
-     "1": 0,
+     "0": 107,
+     "1": 400,
      "2": 600,
      "3": 300
     },
@@ -357,7 +357,7 @@
        "chain": 1,
        "thread": 0,
        "t_start_ns": 1002,
-       "t_end_ns": 1003
+       "t_end_ns": 1400
       }
      ],
      "segments": [
@@ -499,13 +499,13 @@
        "invocation": 10,
        "thread": 0,
        "t_start_ns": 1002,
-       "t_end_ns": 1003
+       "t_end_ns": 1400
       },
       {
        "id": 20,
        "invocation": 0,
        "thread": 0,
-       "t_start_ns": 1003,
+       "t_start_ns": 1400,
        "t_end_ns": 1407
       }
      ],
@@ -700,22 +700,22 @@
     {
      "kind": "hotspot.self_time",
      "severity": "info",
-     "title": "run concentrates active self time",
-     "explanation": "This routine accounts for 36.0% of observed exclusive active time across instrumented chains.",
+     "title": "report concentrates active self time",
+     "explanation": "This routine accounts for 28.4% of observed exclusive active time across instrumented chains.",
      "evidence": {
       "chains": [
-       0
+       1
       ],
       "roots": [],
       "spans": [
-       0
+       1
       ]
      },
      "data": {
       "calls": 1,
       "matching_chains": 1,
-      "self_ns": 507,
-      "share": 0.3603411513859275,
+      "self_ns": 400,
+      "share": 0.28429282160625446,
       "total_self_ns": 1407
      }
     },
@@ -812,9 +812,6 @@
      "data": {
       "algorithm": "declared-data-flow-v1",
       "blind_spots": [
-       "global variables",
-       "thread_local! state",
-       "interior mutability",
        "I/O",
        "code without a flow declaration",
        "locks, allocator, and cache contention"

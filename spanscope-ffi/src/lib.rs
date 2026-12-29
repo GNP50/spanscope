@@ -90,6 +90,9 @@ pub struct Runtime {
 /// defaults.
 #[derive(Default, uniffi::Record)]
 pub struct Config {
+    /// What the clock of the events says now. They need not start at zero.
+    #[uniffi(default = 0)]
+    pub origin_ns: u64,
     /// Destination path.
     #[uniffi(default = None)]
     pub output: Option<String>,
@@ -172,7 +175,9 @@ pub fn start(config: Config, runtime: Runtime) -> Result<(), SpanscopeError> {
             Parallelism::Async => profile::Parallelism::Async,
         }),
     };
-    ingest::start(builder, runtime).map_err(|error| SpanscopeError::Config(error.to_string()))
+    ingest::start(builder, runtime).map_err(|error| SpanscopeError::Config(error.to_string()))?;
+    ingest::set_origin(config.origin_ns);
+    Ok(())
 }
 
 /// Registers a place in the code, once.
