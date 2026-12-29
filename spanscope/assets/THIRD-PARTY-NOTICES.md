@@ -62,7 +62,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-dialog 1.3.6
+## @radix-ui/react-dialog 1.3.7
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -91,7 +91,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-dismissable-layer 1.2.5
+## @radix-ui/react-dismissable-layer 1.3.0
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -120,7 +120,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-focus-guards 1.2.2
+## @radix-ui/react-focus-guards 1.2.3
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -149,7 +149,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-focus-scope 1.3.5
+## @radix-ui/react-focus-scope 1.4.0
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -178,7 +178,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-id 1.1.7
+## @radix-ui/react-id 1.1.8
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -207,7 +207,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-portal 1.3.1
+## @radix-ui/react-portal 1.3.2
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -236,7 +236,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-presence 1.1.15
+## @radix-ui/react-presence 1.1.16
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -265,7 +265,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-primitive 2.2.4
+## @radix-ui/react-primitive 2.2.5
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -294,7 +294,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-slot 1.5.4
+## @radix-ui/react-slot 1.5.5
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -323,7 +323,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-use-callback-ref 1.1.7
+## @radix-ui/react-use-callback-ref 1.1.8
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -352,7 +352,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-use-controllable-state 1.3.4
+## @radix-ui/react-use-controllable-state 1.3.5
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -381,7 +381,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-use-effect-event 0.0.7
+## @radix-ui/react-use-effect-event 0.0.8
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -410,7 +410,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/react-use-layout-effect 1.1.6
+## @radix-ui/react-use-layout-effect 1.1.7
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -439,7 +439,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @radix-ui/utils 0.0.6
+## @radix-ui/utils 0.0.7
 
 SPDX-License-Identifier: MIT
 Homepage: https://radix-ui.com/primitives
@@ -1247,7 +1247,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## zustand 5.1.0
+## zustand 5.1.1
 
 SPDX-License-Identifier: MIT
 Homepage: https://github.com/pmndrs/zustand
