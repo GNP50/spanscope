@@ -25,6 +25,7 @@ KIND_MEMO = 19  # `site` names a cache, `call` what happened to it, `value` how 
 KIND_PROCESSOR = 20  # `value` is the processor time of the process at that moment.
 KIND_OVERHEAD = 21  # The profiler itself worked for `value` nanoseconds inside the span `call`.
 KIND_STREAM = 22  # The records that follow belong to stream `call`; with `LAST` it ended.
+KIND_ALLOCATED = 23  # The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
 
 FLAG_ROOT = 1  # The call is a run of its own.
 FLAG_CANCELLED = 2  # The call never returned normally.

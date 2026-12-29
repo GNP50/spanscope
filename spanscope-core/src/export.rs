@@ -345,6 +345,7 @@ impl<'a> ExportView<'a> {
                 pending_threads: self.snapshot.pending_threads.clone(),
                 rss_supported: self.snapshot.rss_supported,
                 heap_tracked: self.snapshot.heap_tracked,
+                alloc_bytes_tracked: self.snapshot.alloc_bytes_tracked,
                 span_cost: span_cost(self.snapshot.span_cost),
             },
             build: runtime.is_none().then(|| self.build()),
@@ -462,7 +463,9 @@ impl<'a> ExportView<'a> {
             p99_ns: stats.percentile(99, 100), self_ns: stats.self_ns,
             self_time_kind: if stats.detached { profile::SelfTimeKind::Unavailable } else if stats.polls > 0 { profile::SelfTimeKind::Active } else { profile::SelfTimeKind::Synchronous },
             overhead_ns: stats.overhead_ns, active_ns: stats.active_ns, poll_count: stats.polls, cancelled: stats.cancelled,
-            alloc_bytes: stats.alloc_bytes, allocs: stats.allocs,
+            alloc_bytes: if alloc_unknown(stats, self.snapshot) { 0 } else { stats.alloc_bytes },
+            allocs: stats.allocs,
+            alloc_unknown: alloc_unknown(stats, self.snapshot),
             histogram: profile::Histogram {
                 algorithm: "log2_16".into(),
                 precision: "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max".into(),
@@ -829,6 +832,18 @@ fn data_flow(graph: crate::dataflow::Graph, ids: &[Option<u64>]) -> profile::Dat
     }
 }
 
+/// Whether the bytes of a chain are not its total. Of a detached call nobody sees when
+/// it runs, so nobody can count what it allocates.
+fn alloc_unknown(stats: &Stats, snapshot: &Snapshot) -> bool {
+    #[cfg(feature = "ingest")]
+    return snapshot.alloc_bytes_tracked && (stats.memory.unknown || stats.detached);
+    #[cfg(not(feature = "ingest"))]
+    {
+        let _ = (stats, snapshot);
+        false
+    }
+}
+
 fn stats_from(chain: &ChainSnapshot) -> Stats {
     Stats {
         count: chain.count,
@@ -857,6 +872,8 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
             net_max: chain.net_bytes_max,
             retaining_calls: chain.retaining_calls,
             peak_buckets: chain.peak_histogram.iter().copied().collect(),
+            #[cfg(feature = "ingest")]
+            unknown: chain.alloc_unknown,
         },
     }
 }
@@ -1124,6 +1141,25 @@ fn write_text(writer: &mut impl Write, view: &ExportView<'_>) -> io::Result<()> 
             "{}  {}  {}  {}  {}  {}",
             chain.count, chain.total_ns, chain.self_ns, chain.p50_ns, chain.p99_ns, names
         )?;
+    }
+    if view.snapshot.alloc_bytes_tracked && !view.snapshot.heap_tracked {
+        writeln!(writer)?;
+        writeln!(writer, "Allocated(B)  Chain")?;
+        for index in 0..view.chains.len() {
+            let chain = view.chain(index);
+            let names = chain
+                .path
+                .iter()
+                .map(|id| view.spans[*id as usize].name.as_str())
+                .collect::<Vec<_>>()
+                .join(" → ");
+            let bytes = if chain.alloc_unknown {
+                "unknown".to_owned()
+            } else {
+                chain.alloc_bytes.to_string()
+            };
+            writeln!(writer, "{bytes}  {names}")?;
+        }
     }
     if view.snapshot.heap_tracked {
         writeln!(writer)?;

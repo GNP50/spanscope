@@ -39,6 +39,9 @@ pub(crate) struct Memory {
     pub(crate) incl_freed_bytes: u64,
     pub(crate) net: i64,
     pub(crate) peak: u64,
+    /// The language could not count the bytes that the invocation allocated directly.
+    #[cfg(feature = "ingest")]
+    pub(crate) unknown: bool,
 }
 
 impl Memory {
@@ -59,6 +62,13 @@ impl Memory {
         self.net = self.net.saturating_sub(clamp_i64(bytes));
     }
 
+    /// Bytes that a runtime counted, without the operations that it cannot tell.
+    #[cfg(feature = "ingest")]
+    pub(crate) fn count_bytes(&mut self, bytes: u64) {
+        self.alloc_bytes = self.alloc_bytes.saturating_add(bytes);
+        self.incl_alloc_bytes = self.incl_alloc_bytes.saturating_add(bytes);
+    }
+
     /// Adds a completed child invocation to the inclusive values only.
     pub(crate) fn absorb_child(&mut self, child: &Self) {
         self.incl_alloc_bytes = self.incl_alloc_bytes.saturating_add(child.incl_alloc_bytes);
@@ -71,6 +81,10 @@ impl Memory {
 
     /// Appends a later slice of the same invocation, such as one future poll.
     pub(crate) fn append(&mut self, later: &Self) {
+        #[cfg(feature = "ingest")]
+        {
+            self.unknown |= later.unknown;
+        }
         self.alloc_bytes = self.alloc_bytes.saturating_add(later.alloc_bytes);
         self.allocs = self.allocs.saturating_add(later.allocs);
         self.freed_bytes = self.freed_bytes.saturating_add(later.freed_bytes);
@@ -96,11 +110,18 @@ pub(crate) struct MemoryStats {
     pub(crate) net_max: i64,
     pub(crate) retaining_calls: u64,
     pub(crate) peak_buckets: BTreeMap<u64, u64>,
+    /// Some invocation allocated bytes that nobody could count.
+    #[cfg(feature = "ingest")]
+    pub(crate) unknown: bool,
 }
 
 impl MemoryStats {
     /// Records one invocation; `first` resets the signed range.
     pub(crate) fn observe(&mut self, memory: &Memory, first: bool) {
+        #[cfg(feature = "ingest")]
+        {
+            self.unknown |= memory.unknown;
+        }
         self.freed_bytes = self.freed_bytes.saturating_add(memory.freed_bytes);
         self.frees = self.frees.saturating_add(memory.frees);
         self.incl_alloc_bytes = self
@@ -130,6 +151,10 @@ impl MemoryStats {
     }
 
     pub(crate) fn merge(&mut self, other: &Self, self_empty: bool) {
+        #[cfg(feature = "ingest")]
+        {
+            self.unknown |= other.unknown;
+        }
         self.freed_bytes = self.freed_bytes.saturating_add(other.freed_bytes);
         self.frees = self.frees.saturating_add(other.frees);
         self.incl_alloc_bytes = self.incl_alloc_bytes.saturating_add(other.incl_alloc_bytes);

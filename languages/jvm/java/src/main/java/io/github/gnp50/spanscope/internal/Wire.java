@@ -77,6 +77,9 @@ final class Wire {
     /** The records that follow belong to stream `call`; with `LAST` it ended. */
     static final int KIND_STREAM = 22;
 
+    /** The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read. */
+    static final int KIND_ALLOCATED = 23;
+
     /** The call is a run of its own. */
     static final int FLAG_ROOT = 1;
 

@@ -49,6 +49,8 @@ export const KIND_PROCESSOR = 20;
 export const KIND_OVERHEAD = 21;
 /** The records that follow belong to stream `call`; with `LAST` it ended. */
 export const KIND_STREAM = 22;
+/** The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read. */
+export const KIND_ALLOCATED = 23;
 
 /** The call is a run of its own. */
 export const FLAG_ROOT = 1;

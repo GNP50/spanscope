@@ -51,6 +51,7 @@ With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to 
 | `MEMO` | name of the cache | operation | amount | Counts what happened in a cache |
 | `PROCESSOR` | | | nanoseconds | Processor time of the process, written before the `START` and the `END` of a run |
 | `OVERHEAD` | | call | nanoseconds | The package itself worked for this long, for example to encode arguments |
+| `ALLOCATED` | | | bytes | The thread allocated this much that belongs to what runs innermost. `DETACHED`: the language cannot count what that call allocates. `at` is not read |
 | `STREAM` | | stream, or 0 | | The next records belong to another ordered sequence on the same track. `LAST`: that sequence ended |
 
 ## Rules
@@ -74,6 +75,21 @@ With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to 
 Polls that no caller, attachment, or awaiting parent explains leave the evidence of a run
 `partial`. A package that starts a task therefore writes `SPAWN` and `ATTACH` for it, and
 `JOIN` after the wait.
+
+## Allocated bytes
+
+A language whose runtime counts the bytes that a thread allocates reads that counter and writes
+`ALLOCATED` with the difference, before any event that changes what runs innermost on the thread.
+It reads the counter again when its own work is done, so that what the package allocates is left
+out. The first record of the process sets `meta.capture.alloc_bytes_tracked`.
+
+A package that cannot count the bytes of one call, such as of a virtual thread of Java, writes the
+record with `DETACHED`, after the `START` or `RESUME` of that call. The chain then has
+`alloc_unknown` and no number; a zero would look like a measurement. The same holds for a
+`DETACHED` asynchronous call.
+
+Only bytes come from this record. The profile has no `memory` section for them, `allocs` stays
+zero, and nothing about freed, retained, or peak memory can be read from it.
 
 ## Values
 

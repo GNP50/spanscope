@@ -54,6 +54,9 @@ pub mod kind {
     pub const OVERHEAD: u8 = 21;
     /// The records that follow belong to stream `call`; with `LAST` it ended.
     pub const STREAM: u8 = 22;
+    /// The thread allocated `value` bytes of memory that belong to the innermost running call.
+    /// With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
+    pub const ALLOCATED: u8 = 23;
 }
 
 /// Properties of a record, one bit each.

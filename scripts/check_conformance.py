@@ -186,6 +186,15 @@ def neutral_text(text, language):
 def neutral(profile, language):
     """Leaves only what must be the same everywhere."""
     meta = profile["meta"]
+    # What a runtime allocates differs from run to run, and the reference counts nothing.
+    # The tests of each package check the numbers.
+    if meta["capture"].pop("alloc_bytes_tracked", False):
+        for chain in profile["chains"]:
+            chain["alloc_bytes"] = 0
+            chain.pop("alloc_unknown", None)
+        analysis = profile["analysis"]
+        analysis["insights"] = [insight for insight in analysis["insights"]
+                                if not insight["kind"].startswith("allocation.")]
     for key in ("program", "started_at", "host", "features", "build", "runtime"):
         meta.pop(key, None)
     for span in profile["spans"]:

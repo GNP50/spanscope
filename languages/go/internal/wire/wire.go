@@ -75,6 +75,9 @@ const KindOverhead = 21
 // KindStream: The records that follow belong to stream `call`; with `LAST` it ended.
 const KindStream = 22
 
+// KindAllocated: The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
+const KindAllocated = 23
+
 // FlagRoot: The call is a run of its own.
 const FlagRoot = 1
 

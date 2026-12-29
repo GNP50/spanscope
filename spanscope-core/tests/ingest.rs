@@ -420,3 +420,41 @@ fn nothing_is_accepted_before_the_start() {
     assert!(ingest::submit(0, &[]).is_err());
     assert!(ingest::flush(None, 0).is_err());
 }
+
+#[test]
+fn counted_bytes_stay_with_their_call() {
+    let profile = isolated("counted_bytes_stay_with_their_call", "allocated", || {
+        start();
+        let (run, step, away) = (site("run"), site("step"), site("away"));
+        let mut main = Writer::new("main");
+        main.root(run, 1, 1);
+        main.put(kind::ALLOCATED, 0, 0, 0, 100, 0);
+        main.enter(step, 2, 1, 2);
+        main.put(kind::ALLOCATED, 0, 0, 0, 4_000, 0);
+        main.exit(2, 3);
+        main.put(kind::ALLOCATED, 0, 0, 0, 20, 0);
+        main.enter(away, 3, 1, 4);
+        main.put(kind::ALLOCATED, flag::DETACHED, 0, 0, 0, 0);
+        main.exit(3, 5);
+        main.exit(1, 6);
+        main.send();
+        flush(6);
+    });
+    let capture = &profile["meta"]["capture"];
+    assert_eq!(capture["alloc_bytes_tracked"], true);
+    assert!(capture["heap_tracked"].is_null());
+    let run = chain(&profile, &["run"]);
+    assert_eq!(run["alloc_bytes"], 120);
+    assert!(run["memory"].is_null() && run["alloc_unknown"].is_null());
+    assert_eq!(chain(&profile, &["run", "step"])["alloc_bytes"], 4_000);
+    let away = chain(&profile, &["run", "away"]);
+    assert_eq!(
+        (&away["alloc_unknown"], &away["alloc_bytes"]),
+        (&true.into(), &0.into())
+    );
+    // A share of a total with holes would be a guess.
+    assert!(!profile["analysis"]["insights"]
+        .to_string()
+        .contains("allocation."));
+    assert_eq!(dropped(&profile), 0);
+}

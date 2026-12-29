@@ -19,7 +19,7 @@ use crate::profile::{MemoFunction, Runtime};
 use crate::runtime::{drop_records, lock, SpanCost};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 /// Latest time of any event, which is the only clock there is.
@@ -28,6 +28,8 @@ static LATEST: AtomicU64 = AtomicU64::new(0);
 static ORIGIN: AtomicU64 = AtomicU64::new(0);
 /// Process that started the collection. A forked child must not go on with it.
 static PROCESS: AtomicU32 = AtomicU32::new(0);
+/// Set by the first `ALLOCATED` record, so that the profile says whether bytes were counted.
+static COUNTED: AtomicBool = AtomicBool::new(false);
 static COST: Mutex<Option<SpanCost>> = Mutex::new(None);
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static CACHES: Mutex<BTreeMap<u32, MemoFunction>> = Mutex::new(BTreeMap::new());
@@ -70,6 +72,10 @@ fn cost() -> SpanCost {
 /// The language of the program; `None` for Rust.
 pub(crate) fn runtime() -> Option<&'static Runtime> {
     RUNTIME.get()
+}
+
+pub(crate) fn counts_allocations() -> bool {
+    COUNTED.load(Ordering::Relaxed)
 }
 
 /// Starts the collection.

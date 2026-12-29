@@ -216,7 +216,14 @@ pub(crate) fn analyze(
     let total_alloc = routines.values().fold(0u64, |total, routine| {
         total.saturating_add(routine.stats.alloc_bytes)
     });
-    if total_alloc > 0 {
+    // A share of a total with holes would be a guess.
+    #[cfg(feature = "ingest")]
+    let uncounted = routines
+        .values()
+        .any(|routine| routine.stats.memory.unknown || routine.stats.detached);
+    #[cfg(not(feature = "ingest"))]
+    let uncounted = false;
+    if total_alloc > 0 && !uncounted {
         let mut allocations = routines.iter().collect::<Vec<_>>();
         allocations
             .sort_by_key(|(span, routine)| (std::cmp::Reverse(routine.stats.alloc_bytes), **span));
@@ -226,13 +233,25 @@ pub(crate) fn analyze(
                 continue;
             }
             let name = span_name(spans, span);
+            // The runtime of another language counts bytes, not allocations.
+            let (counted, data) = if routine.stats.allocs == 0 {
+                (
+                    "allocated bytes",
+                    json!({ "alloc_bytes": routine.stats.alloc_bytes, "total_alloc_bytes": total_alloc, "share": share }),
+                )
+            } else {
+                (
+                    "gross requested allocation bytes",
+                    json!({ "alloc_bytes": routine.stats.alloc_bytes, "allocations": routine.stats.allocs, "total_alloc_bytes": total_alloc, "share": share }),
+                )
+            };
             insights.push(insight(
                 "allocation.hotspot",
                 if share >= 0.50 && routine.stats.alloc_bytes >= 1_048_576 { profile::Severity::Warning } else { profile::Severity::Info },
                 format!("{name} dominates recorded allocations"),
-                format!("This routine accounts for {:.1}% of gross requested allocation bytes attributed directly to instrumented chains.", share * 100.0),
+                format!("This routine accounts for {:.1}% of {counted} attributed directly to instrumented chains.", share * 100.0),
                 evidence(span, routine),
-                json!({ "alloc_bytes": routine.stats.alloc_bytes, "allocations": routine.stats.allocs, "total_alloc_bytes": total_alloc, "share": share }),
+                data,
             ));
         }
     }
@@ -421,9 +440,11 @@ fn memory_insights(
     top_level: &BTreeSet<u32>,
     insights: &mut Vec<profile::Insight>,
 ) {
-    if routines.values().all(|routine| {
-        routine.stats.memory.incl_alloc_bytes == 0 && routine.stats.memory.incl_freed_bytes == 0
-    }) {
+    // These need the operations of an allocator, not only a count of bytes.
+    if routines
+        .values()
+        .all(|routine| routine.stats.allocs == 0 && routine.stats.memory.frees == 0)
+    {
         return;
     }
 

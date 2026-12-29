@@ -349,6 +349,10 @@
         "snapshot_complete"
       ],
       "properties": {
+        "alloc_bytes_tracked": {
+          "description": "Whether the runtime of the language counted the bytes that calls allocated, so `alloc_bytes` of the chains is measured. Nothing else about memory is known then: `allocs` is zero and there are no `memory` sections.",
+          "type": "boolean"
+        },
         "dropped_records": {
           "description": "Records lost to overflow or other diagnosed collection failures.",
           "type": "integer",
@@ -445,6 +449,10 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        },
+        "alloc_unknown": {
+          "description": "Some call of this chain ran where the runtime cannot count allocations, such as on a virtual thread of Java. `alloc_bytes` is zero and must not be shown.",
+          "type": "boolean"
         },
         "allocs": {
           "description": "Successful allocation/reallocation operations attributed directly to this chain.",

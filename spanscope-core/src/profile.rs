@@ -210,6 +210,11 @@ pub struct Capture {
     /// optional `memory` sections of chains and roots are present.
     #[serde(default, skip_serializing_if = "is_false")]
     pub heap_tracked: bool,
+    /// Whether the runtime of the language counted the bytes that calls allocated, so
+    /// `alloc_bytes` of the chains is measured. Nothing else about memory is known then:
+    /// `allocs` is zero and there are no `memory` sections.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alloc_bytes_tracked: bool,
     /// Cost of tracing that was left out of exclusive times; absent when it was not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span_cost: Option<SpanCost>,
@@ -308,6 +313,10 @@ pub struct Chain {
     pub alloc_bytes: u64,
     /// Successful allocation/reallocation operations attributed directly to this chain.
     pub allocs: u64,
+    /// Some call of this chain ran where the runtime cannot count allocations, such as
+    /// on a virtual thread of Java. `alloc_bytes` is zero and must not be shown.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alloc_unknown: bool,
     /// Mergeable histogram metadata and buckets.
     pub histogram: Histogram,
     /// Heap balance from the tracking allocator; absent unless `meta.capture.heap_tracked`.

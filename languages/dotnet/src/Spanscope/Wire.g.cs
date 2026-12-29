@@ -53,6 +53,8 @@ internal static class Wire
     public const int KindOverhead = 21;
     /// <summary>The records that follow belong to stream `call`; with `LAST` it ended.</summary>
     public const int KindStream = 22;
+    /// <summary>The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.</summary>
+    public const int KindAllocated = 23;
     /// <summary>The call is a run of its own.</summary>
     public const int FlagRoot = 1;
     /// <summary>The call never returned normally.</summary>

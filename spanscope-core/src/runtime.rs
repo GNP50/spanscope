@@ -1341,6 +1341,18 @@ impl<E: Edge> ThreadState<E> {
         }
     }
 
+    /// Charges bytes that a runtime counted to the innermost open call, or says that
+    /// it could not count them.
+    #[cfg(feature = "ingest")]
+    pub(crate) fn count_allocated(&mut self, bytes: Option<u64>) {
+        if let Some(memory) = self.open_memory() {
+            match bytes {
+                Some(bytes) => memory.count_bytes(bytes),
+                None => memory.unknown = true,
+            }
+        }
+    }
+
     /// Charges freed bytes to the innermost open call.
     pub fn charge_deallocation(&mut self, bytes: u64) {
         if let Some(memory) = self.open_memory() {
@@ -1941,6 +1953,8 @@ pub struct ChainSnapshot {
     /// Number of polls for async invocations.
     pub poll_count: u64,
     pub(crate) detached: bool,
+    #[cfg(feature = "ingest")]
+    pub(crate) alloc_unknown: bool,
     /// Gross directly attributed allocation bytes.
     pub alloc_bytes: u64,
     /// Successful directly attributed allocations.
@@ -2109,6 +2123,8 @@ pub struct Snapshot {
     pub rss_supported: bool,
     /// Whether an installed `TrackingAllocator` attributed heap operations.
     pub heap_tracked: bool,
+    /// Whether the runtime of the language counted allocated bytes, and nothing else.
+    pub alloc_bytes_tracked: bool,
     /// Durations by declared input size, for each descriptor ID.
     pub(crate) sizes: BTreeMap<u32, Sizes>,
     /// Sampled call stacks, with the descriptor path open at the time.
@@ -2255,6 +2271,8 @@ pub fn snapshot(current: Option<u32>) -> Snapshot {
             active_ns: stats.active_ns,
             poll_count: stats.polls,
             detached: stats.detached,
+            #[cfg(feature = "ingest")]
+            alloc_unknown: stats.memory.unknown,
             alloc_bytes: stats.alloc_bytes,
             allocs: stats.allocs,
             freed_bytes: stats.memory.freed_bytes,
@@ -2368,6 +2386,10 @@ pub fn snapshot(current: Option<u32>) -> Snapshot {
         sample_rate: f64::from_bits(registry.sample_rate_bits.load(Ordering::Relaxed)),
         rss_supported: cfg!(all(feature = "memory", target_os = "linux")),
         heap_tracked: (host().heap_tracked)(),
+        #[cfg(feature = "ingest")]
+        alloc_bytes_tracked: crate::ingest::counts_allocations(),
+        #[cfg(not(feature = "ingest"))]
+        alloc_bytes_tracked: false,
         sizes,
         #[cfg(feature = "sampler")]
         sampler: sampler_supported.then_some((sampling.rate, sampling.lost)),

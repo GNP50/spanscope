@@ -13,6 +13,7 @@ use crate::runtime::{
 };
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 /// Asynchronous calls, spawns, and attachments open at once.
@@ -322,6 +323,13 @@ impl Stream {
 
     /// Applies one event. `None` if it makes no sense.
     fn handle(&mut self, event: &Event<'_>) -> Option<()> {
+        // It carries no time, so that a package need not read a clock for it.
+        if event.kind == kind::ALLOCATED {
+            super::COUNTED.store(true, Ordering::Relaxed);
+            let bytes = (!event.has(flag::DETACHED)).then_some(event.value);
+            self.state.count_allocated(bytes);
+            return Some(());
+        }
         self.state.edge().now.set(event.at);
         match event.kind {
             kind::START if event.has(flag::ASYNC) => self.start_task(event),

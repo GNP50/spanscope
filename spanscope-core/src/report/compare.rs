@@ -84,6 +84,8 @@ pub(super) struct Routine {
     self_ns: u128,
     p99_ns: u128,
     alloc_bytes: u128,
+    /// Some of its bytes could not be counted, so the routine has no total.
+    alloc_unknown: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -144,6 +146,7 @@ pub(super) fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
                     self_ns: 0,
                     p99_ns: 0,
                     alloc_bytes: 0,
+                    alloc_unknown: false,
                 },
                 BTreeMap::new(),
             )
@@ -151,6 +154,7 @@ pub(super) fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
         routine.calls += u128::from(chain.count);
         routine.self_ns += u128::from(chain.self_ns);
         routine.alloc_bytes += u128::from(chain.alloc_bytes);
+        routine.alloc_unknown |= chain.alloc_unknown;
         merge_histogram(buckets, chain);
     }
     routines
@@ -169,6 +173,8 @@ impl Routine {
             Metric::SelfTime => self.self_ns,
             Metric::P99 => self.p99_ns,
             Metric::Calls => self.calls,
+            // Zero, which no rule compares.
+            Metric::AllocBytes if self.alloc_unknown => 0,
             Metric::AllocBytes => self.alloc_bytes,
             Metric::Wall => 0,
         }

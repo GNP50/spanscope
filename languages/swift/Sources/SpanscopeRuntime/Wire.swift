@@ -50,6 +50,8 @@ enum Wire {
     static let kindOverhead: UInt32 = 21
     /// The records that follow belong to stream `call`; with `LAST` it ended.
     static let kindStream: UInt32 = 22
+    /// The thread allocated `value` bytes of memory that belong to the innermost running call. With `DETACHED` the language cannot count the bytes of that call. `at` is not read.
+    static let kindAllocated: UInt32 = 23
     /// The call is a run of its own.
     static let flagRoot: UInt32 = 1
     /// The call never returned normally.
