@@ -145,6 +145,7 @@ internal sealed class Weaving
         }
         Sites();
         _cctor.Emit(OpCodes.Ret);
+        NameMainThread(module);
         var writer = new WriterParameters { WriteSymbols = hasSymbols };
         var written = new MemoryStream();
         var symbols = new MemoryStream();
@@ -160,6 +161,16 @@ internal sealed class Weaving
             File.WriteAllBytes(Path.ChangeExtension(_path, ".pdb"), symbols.ToArray());
         }
         return true;
+    }
+
+    /// <summary>The thread of the entry point is "main", whatever number the runtime gave it.</summary>
+    private void NameMainThread(ModuleDefinition module)
+    {
+        MethodBody? body = module.EntryPoint?.Body;
+        if (body != null)
+        {
+            body.GetILProcessor().InsertBefore(body.Instructions[0], Instruction.Create(OpCodes.Call, Hook("Entry")));
+        }
     }
 
     private void Error(MethodDefinition method, string message)

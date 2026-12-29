@@ -815,40 +815,40 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if (lib.uniffi_spanscope_ffi_checksum_func_calibrate() != 28496) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_calibrate() and 0xFFFF) != 28496) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_contract_version() != 45035) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_contract_version() and 0xFFFF) != 45035) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_flush() != 50258) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_flush() and 0xFFFF) != 50258) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_intern() != 57161) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_intern() and 0xFFFF) != 57161) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_lose() != 446) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_lose() and 0xFFFF) != 446) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_report() != 29737) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_report() and 0xFFFF) != 29737) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_site() != 55794) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_site() and 0xFFFF) != 55794) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_start() != 29227) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_start() and 0xFFFF) != 29227) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_submit_at() != 55657) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_submit_at() and 0xFFFF) != 55657) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_submit_bytes() != 33102) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_submit_bytes() and 0xFFFF) != 33102) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_track_close() != 36036) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_track_close() and 0xFFFF) != 36036) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_spanscope_ffi_checksum_func_track_open() != 43386) {
+    if ((lib.uniffi_spanscope_ffi_checksum_func_track_open() and 0xFFFF) != 43386) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }

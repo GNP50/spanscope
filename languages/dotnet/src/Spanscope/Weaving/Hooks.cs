@@ -229,6 +229,9 @@ public static class Hooks
     /// <summary>Stands for an argument that cannot be kept, such as a <c>Span</c>.</summary>
     public static readonly object Unreadable = new System.IO.MemoryStream(0);
 
+    /// <summary>Called first by the entry point of the program.</summary>
+    public static void Entry() => Local.MainThread = Environment.CurrentManagedThreadId;
+
     /// <summary>Shared by the helpers that run outside of every measured function.</summary>
     private static readonly AsyncFrame Outside = new() { HasEnded = true };
 

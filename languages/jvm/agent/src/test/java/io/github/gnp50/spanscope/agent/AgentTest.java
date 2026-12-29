@@ -86,8 +86,13 @@ class AgentTest {
         for (int at = 0; at < environment.length; at += 2) {
             variables.put(environment[at], environment[at + 1]);
         }
-        return start(variables, JAVA, "-javaagent:" + AGENT + options, "-cp", path,
-                "programs." + type, program);
+        // Otherwise Java 24 and later warn about the library.
+        List<String> command = new ArrayList<>(List.of(JAVA, "-javaagent:" + AGENT + options));
+        if (Runtime.version().feature() >= 22) {
+            command.add("--enable-native-access=ALL-UNNAMED");
+        }
+        command.addAll(List.of("-cp", path, "programs." + type, program));
+        return start(variables, command.toArray(String[]::new));
     }
 
     @Test

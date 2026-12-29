@@ -22,7 +22,9 @@ subprojects {
     tasks.withType<JavaCompile>().configureEach {
         options.release = 17
         options.encoding = "UTF-8"
-        options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing,-this-escape,-try", "-Werror", "-parameters"))
+        // Java 17 does not know the check `this-escape`, and refuses its name.
+        val escape = if (JavaVersion.current() >= JavaVersion.VERSION_21) ",-this-escape" else ""
+        options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing,-try$escape", "-Werror", "-parameters"))
     }
     tasks.withType<KotlinCompile>().configureEach {
         compilerOptions {

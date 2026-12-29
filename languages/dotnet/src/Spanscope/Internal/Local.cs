@@ -42,13 +42,16 @@ internal sealed class Local
         return before;
     }
 
+    /// <summary>A program that the build has not changed has it on the first thread.</summary>
+    public static int MainThread { get; set; } = 1;
+
     public static Local Apart() => new(new Recorder(null, isApart: true), null);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Local Create()
     {
         Thread thread = Thread.CurrentThread;
-        bool isMain = thread.ManagedThreadId == 1;
+        bool isMain = thread.ManagedThreadId == MainThread;
         var local = new Local(new Recorder(isMain ? "main" : thread.Name), thread);
         lock (All)
         {

@@ -9,6 +9,7 @@ support the UniFFI version of `spanscope-ffi`.
 """
 import argparse
 from pathlib import Path
+import re
 import platform
 import subprocess
 import sys
@@ -30,6 +31,20 @@ def official(language):
             "--bin", "spanscope-bindgen", "--", "generate", "--no-format",
             "--language", language, "--out-dir", out, library)
     return generate
+
+
+def kotlin(library, out):
+    """The official generator, with a checksum that Windows reads correctly.
+
+    It declares the result of 16 bits as `Int`. Windows leaves the other 16 bits as
+    they are, so only the lower ones count.
+    """
+    official("kotlin")(library, out)
+    for path in out.rglob("*.kt"):
+        code = path.read_text(encoding="utf-8")
+        code, count = re.subn(r"(lib\.uniffi_\w+_checksum_\w+\(\)) != ", r"(\1 and 0xFFFF) != ", code)
+        assert count, "no checksums to correct"
+        path.write_text(code, encoding="utf-8", newline="\n")
 
 
 def react_native(library, out):
@@ -80,7 +95,7 @@ LANGUAGES = {
         "spanscope_ffi.ts": "languages/javascript/src/ffi/spanscope_ffi.ts",
         "spanscope_ffi-ffi.ts": "languages/javascript/src/ffi/spanscope_ffi-ffi.ts",
     }),
-    "java": (official("kotlin"), {
+    "java": (kotlin, {
         "io/github/gnp50/spanscope/ffi/spanscope_ffi.kt":
             "languages/jvm/java/src/main/kotlin/io/github/gnp50/spanscope/ffi/spanscope_ffi.kt",
     }),
