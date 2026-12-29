@@ -101,11 +101,12 @@ test("work in a worker belongs to the call that started it", async () => {
       await s.trace({ root: true }, async function run() {
         const context = s.propagate();
         const worker = new Worker(new URL(import.meta.url), { workerData: context, name: "parser" });
+        const end = once(worker, "exit");
         await once(worker, "message");
         // Every worker has a fake clock of its own.
         advance(100);
         s.join(context);
-        await once(worker, "exit");
+        await end;
       })();
     } else {
       parentPort.postMessage(await s.attach(workerData, () => parse(50)));
