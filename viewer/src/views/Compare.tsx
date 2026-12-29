@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { asNumber, formatBytes, formatInteger, formatNs, type ProfileIndex } from '../model';
 import { compareProfiles, relativeDelta, type RoutineMeasurement } from '../model/comparison';
+import type { RepeatedTime, Repetitions, Spread, Verdict } from '../model/repetitions';
 import { EntityLink, Note, Panel, StatCard } from '../ui/components';
 
 function formatDelta(baseline: bigint, candidate: bigint): { text: string; kind: string } {
@@ -35,17 +36,94 @@ function Metric({
   );
 }
 
+const VERDICT: Record<Verdict, { text: string; kind: string }> = {
+  lower: { text: 'lower', kind: 'better' },
+  higher: { text: 'higher', kind: 'worse' },
+  noise: { text: 'within the noise', kind: 'neutral' },
+  unknown: { text: 'too few recordings', kind: 'neutral' },
+};
+
+function SpreadCell({ value }: { value: Spread }) {
+  return (
+    <td>
+      {formatNs(value.medianNs)}
+      <div>
+        <small>
+          {formatNs(value.minNs)} – {formatNs(value.maxNs)}
+        </small>
+      </div>
+    </td>
+  );
+}
+
+function RepeatedRow({ name, time }: { name: string; time: RepeatedTime }) {
+  const verdict = VERDICT[time.verdict];
+  return (
+    <tr>
+      <td>
+        <strong>{name}</strong>
+      </td>
+      <SpreadCell value={time.baseline} />
+      <SpreadCell value={time.candidate} />
+      <td>{formatDelta(BigInt(time.baseline.medianNs), BigInt(time.candidate.medianNs)).text}</td>
+      <td>
+        <span className={verdict.kind}>{verdict.text}</span>
+      </td>
+    </tr>
+  );
+}
+
+function RepetitionsPanel({ repetitions }: { repetitions: Repetitions }) {
+  const [all, setAll] = useState(false);
+  const { baseline, candidate, minRecordings, routines, wall } = repetitions;
+  return (
+    <Panel eyebrow="REPEATED RECORDINGS" title="Is the difference larger than the noise?" aside={`${baseline} of the baseline · ${candidate} of the candidate`}>
+      <div className="memory-table-wrap">
+        <table className="memory-table" aria-label="Repeated recordings">
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Baseline, median</th>
+              <th scope="col">Candidate, median</th>
+              <th scope="col">Change</th>
+              <th scope="col">Difference</th>
+            </tr>
+          </thead>
+          <tbody>
+            <RepeatedRow name="Elapsed, all runs" time={wall} />
+            {(all ? routines : routines.slice(0, 10)).map(routine => (
+              <RepeatedRow key={`${routine.name}\u0000${routine.file}`} name={`${routine.name}, self`} time={routine} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {routines.length > 10 && (
+        <button className="graph-button costs-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Show the largest changes' : `Show all ${routines.length} routines`}
+        </button>
+      )}
+      <Note>
+        Below each median are the lowest and highest recording. “Within the noise” means that equal programs would differ this much in more than 1 of 100
+        comparisons. It takes at least {minRecordings} recordings of each version, best taken in turns. The rest of this page shows the recording with the
+        median elapsed time of each version.
+      </Note>
+    </Panel>
+  );
+}
+
 export function Compare({
   baseline,
   candidate,
   baselineName,
   candidateName,
+  repetitions,
   onOpenBaseline,
 }: {
   baseline: ProfileIndex | null;
   candidate: ProfileIndex;
   baselineName: string;
   candidateName: string;
+  repetitions: Repetitions | null;
   onOpenBaseline: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -117,6 +195,7 @@ export function Compare({
         <StatCard label="Potential regressions" value={comparison.regressions} detail="Self time increased by at least 5%" />
         <StatCard label="Routine changes" value={`+${comparison.added} / −${comparison.removed}`} detail={`${comparison.improvements} potential improvements`} />
       </div>
+      {repetitions && <RepetitionsPanel repetitions={repetitions} />}
       <Panel eyebrow="ROUTINE DELTAS" title="Baseline → candidate" aside="Sorted by self-time regression" className="compare-panel">
         <div className="invocation-controls">
           <input aria-label="Search comparison" placeholder="Search routine or source file…" value={query} onChange={event => setQuery(event.target.value)} />

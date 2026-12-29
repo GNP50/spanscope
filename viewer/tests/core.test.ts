@@ -3,7 +3,8 @@ import fixture from '../fixtures/example.json';
 import asyncFixture from '../../spanscope/tests/fixtures/async-partial.json';
 import { asBigInt, buildCriticalPath, buildFlame, filterChains, layoutFlame, parseLosslessJson, validateAndIndex } from '../src/model';
 import { metricNames, summarizeRoutines } from '../src/model/routines';
-import { compareProfiles, wallNs } from '../src/model/comparison';
+import { buildDifferences, compareProfiles, wallNs } from '../src/model/comparison';
+import { parseRepetitions } from '../src/model/repetitions';
 
 describe('lossless parser', () => {
   it('preserves unsafe positive and negative counters without altering strings', () => {
@@ -108,6 +109,34 @@ describe('profile comparison', () => {
     expect(comparison.baselineSelfNs).toBe(comparison.candidateSelfNs);
     expect(comparison.warnings).toEqual([]);
     expect(compareProfiles(withRuns([0]), withRuns([0, 100])).warnings[0]).toContain('1 and 2 runs');
+  });
+  it('names the compiler settings that differ', () => {
+    const build = (level: string, extra: Record<string, string> = {}, functions = 1) => ({
+      debug_assertions: false,
+      target_features: [] as string[],
+      options: [{ values: { 'opt-level': level, ...extra }, functions }],
+    });
+    expect(buildDifferences(build('3'), build('3', {}, 9))).toEqual([]);
+    expect(buildDifferences(build('3'), undefined)).toEqual([]);
+    expect(buildDifferences(build('3'), { ...build('3'), options: [] })).toEqual([]);
+    expect(buildDifferences(build('3', { lto: 'fat' }), { ...build('0'), debug_assertions: true, target_features: ['avx2'] })).toEqual([
+      'debug assertions: off and on',
+      'processor features: none and avx2',
+      'lto: fat and default',
+      'opt-level: 3 and 0',
+    ]);
+    const optimized = { ...structuredClone(fixture), meta: { ...fixture.meta, build: build('3') } };
+    const plain = { ...structuredClone(fixture), meta: { ...fixture.meta, build: build('0') } };
+    expect(compareProfiles(validateAndIndex(plain), validateAndIndex(optimized)).warnings[0]).toContain('opt-level: 0 and 3');
+  });
+  it('reads the summary of repeated recordings and survives a malformed one', () => {
+    const text = JSON.stringify({ baseline: 5, candidate: 6, min_recordings: 5, wall: { baseline: [3, 1, 9], candidate: [2, 1, 2], verdict: 'lower' }, routines: [{ name: 'a', file: 'b.rs', verdict: 'odd' }] });
+    const read = parseRepetitions(text)!;
+    expect(read.wall).toEqual({ baseline: { medianNs: 3, minNs: 1, maxNs: 9 }, candidate: { medianNs: 2, minNs: 1, maxNs: 2 }, verdict: 'lower' });
+    expect(read.routines[0]).toMatchObject({ name: 'a', verdict: 'unknown', baseline: { medianNs: 0 } });
+    expect(parseRepetitions(undefined)).toBeNull();
+    expect(parseRepetitions('{')).toBeNull();
+    expect(parseRepetitions('3')!.routines).toEqual([]);
   });
 });
 

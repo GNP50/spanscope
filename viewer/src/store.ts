@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ProfileIndex } from './model';
+import type { Repetitions } from './model/repetitions';
 import { EMPTY, hashFromLocation, locationFromHash, selectionFor, type Location, type Selection } from './nav/location';
 import { defaultView, type Entity, type View } from './nav/views';
 
@@ -11,7 +12,10 @@ interface State extends Location {
   filename: string;
   baselineIndex: ProfileIndex | null;
   baselineFilename: string;
+  /** About the embedded profiles; gone once another one is opened. */
+  repetitions: Repetitions | null;
   theme: Theme;
+  setRepetitions: (repetitions: Repetitions | null) => void;
   setIndex: (index: ProfileIndex, filename: string) => void;
   setBaseline: (index: ProfileIndex, filename: string) => void;
   setTheme: (theme: Theme) => void;
@@ -43,8 +47,10 @@ export const useProfile = create<State>((set, get) => ({
   filename: '',
   baselineIndex: null,
   baselineFilename: '',
+  repetitions: null,
   theme: initialTheme(),
   ...locationFromHash(location.hash),
+  setRepetitions: repetitions => set({ repetitions }),
   setIndex: (index, filename) => set({ index, filename }),
   setBaseline: (baselineIndex, baselineFilename) => {
     historyMode = 'push';

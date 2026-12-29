@@ -201,6 +201,10 @@ test('hidden costs name untraced functions, I/O, growth and repeated calls', asy
   await page.getByRole('button', { name: 'Show all sampled functions' }).click();
   await expect(page.getByRole('table', { name: 'All sampled functions' })).toContainText('standard library');
   await expect(page.getByRole('table', { name: 'I/O calls by function' })).toContainText('16 B each');
+  const waits = page.getByRole('table', { name: 'Waits for other threads by function' });
+  await expect(waits).toContainText('import::add_totals');
+  await expect(waits).toContainText('lock');
+  await expect(page.getByText(/of \d+ cores busy · 5 threads/)).toBeVisible();
   await expect(page.locator('.growth-row.selected')).toContainText('O(n²)');
   await expect(page.getByRole('img', { name: 'Duration of import::count_duplicates by input size' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Repeated calls by function' })).toContainText('the last result');
@@ -222,6 +226,25 @@ test('embedded baseline opens an offline routine comparison', async ({ page }) =
   await expect(page.getByText('Potential regressions').locator('..')).toContainText('0');
   await expect(page.getByText('Elapsed time of all runs').locator('..')).toContainText('→');
   expect(requests).toEqual([]);
+});
+
+test('repeated recordings show their spread until another profile is opened', async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'spanscope-repeat-'));
+  const record = (side: string, scale: number) => {
+    const profile = JSON.parse(readFileSync(fixture, 'utf8'));
+    for (const chain of profile.chains) chain.self_ns = Math.round(chain.self_ns * scale);
+    const path = join(dir, `${side}-${scale}.json`);
+    writeFileSync(path, JSON.stringify(profile));
+    return path;
+  };
+  const before = [1, 1.01, 1.02, 1.03, 1.04].flatMap(scale => ['--baseline', record('before', scale)]);
+  const after = [0.5, 0.51, 0.52, 0.53].map(scale => record('after', scale));
+  await page.goto(report(record('after', 0.54), ...after, ...before));
+  const table = page.getByRole('table', { name: 'Repeated recordings' });
+  await expect(table.getByRole('row').filter({ hasText: 'demo::transform' })).toContainText('lower');
+  await expect(table.getByRole('row').filter({ hasText: 'Elapsed, all runs' })).toContainText('within the noise');
+  await page.locator('input[type=file]').first().setInputFiles(fixture);
+  await expect(table).toHaveCount(0);
 });
 
 test('hostile span text stays inert when embedded by the CLI', async ({ page }) => {

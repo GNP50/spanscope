@@ -13,6 +13,20 @@ Compare a candidate capture with an earlier baseline in the same offline report:
 cargo spanscope candidate.json --baseline baseline.json --output report
 ```
 
+Two recordings always differ. Give several of each version, at least five and best taken
+in turns, to see which differences are larger than the noise:
+
+```sh
+cargo spanscope after-*.json \
+  --baseline before-1.json --baseline before-2.json --baseline before-3.json \
+  --baseline before-4.json --baseline before-5.json
+```
+
+The report and the summary then show the median, lowest, and highest value, and the result
+of a Mann-Whitney test at 1%. The report embeds the recording with the median
+elapsed time of each version. A warning tells when the versions were compiled with
+different options.
+
 Turn the same comparison into a CI regression gate. Thresholds are repeatable,
 and the HTML report is still written when the gate fails so it can be retained
 as a build artifact:
@@ -33,7 +47,8 @@ Self times add up over threads, so only `wall` shows what running in parallel ga
 skip baseline values of zero because their relative increase is undefined; new
 routines and newly nonzero metrics remain visible in the HTML comparison.
 `--summary` emits Markdown suitable for a CI job summary, including up to 50
-violations. A failing gate exits unsuccessfully after writing both artifacts.
+violations. With several recordings, a gate compares medians; with at least five of each
+version it also ignores differences within the noise. A failing gate exits unsuccessfully after writing both artifacts.
 
 `--summary` also works without a baseline. For a profile recorded with the
 `dataflow` feature it lists the ten groups of calls that could save the most time

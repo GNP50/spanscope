@@ -4,9 +4,11 @@ mod candidates;
 mod compare;
 mod interop;
 mod output;
+mod repeat;
 
 use compare::{GateRule, Violation};
 use flate2::read::GzDecoder;
+use repeat::Side;
 use spanscope::profile::Profile;
 use std::ffi::OsStr;
 use std::fs;
@@ -19,8 +21,10 @@ const DEFAULT_INLINE_LIMIT: usize = 50 * 1024 * 1024;
 
 #[derive(Debug)]
 struct Options {
-    input: PathBuf,
-    baseline: Option<PathBuf>,
+    /// Recordings of the version under test.
+    inputs: Vec<PathBuf>,
+    /// Recordings of the earlier version.
+    baselines: Vec<PathBuf>,
     output: PathBuf,
     open: bool,
     inline_limit: usize,
@@ -32,10 +36,12 @@ struct Options {
 struct ReportOutcome {
     path: PathBuf,
     violations: Vec<Violation>,
+    /// Settings that differ between the compared programs.
+    warnings: Vec<String>,
 }
 
 fn usage() -> &'static str {
-    "cargo spanscope <candidate.json|candidate.json.gz> [--baseline PROFILE] [--fail-if METRIC:+PERCENT%] [--summary FILE] [--export FORMAT:FILE] [--output DIR] [--open] [--inline-limit-mib N]\n\nCreates DIR/index.html. --baseline embeds an earlier profile for comparison. Repeat --fail-if with self, p99, calls, alloc, or wall (elapsed time of all runs) to fail a regression gate. --summary writes Markdown: the comparison, if any, and the leading groups of calls without an observed data conflict. Repeat --export with chrome, perfetto, or speedscope for interoperable traces."
+    "cargo spanscope <candidate.json|candidate.json.gz>... [--baseline PROFILE]... [--fail-if METRIC:+PERCENT%] [--summary FILE] [--export FORMAT:FILE] [--output DIR] [--open] [--inline-limit-mib N]\n\nCreates DIR/index.html. --baseline embeds an earlier profile for comparison. Give several recordings of each version, at least 5, to tell a difference from noise: the medians are compared. Repeat --fail-if with self, p99, calls, alloc, or wall (elapsed time of all runs) to fail a regression gate. --summary writes Markdown: the comparison, if any, and the leading groups of calls without an observed data conflict. Repeat --export with chrome, perfetto, or speedscope for interoperable traces."
 }
 
 fn parse_args() -> Result<Option<Options>, String> {
@@ -54,8 +60,8 @@ fn parse_args() -> Result<Option<Options>, String> {
         println!("cargo-spanscope {}", env!("CARGO_PKG_VERSION"));
         return Ok(None);
     }
-    let mut input = None;
-    let mut baseline = None;
+    let mut inputs = Vec::new();
+    let mut baselines = Vec::new();
     let mut output = None;
     let mut open = std::env::var("SPANSCOPE_OPEN").is_ok_and(|value| value == "1");
     let mut inline_limit = DEFAULT_INLINE_LIMIT;
@@ -72,7 +78,7 @@ fn parse_args() -> Result<Option<Options>, String> {
             ));
         } else if argument == "--baseline" {
             position += 1;
-            baseline = Some(PathBuf::from(
+            baselines.push(PathBuf::from(
                 args.get(position)
                     .ok_or("--baseline needs a profile path")?,
             ));
@@ -113,24 +119,27 @@ fn parse_args() -> Result<Option<Options>, String> {
             open = false;
         } else if argument.to_string_lossy().starts_with('-') {
             return Err(format!("unknown option: {}", argument.to_string_lossy()));
-        } else if input.replace(PathBuf::from(argument)).is_some() {
-            return Err("provide exactly one profile path".into());
+        } else {
+            inputs.push(PathBuf::from(argument));
         }
         position += 1;
     }
-    let input: PathBuf = input.ok_or("provide a profile path")?;
-    if baseline.is_none() && !fail_if.is_empty() {
+    let first = inputs.first().ok_or("provide a profile path")?;
+    if baselines.is_empty() && !fail_if.is_empty() {
         return Err("--fail-if requires --baseline".into());
     }
+    if baselines.is_empty() && inputs.len() > 1 {
+        return Err("several profiles are recordings to compare with --baseline".into());
+    }
     let output = output.unwrap_or_else(|| {
-        input
+        first
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join("spanscope-report")
     });
     Ok(Some(Options {
-        input,
-        baseline,
+        inputs,
+        baselines,
         output,
         open,
         inline_limit,
@@ -186,38 +195,57 @@ fn escape_embedded_json(bytes: &[u8]) -> Result<String, Box<dyn std::error::Erro
     Ok(escaped)
 }
 
-fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>> {
-    let input = Input::read(&options.input)?;
-    let profile: Profile = serde_json::from_slice(input.json())?;
-    if profile.schema_version != 1 {
-        return Err(format!(
-            "unsupported schema_version {}; expected 1",
-            profile.schema_version
-        )
-        .into());
-    }
-    let baseline = options
-        .baseline
-        .as_ref()
-        .map(|path| Input::read(path))
-        .transpose()?;
-    let baseline_profile = if let Some(baseline) = &baseline {
-        let baseline_profile: Profile = serde_json::from_slice(baseline.json())?;
-        if baseline_profile.schema_version != 1 {
+/// Reads the recordings of one version. Returns the typical one in full.
+fn read_side(
+    paths: &[PathBuf],
+    role: &str,
+) -> Result<(Input, Profile, Side), Box<dyn std::error::Error>> {
+    let parse = |path: &PathBuf| -> Result<(Input, Profile), Box<dyn std::error::Error>> {
+        let named = |error: String| format!("{}: {error}", path.display());
+        let input = Input::read(path).map_err(|error| named(error.to_string()))?;
+        let profile: Profile =
+            serde_json::from_slice(input.json()).map_err(|error| named(error.to_string()))?;
+        if profile.schema_version != 1 {
             return Err(format!(
-                "unsupported baseline schema_version {}; expected 1",
-                baseline_profile.schema_version
+                "unsupported {role}schema_version {}; expected 1",
+                profile.schema_version
             )
             .into());
         }
-        Some(baseline_profile)
-    } else {
+        Ok((input, profile))
+    };
+    let mut side = Side::new();
+    let mut last = None;
+    // Profiles can be large, so only one is in memory at a time.
+    for path in paths {
+        drop(last.take());
+        let read = parse(path)?;
+        side.add(&read.1);
+        last = Some(read);
+    }
+    let typical = side.typical();
+    let (input, profile) = match last {
+        Some(read) if typical + 1 == paths.len() => read,
+        _ => parse(&paths[typical])?,
+    };
+    Ok((input, profile, side))
+}
+
+fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>> {
+    let (input, profile, candidate) = read_side(&options.inputs, "")?;
+    let baseline = if options.baselines.is_empty() {
         None
+    } else {
+        Some(read_side(&options.baselines, "baseline ")?)
     };
     // Every destination is checked before the first write.
     let path = options.output.join("index.html");
     let mut plan = output::Plan::new(
-        std::iter::once(options.input.as_path()).chain(options.baseline.as_deref()),
+        options
+            .inputs
+            .iter()
+            .chain(&options.baselines)
+            .map(PathBuf::as_path),
     );
     plan.report(&path)?;
     let mut sidecars = Vec::new();
@@ -240,7 +268,7 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
             String::new(),
         )
     };
-    if let Some(baseline) = &baseline {
+    if let Some((baseline, ..)) = &baseline {
         if baseline.json().len() <= options.inline_limit {
             let escaped = escape_embedded_json(baseline.json())?;
             bootstrap["baseline_mode"] = "inline".into();
@@ -255,6 +283,17 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
             }
             bootstrap["baseline_mode"] = "picker".into();
             bootstrap["baseline_suggested"] = name.into();
+        }
+    }
+    let mut warnings = Vec::new();
+    if let Some((_, _, baseline)) = &baseline {
+        warnings = repeat::build_differences(baseline, &candidate);
+        if baseline.recordings() > 1 || candidate.recordings() > 1 {
+            let repeated = repeat::report(baseline, &candidate).to_string();
+            let escaped = escape_embedded_json(repeated.as_bytes())?;
+            extra.push_str(&format!(
+                "\n<script id=\"spanscope-repetitions\" type=\"application/json\">{escaped}</script>"
+            ));
         }
     }
     if !plan.copied().is_empty() {
@@ -278,14 +317,20 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
         output::write(&destination, bytes)?;
     }
     output::write(&path, html.as_bytes())?;
-    let violations = baseline_profile
+    let baseline = baseline.map(|(_, _, side)| side);
+    let violations = baseline
         .as_ref()
-        .map(|baseline| compare::evaluate(baseline, &profile, &options.fail_if))
+        .map(|baseline| compare::evaluate(baseline, &candidate, &options.fail_if))
         .unwrap_or_default();
     if let Some(summary) = &options.summary {
         fs::write(
             summary,
-            summarize(options, baseline_profile.as_ref(), &profile, &violations),
+            summarize(
+                options,
+                baseline.as_ref(),
+                (&candidate, &profile),
+                &violations,
+            ),
         )?;
     }
     for spec in &options.exports {
@@ -294,21 +339,30 @@ fn render(options: &Options) -> Result<ReportOutcome, Box<dyn std::error::Error>
     if options.open {
         open_browser(&path)?;
     }
-    Ok(ReportOutcome { path, violations })
+    Ok(ReportOutcome {
+        path,
+        violations,
+        warnings,
+    })
+}
+
+fn names(paths: &[PathBuf]) -> String {
+    let names = paths.iter().map(|path| path.to_string_lossy());
+    names.collect::<Vec<_>>().join(", ")
 }
 
 /// Comparison with the baseline, if there is one, then the candidate calls.
 fn summarize(
     options: &Options,
-    baseline: Option<&Profile>,
-    profile: &Profile,
+    baseline: Option<&Side>,
+    (candidate, profile): (&Side, &Profile),
     violations: &[Violation],
 ) -> String {
-    let input = options.input.to_string_lossy();
-    let mut contents = match options.baseline.as_ref().zip(baseline) {
-        Some((path, baseline)) => compare::markdown(
-            (&path.to_string_lossy(), baseline),
-            (&input, profile),
+    let input = names(&options.inputs);
+    let mut contents = match baseline {
+        Some(baseline) => compare::markdown(
+            (&names(&options.baselines), baseline),
+            (&input, candidate),
             &options.fail_if,
             violations,
         ),
@@ -319,7 +373,7 @@ fn summarize(
     };
     match candidates::markdown(profile) {
         Some(candidates) => contents.push_str(&format!("\n{candidates}")),
-        None if options.baseline.is_none() => contents.push_str(
+        None if baseline.is_none() => contents.push_str(
             "\nThe profile has no parallelism analysis; record it with the `dataflow` feature.\n",
         ),
         None => {}
@@ -352,6 +406,12 @@ fn main() -> ExitCode {
     }) {
         Ok(Some(outcome)) => {
             println!("{}", outcome.path.display());
+            if !outcome.warnings.is_empty() {
+                eprintln!("cargo-spanscope: warning: the programs were compiled differently");
+                for warning in &outcome.warnings {
+                    eprintln!("  {warning}");
+                }
+            }
             if outcome.violations.is_empty() {
                 ExitCode::SUCCESS
             } else {
