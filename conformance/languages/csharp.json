@@ -53,8 +53,8 @@
     "context": "yes",
     "automatic": "yes",
     "memory": {
-      "state": "no",
-      "note": "Not yet: the engine has a reliable source only for Rust programs."
+      "state": "partial",
+      "note": "Bytes that each call allocates, from the counter of .NET. Not what was freed or kept, nor the number of allocations."
     },
     "sampler": {
       "state": "no",

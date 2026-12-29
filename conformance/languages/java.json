@@ -50,8 +50,8 @@
     "context": "yes",
     "automatic": "yes",
     "memory": {
-      "state": "no",
-      "note": "Not yet: the engine has a reliable source only for Rust programs."
+      "state": "partial",
+      "note": "Bytes that each call allocates, from the counter of the JVM. Not what was freed or kept, nor the number of allocations. Calls on virtual threads are not counted."
     },
     "sampler": {
       "state": "no",

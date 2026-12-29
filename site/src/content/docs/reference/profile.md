@@ -23,6 +23,10 @@ which every change is checked against, so you can read profiles with your own to
   said.
 - `meta.capture.dropped_records` counts what was lost. `snapshot_complete` says whether calls
   were still open on other threads.
+- `meta.capture.alloc_bytes_tracked` says that `alloc_bytes` of the chains holds what the calls
+  allocated, as the runtime counts it (Java, Kotlin, C#). There are then no `memory` parts, and
+  `allocs` is 0 because nobody counts them. A chain with `alloc_unknown` has no number: its
+  `alloc_bytes` of 0 means nothing.
 - `meta.runtime` names the language and says in `parallelism` what can run at the same time
   there. It is missing in profiles of Rust programs.
 - Evidence of a run is `complete` only when nothing was lost and every piece of work that ran

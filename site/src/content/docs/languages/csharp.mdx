@@ -168,6 +168,22 @@ not a collection, such as a query or a generator, is *unobservable*, because rea
 consume it. A property that you name in `Size`, `Reads`, or `Track`, as in `"this.Rows"`, is read
 through its getter. Another thread must not change a value while it is read.
 
+## What was allocated
+
+Every call says how many bytes it allocated, from the counter that .NET keeps for each thread,
+also an `async` method that goes on on another thread. The calls inside have their own share,
+and what spanscope allocates is left out. The report shows it as *Allocated*, in the Memory view
+and in the text report.
+
+It is only what was allocated: nothing about what was freed or is still in use, no peak, and no
+number of allocations. For those use dotnet-trace or a memory profiler.
+
+- What the caller does to make a call counts in the caller, such as boxing an argument.
+- What .NET allocates to put an `async` method aside and go on counts too, in the method or in
+  its caller.
+- What the runtime allocates on the first use of a type or a delegate counts in the call where it
+  happens, so the first call can be larger than the others.
+
 ## What a span costs
 
 Time of one call, inside a run, including the time to hand over the events. A plain call takes
@@ -176,15 +192,15 @@ also doing other work:
 
 | Mark | Time | Allocated |
 | --- | --- | --- |
-| `[Trace]` | 194 ns | 0 |
-| `Spanscope.Span` | 188 ns | 0 |
-| `[Trace(Size = …)]` | 307 ns | 96 B |
-| `MemoProbe`, two integers | 822 ns | 913 B |
-| `Flow`, two integers | 1,270 ns | 1.1 KB |
-| `Memo`, a hit | 230 ns | 480 B |
-| `Spanscope.Run` and waiting | 2,140 ns | 280 B |
-| `async` method that yields, alone | 1,770 ns | 112 B |
-| the same with `[Trace]` | 5,190 ns | 505 B |
+| `[Trace]` | 216 ns | 0 |
+| `Spanscope.Span` | 212 ns | 0 |
+| `[Trace(Size = …)]` | 336 ns | 96 B |
+| `MemoProbe`, two integers | 881 ns | 913 B |
+| `Flow`, two integers | 1,350 ns | 1.1 KB |
+| `Memo`, a hit | 246 ns | 480 B |
+| `Spanscope.Run` and waiting | 2,040 ns | 280 B |
+| `async` method that yields, alone | 1,660 ns | 112 B |
+| the same with `[Trace]` | 6,000 ns | 505 B |
 
 The first calls of a method are slower, while the runtime compiles it. Measure on your machine
 with `dotnet run -c Release` in `languages/dotnet/benchmarks`.
@@ -192,7 +208,8 @@ with `dotnet run -c Release` in `languages/dotnet/benchmarks`.
 ## Limits
 
 - .NET 10 only. Tested on Linux x64; not on macOS, Windows, arm64, or musl.
-- Profiles hold no memory, I/O calls, or untraced functions.
+- Of memory, profiles hold only the [allocated bytes](#what-was-allocated). They hold no I/O
+  calls or untraced functions.
 - F#, Visual Basic, strong-named assemblies, and single-file publishing are not tested.
 - A crash and `SIGKILL` lose the profile.
 

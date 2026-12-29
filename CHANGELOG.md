@@ -20,6 +20,8 @@ The first release. Nothing has been published yet.
 - Packages for Python, JavaScript and TypeScript, Go, Java, Kotlin, C#, Ruby, and Swift, with the same
   annotations, profile, and advice. Each contains the compiled engine, so installing one needs no
   Rust, and each checks that the engine speaks its version of the event format.
+- Java, Kotlin, and C# say how many bytes each call allocated, from the counter of the runtime.
+  Calls on virtual threads of Java are not counted.
 - Archives of the C library with the report command.
 - The Swift package is for Linux with glibc and for macOS 13 or later, with Swift 6.2 or later.
   It has no self time for `async` functions, and there is no package for iOS.

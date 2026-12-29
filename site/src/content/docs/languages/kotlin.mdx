@@ -104,15 +104,26 @@ programs made of tiny functions. `main` is a run, with or without arguments, als
 java -jar spanscope-agent-0.1.0.jar run -cp … com.example.MainKt
 ```
 
+## What was allocated
+
+[As in Java](/spanscope/languages/java/#what-was-allocated): every call says how many bytes it
+allocated, also a suspend function that goes on on another thread. What the compiler allocates
+to stop and go on counts too, in the function or in its caller.
+
+- Coroutines on virtual threads are not counted.
+- In rare cases a coroutine of `withContext` ends before its caller has stopped, for example
+  after a pause of the garbage collector. What the caller allocated just before is then
+  missing.
+
 ## What a suspend function costs
 
 Time of one call, measured as [for Java](/spanscope/languages/java/#what-a-mark-costs):
 
 | Mark | Time |
 | --- | --- |
-| `@Trace` | 225 ns |
-| `suspend` with `@Trace` | 890 ns |
-| the same, stopping once | 1,330 ns |
-| `trace(name)` | 1,160 ns |
+| `@Trace` | 287 ns |
+| `suspend` with `@Trace` | 1,070 ns |
+| the same, stopping once | 1,720 ns |
+| `trace(name)` | 1,400 ns |
 
 <Features language="kotlin" />

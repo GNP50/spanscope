@@ -150,6 +150,21 @@ the JDK, such as streams and locks, and values that contain themselves are *unob
 `@Tracked(id = "number")` names the field that identifies an object, and `skip` those to leave
 out. Without an identity an object is recognized as long as it lives.
 
+## What was allocated
+
+Every call says how many bytes it allocated, from the counter that the JVM keeps for each
+thread. The calls inside have their own share, and what spanscope allocates is left out. The
+report shows it as *Allocated*, in the Memory view and in the text report.
+
+It is only what was allocated: nothing about what was freed or is still in use, no peak, and no
+number of allocations. For those use JFR.
+
+- The JVM does not count for virtual threads. Calls that ran on one, wholly or in part, show no
+  number, and nor does the path of calls that they belong to.
+- What the caller does to make a call counts in the caller, such as boxing an argument.
+- What the JVM allocates on the first use of a class or a lambda counts in the call where it
+  happens, so the first call can be larger than the others.
+
 ## What a mark costs
 
 Time of one call, including the engine. Median of 15 rounds after warm-up, with JDK 21.0.13 on a
@@ -157,20 +172,21 @@ Xeon at 2.10 GHz with 4 processors, measured from Kotlin. Without a mark the cal
 
 | Mark | Time |
 | --- | --- |
-| `@Trace` | 225 ns |
-| `Spanscope.span` | 220 ns |
-| `size` | 370 ns |
-| `memoProbe` with `probeResult` | 1,490 ns |
-| `reads` with the result | 1,420 ns |
-| `Memo`, a hit | 190 ns |
-| `submit` and `get` on an executor, without spanscope | 26,200 ns |
-| the same, traced | 29,100 ns |
+| `@Trace` | 287 ns |
+| `Spanscope.span` | 281 ns |
+| `size` | 469 ns |
+| `memoProbe` with `probeResult` | 1,600 ns |
+| `reads` with the result | 1,570 ns |
+| `Memo`, a hit | 224 ns |
+| `submit` and `get` on an executor, without spanscope | 24,600 ns |
+| the same, traced | 26,100 ns |
 
 The program is `conformance/jvm/src/main/kotlin/conformance/Overhead.kt`.
 
 ## Limits
 
-- Profiles hold no memory, I/O calls, or untraced methods. Use JFR for those.
+- Of memory, profiles hold only the [allocated bytes](#what-was-allocated). They hold no I/O
+  calls or untraced methods. Use JFR for those.
 - A crash of the JVM, `Runtime.halt`, and `SIGKILL` lose the profile.
 - `SPANSCOPE_ENABLED=0` switches everything off; a `Memo` still caches.
 
