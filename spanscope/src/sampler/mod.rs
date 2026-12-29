@@ -47,6 +47,8 @@ mod collect {
     }
 }
 
+#[cfg(test)]
+pub(crate) use collect::sampled_chain;
 pub(crate) use collect::{set_chain, snapshot, start, Pause};
 
 /// Return addresses from the innermost frame outward, and the open chain.

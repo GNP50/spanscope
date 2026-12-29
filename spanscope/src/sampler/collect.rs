@@ -59,6 +59,13 @@ pub(crate) fn set_chain(chain: Option<u32>) {
     CHAIN.with(|current| current.set(chain.unwrap_or(OUTSIDE)));
 }
 
+/// What a sample of this thread would carry now; `None` while it is not sampled.
+#[cfg(test)]
+pub(crate) fn sampled_chain() -> Option<Option<u32>> {
+    let chain = CHAIN.with(Cell::get);
+    (!PAUSED.with(Cell::get)).then_some((chain != OUTSIDE).then_some(chain))
+}
+
 /// Keeps the profiler's own export out of the samples.
 pub(crate) struct Pause {
     previous: bool,
