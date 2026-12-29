@@ -88,6 +88,8 @@ mod tracking;
 
 #[cfg(feature = "enabled")]
 mod flow;
+#[cfg(any(feature = "enabled", feature = "memo"))]
+mod path;
 
 #[cfg(feature = "enabled")]
 mod enabled {
@@ -386,17 +388,6 @@ mod enabled {
         fn visit_item_mut(&mut self, _: &mut syn::Item) {}
     }
 
-    pub(crate) fn runtime_path() -> Result<TokenStream2, Error> {
-        match proc_macro_crate::crate_name("spanscope") {
-            Ok(proc_macro_crate::FoundCrate::Itself) => Ok(quote!(::spanscope)),
-            Ok(proc_macro_crate::FoundCrate::Name(name)) => {
-                let ident = syn::Ident::new(&name, proc_macro2::Span::call_site());
-                Ok(quote!(::#ident))
-            }
-            Err(error) => Err(Error::new(proc_macro2::Span::call_site(), error)),
-        }
-    }
-
     fn check_signature(signature: &syn::Signature) -> Result<(), Error> {
         if let Some(constness) = signature.constness.as_ref() {
             return Err(Error::new_spanned(
@@ -420,7 +411,7 @@ mod enabled {
     ) -> Result<(), Error> {
         check_signature(signature)?;
         check_tracked(signature, &options.track)?;
-        let runtime = runtime_path()?;
+        let runtime = crate::path::runtime_path()?;
         let ident = &signature.ident;
         let name = options.name.map_or_else(
             || quote!(concat!(module_path!(), "::", stringify!(#ident))),
