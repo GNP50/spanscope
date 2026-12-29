@@ -41,7 +41,7 @@ A function that waits for a lock looks slow, although it does nothing. `io-track
 
 The insight `wait.lock` names functions that lost at least 5% of the recorded time to locks, and a hotspot says how much of its time was waiting. A thread that gets the lock without going to sleep is not counted, nor is the short spinning before it sleeps. The kinds are read from the values that the standard library passes to the kernel, so another library that uses the same values can be counted as `lock` or `park`.
 
-The report also shows how many cores the process kept busy while runs were open; this needs only the `enabled` feature, on Linux or macOS. When several threads did less than half of what they could, the insight `cores.idle` says so. It counts the whole process, so work without spans is included.
+The report also shows how many cores the process kept busy while runs were open; this needs only the `enabled` feature, on Linux or macOS. When several threads did less than half of what they could, the insight `cores.idle` says so. It counts the whole process, so work without spans is included. It cannot tell a thread that waits from one that other programs keep off the processor, so record on a quiet machine.
 
 ## Growth with the input
 

@@ -36,7 +36,8 @@ pub(crate) fn extend(analysis: &mut profile::Analysis, busy: Option<Busy>, threa
                  a machine that offers {available} cores. The threads took turns or waited: look \
                  for a lock held during the work, for fewer workers than intended, or for one \
                  long piece of work at the end. The `io-tracker` feature shows the waits of each \
-                 function. Waiting for a network or a disk is no fault.",
+                 function. Waiting for a network or a disk is no fault. Other programs that used the \
+                 processors at the same time lower the number too: record on a quiet machine.",
                 busy.cpu_ns as f64 / 1e6,
                 busy.elapsed_ns as f64 / 1e6,
             ),
