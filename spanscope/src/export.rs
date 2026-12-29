@@ -1014,6 +1014,7 @@ impl Serialize for ExportView<'_> {
             &mut analysis,
             self.snapshot.activity,
             self.threads_at_work(),
+            self.snapshot.duration_ns,
         );
         let sizes = self.sizes();
         crate::growth::extend(&mut analysis, &self.spans, &sizes);
