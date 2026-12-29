@@ -87,8 +87,13 @@ property counts as reading it.
 `[Trace(Track = ["cart"])]` compares the argument before and after the call. `[Identity]` marks
 the field or property that names an object, and `[NotObserved]` one to leave out. Without an
 identity an object is recognized as long as it lives. Private fields are read too, and the
-fields behind properties, so no getter runs. Single reads and writes are not counted. It does
-not work in a trimmed or Native AOT program.
+fields behind properties, so no getter runs. It does not work in a trimmed or Native AOT program.
+
+A marked method also counts its single reads, writes, and method calls on the fields of the
+argument, with their lines, as Rust does. An automatic property counts as a field, one with its
+own code as a method, an indexer as `[*]`, and an extension method as a call on its first
+argument. Only the code of the method counts: not what lambdas or other methods do, and not what
+goes through a local variable. `async` methods and iterators are compared but not counted.
 
 </TabItem>
 <TabItem label="Ruby">

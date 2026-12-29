@@ -7,6 +7,9 @@ namespace GNP50.Spanscope.Internal;
 /// <summary>One value that a call uses.</summary>
 internal readonly record struct Datum(string Name, object? Value, bool IsRead, bool IsWritten);
 
+/// <summary>A place in the code of a method that reaches a field of what the method tracks.</summary>
+internal readonly record struct Access(int Argument, string Path, int How, int Line);
+
 /// <summary>What a call declared, and what is read again when it ends.</summary>
 internal sealed class Data
 {
@@ -17,6 +20,12 @@ internal sealed class Data
     private bool _isProbed;
     private List<Datum>? _written;
     private List<object>? _tracked;
+    /// <summary>How many arguments have been sent to be compared.</summary>
+    private int _sent;
+    private List<Access>? _accesses;
+    private int[]? _positions;
+    /// <summary>How often each place that reaches a field was reached.</summary>
+    public long[]? Counts;
     private bool _hasResult;
     private object? _result;
 
@@ -87,8 +96,55 @@ internal sealed class Data
         using var held = Allocations.Hold(Local.Current);
         long start = Clock.Now();
         (_tracked ??= []).Add(value);
-        Tracked(call, 0, value);
+        if (Tracked(call, 0, value))
+        {
+            _sent++;
+        }
         Worked(call, start);
+    }
+
+    /// <summary>The arguments that the method marks, in order, and the places that reach their fields.</summary>
+    public void Track(long call, object?[] values, List<Access> accesses)
+    {
+        var positions = new int[values.Length];
+        for (int at = 0; at < values.Length; at++)
+        {
+            int before = _sent;
+            if (values[at] is { } value)
+            {
+                Track(call, value);
+            }
+            positions[at] = _sent > before ? before : -1;
+        }
+        if (accesses.Count > 0)
+        {
+            _accesses = accesses;
+            _positions = positions;
+            Counts = new long[accesses.Count];
+        }
+    }
+
+    private void Accessed(long call)
+    {
+        if (Counts == null)
+        {
+            return;
+        }
+        for (int at = 0; at < Counts.Length; at++)
+        {
+            Access access = _accesses![at];
+            int position = _positions![access.Argument];
+            long path = Counts[at] > 0 && position >= 0 ? Collector.Name(access.Path) : -1;
+            if (path >= 0)
+            {
+                long where = (uint)access.Line | (long)position << 32 | (long)access.How << 48;
+                Recorder recorder = Local.Current.Recorder;
+                using (recorder.Gate.Enter())
+                {
+                    recorder.Put(Wire.KindAccess, (uint)path, call, Counts[at], where);
+                }
+            }
+        }
     }
 
     public void Result(object? value)
@@ -122,6 +178,7 @@ internal sealed class Data
                 Access(call, Exit, "result", _result, false);
             }
         }
+        Accessed(call);
         if (_tracked != null)
         {
             foreach (object value in _tracked)
@@ -141,12 +198,14 @@ internal sealed class Data
         }
     }
 
-    private static void Tracked(long call, int flags, object value)
+    private static bool Tracked(long call, int flags, object value)
     {
-        if (Encoder.Encode(value, isTracking: true) is { } encoder)
+        if (Encoder.Encode(value, isTracking: true) is not { } encoder)
         {
-            Send(call, Wire.KindTrack | flags, 0, encoder);
+            return false;
         }
+        Send(call, Wire.KindTrack | flags, 0, encoder);
+        return true;
     }
 
     private static void Send(long call, int head, uint site, Encoder encoder)

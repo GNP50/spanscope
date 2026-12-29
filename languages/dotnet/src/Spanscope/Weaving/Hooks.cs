@@ -19,6 +19,8 @@ public sealed class Place
     private readonly RuntimeTypeHandle _type;
     private long _site = long.MinValue;
     private Declared? _declared;
+    /// <summary>Filled before the method can run.</summary>
+    internal readonly List<Access> Accesses = [];
 
     /// <summary>Called by the changed code, once for each method.</summary>
     public Place(string name, string file, int line, RuntimeMethodHandle method, RuntimeTypeHandle type)
@@ -29,6 +31,10 @@ public sealed class Place
         _method = method;
         _type = type;
     }
+
+    /// <summary>Called by the changed code for each place that reaches a field of a tracked argument.</summary>
+    public void Access(int argument, string path, int how, int line) =>
+        Accesses.Add(new Access(argument, path, how, line));
 
     internal Declared Options => _declared ??= Declared.Of(_name, MethodBase.GetMethodFromHandle(_method, _type)!);
 
@@ -114,7 +120,7 @@ internal sealed class Declared
     }
 
     /// <summary>The first of <paramref name="values"/> is the object, or null in a static method.</summary>
-    public void Begin(long call, ref Data? data, object?[] values)
+    public void Begin(long call, ref Data? data, object?[] values, List<Access> accesses)
     {
         if (_size != null)
         {
@@ -134,12 +140,9 @@ internal sealed class Declared
             // The changed code writes `ref` and `out` parameters into the values again.
             data.Refresh = () => Read(values).FindAll(datum => datum.IsWritten);
         }
-        foreach (Path one in _track)
+        if (_track.Length > 0)
         {
-            if (one.In(values) is { } value)
-            {
-                (data ??= new Data()).Track(call, value);
-            }
+            (data ??= new Data()).Track(call, Array.ConvertAll(_track, one => one.In(values)), accesses);
         }
     }
 
@@ -220,6 +223,8 @@ public struct Scope
     internal AsyncFrame? Frame;
     internal object? Before;
     internal bool IsFailed;
+    /// <summary>How often each place that reaches a field of a tracked argument was reached.</summary>
+    internal long[]? Counts;
 }
 
 /// <summary>What changed methods call. Not for use in programs.</summary>
@@ -283,15 +288,16 @@ using var held = Allocations.Hold(local);
         scope.Id = Tracer.Enter(local, (uint)site, options.Mark?.Root == true, out scope.Depth);
         if (values != null)
         {
-            Declare(ref scope, options, values, ref local.Stack[scope.Depth].Data);
+            Declare(ref scope, place, options, values, ref local.Stack[scope.Depth].Data);
         }
     }
 
-    private static void Declare(ref Scope scope, Declared options, object?[] values, ref Data? data)
+    private static void Declare(ref Scope scope, Place place, Declared options, object?[] values, ref Data? data)
     {
         try
         {
-            options.Begin(scope.Id, ref data, values);
+            options.Begin(scope.Id, ref data, values, place.Accesses);
+            scope.Counts = data?.Counts;
         }
         catch
         {
@@ -302,6 +308,15 @@ using var held = Allocations.Hold(local);
                 Exit(ref scope);
             }
             throw;
+        }
+    }
+
+    /// <summary>The method reached its place number <paramref name="access"/>.</summary>
+    public static void Touch(int access, ref Scope scope)
+    {
+        if (scope.Counts is { } counts)
+        {
+            counts[access]++;
         }
     }
 
@@ -362,7 +377,7 @@ using var held = Allocations.Hold(local);
         local.Pending = frame;
         if (values != null)
         {
-            Declare(ref scope, options, values, ref frame.Data);
+            Declare(ref scope, place, options, values, ref frame.Data);
         }
     }
 

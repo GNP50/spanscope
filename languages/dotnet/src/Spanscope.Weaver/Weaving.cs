@@ -29,6 +29,7 @@ internal sealed class Weaving
     private TypeReference _scope = null!;
     private MethodReference _newPlace = null!;
     private TypeReference _place = null!;
+    private TypeDefinition _placeType = null!;
     private TypeDefinition? _sites;
     private ILProcessor _cctor = null!;
     private int _errors;
@@ -185,6 +186,7 @@ internal sealed class Weaving
     {
         _hooks = library.GetType("GNP50.Spanscope.Weaving.Hooks");
         TypeDefinition place = library.GetType("GNP50.Spanscope.Weaving.Place");
+        _placeType = place;
         _place = _module.ImportReference(place);
         _newPlace = _module.ImportReference(place.GetConstructors().First(one => !one.IsStatic));
         _scope = _module.ImportReference(library.GetType("GNP50.Spanscope.Weaving.Scope"));
@@ -377,6 +379,11 @@ internal sealed class Weaving
         var scope = new VariableDefinition(_scope);
         body.Variables.Add(scope);
         body.InitLocals = true;
+        // The body of an asynchronous method or iterator is elsewhere, and is not followed.
+        if (mark != null && StateMachine(method).Item1 == Machine.None)
+        {
+            MarkAccesses(method, mark, place, scope);
+        }
         bool isVoid = method.ReturnType.FullName == "System.Void";
         var result = isVoid ? null : new VariableDefinition(method.ReturnType);
         if (result != null)
@@ -530,6 +537,35 @@ internal sealed class Weaving
             HandlerEnd = end,
         });
         body.OptimizeMacros();
+    }
+
+    /// <summary>Counts where the tracked arguments are read and written.</summary>
+    private void MarkAccesses(MethodDefinition method, CustomAttribute mark, FieldDefinition place,
+        VariableDefinition scope)
+    {
+        var tracked = mark.Properties.FirstOrDefault(one => one.Name == "Track").Argument.Value
+            as CustomAttributeArgument[];
+        if (tracked == null)
+        {
+            return;
+        }
+        ILProcessor il = method.Body.GetILProcessor();
+        List<Accesses.Site> sites = Accesses.Mark(method, tracked.Select(one => (string)one.Value).ToArray(), site =>
+        [
+            il.Create(OpCodes.Ldc_I4, site),
+            il.Create(OpCodes.Ldloca, scope),
+            il.Create(OpCodes.Call, Hook("Touch")),
+        ]);
+        foreach (Accesses.Site site in sites)
+        {
+            _cctor.Emit(OpCodes.Ldsfld, place);
+            _cctor.Emit(OpCodes.Ldc_I4, site.Argument);
+            _cctor.Emit(OpCodes.Ldstr, site.Path);
+            _cctor.Emit(OpCodes.Ldc_I4, site.How);
+            _cctor.Emit(OpCodes.Ldc_I4, site.Line);
+            _cctor.Emit(OpCodes.Callvirt, _module.ImportReference(
+                _placeType.Methods.Single(one => one.Name == "Access")));
+        }
     }
 
     /// <summary>A handler that lasts to the end of the body ends where code is appended.</summary>

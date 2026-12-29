@@ -60,6 +60,12 @@ A block with `Spanscope.Span` cannot contain `await`; the compiler refuses it. U
 To track an object, mark the member that names it with `[Identity]`, and members to leave out
 with `[NotObserved]`. The fields behind properties are read, so no getter runs.
 
+A method with `Track` also [counts its accesses to fields](/spanscope/guides/objects/). Measured
+on a Xeon at 2.10 GHz with 4 processors, a call that reaches one field took 2,470 to 2,580 ns
+instead of 2,240 to 2,320 ns, and one that reads a field 1,000 times about 2,850 ns instead of
+2,220 ns: about 0.6 ns for each access, besides reporting the call. Without `Track` no code is
+added for this.
+
 ## Async methods and streams
 
 An `async` method is measured from its call to the end of its task. Its active time leaves out
