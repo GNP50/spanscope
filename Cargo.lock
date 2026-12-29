@@ -661,8 +661,8 @@ dependencies = [
  "libc",
  "rayon",
  "schemars",
- "serde",
  "serde_json",
+ "spanscope-core",
  "spanscope-macros",
  "tokio",
  "trybuild",
@@ -676,6 +676,17 @@ dependencies = [
  "libc",
  "serde_json",
  "spanscope",
+]
+
+[[package]]
+name = "spanscope-core"
+version = "0.1.0"
+dependencies = [
+ "backtrace",
+ "flate2",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

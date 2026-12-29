@@ -34,7 +34,8 @@ problems go through [private reporting](SECURITY.md), not public issues.
 
 | Path                | What lives there                                                                                    |
 | ------------------- | --------------------------------------------------------------------------------------------------- |
-| `spanscope/`        | The runtime crate: collection, export, feature flags ([guide](spanscope/README.md)).                |
+| `spanscope-core/`   | The engine: span state machine, analyses, profile format, export. No macros, clock or `unsafe`.     |
+| `spanscope/`        | The Rust runtime: guards, futures, observers, feature flags ([guide](spanscope/README.md)).         |
 | `spanscope-macros/` | The `#[trace]` and `#[derive(Tracked)]` procedural macros.                                          |
 | `cargo-spanscope/`  | The report CLI ([guide](cargo-spanscope/README.md)).                                                |
 | `spanscope-c/`      | The C library, header and compiler hooks ([guide](spanscope-c/README.md)).                          |

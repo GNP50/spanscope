@@ -65,7 +65,7 @@ impl Clone for InstanceId {
         #[cfg(feature = "object-tracking")]
         {
             let child = Self::new();
-            crate::objects::record_clone(self.0, child.0);
+            spanscope_core::objects::record_clone(self.0, child.0);
             child
         }
         #[cfg(not(feature = "object-tracking"))]

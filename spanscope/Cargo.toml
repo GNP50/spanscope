@@ -10,34 +10,35 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
-include = ["src/**", "tests/**", "examples/**", "benches/**", "assets/viewer.html", "assets/THIRD-PARTY-NOTICES.md", "Cargo.toml", "README.md", "LICENSE-*"]
+include = ["src/**", "tests/**", "examples/**", "benches/**", "Cargo.toml", "README.md", "LICENSE-*"]
 
 [features]
 default = []
-enabled = ["spanscope-macros/enabled", "serialization", "dep:flate2", "dep:libc"]
-serialization = ["dep:serde", "dep:serde_json"]
-schema = ["serialization", "dep:schemars"]
-memory = ["enabled"]
-alloc-tracker = ["memory"]
-ml = ["enabled"]
-viewer = ["enabled"]
-object-tracking = ["enabled", "spanscope-macros/object-tracking"]
-dataflow = ["enabled", "spanscope-macros/dataflow"]
-io-tracker = ["enabled"]
-sampler = ["enabled", "dep:backtrace"]
-memo = ["spanscope-macros/memo"]
+enabled = ["spanscope-macros/enabled", "serialization", "spanscope-core/enabled", "dep:libc"]
+serialization = ["dep:spanscope-core"]
+schema = ["serialization", "dep:schemars", "spanscope-core/schema"]
+memory = ["enabled", "spanscope-core/memory"]
+alloc-tracker = ["memory", "spanscope-core/alloc-tracker"]
+ml = ["enabled", "spanscope-core/ml"]
+viewer = ["enabled", "spanscope-core/viewer"]
+object-tracking = ["enabled", "spanscope-macros/object-tracking", "spanscope-core/object-tracking"]
+dataflow = ["enabled", "spanscope-macros/dataflow", "spanscope-core/dataflow"]
+io-tracker = ["enabled", "spanscope-core/io-tracker"]
+sampler = ["enabled", "spanscope-core/sampler", "dep:backtrace"]
+memo = ["spanscope-macros/memo", "spanscope-core?/memo"]
 
 [dependencies]
 spanscope-macros = { path = "../spanscope-macros", version = "=0.1.0", default-features = false }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
+spanscope-core = { path = "../spanscope-core", version = "=0.1.0", optional = true }
+# Only for the example that prints the schema.
 schemars = { workspace = true, optional = true }
-flate2 = { version = "1.0.28", optional = true }
 libc = { version = "0.2.155", optional = true }
 # Cargo.lock stays below 0.3.77, which needs a newer compiler than the MSRV.
 backtrace = { version = "0.3.71", optional = true }
 
 [dev-dependencies]
+serde_json.workspace = true
+flate2 = "1.0.28"
 trybuild.workspace = true
 criterion.workspace = true
 async-trait = "0.1.92"

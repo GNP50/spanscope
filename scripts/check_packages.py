@@ -5,11 +5,11 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 asset = (ROOT / "cargo-spanscope/assets/viewer.html").read_bytes()
-assert asset == (ROOT / "spanscope/assets/viewer.html").read_bytes(), "viewer asset copies differ"
+assert asset == (ROOT / "spanscope-core/assets/viewer.html").read_bytes(), "viewer asset copies differ"
 assert len(asset) <= 3_000_000, f"viewer HTML is {len(asset)} bytes (3 MB target)"
 assert b"__SPANSCOPE_BOOTSTRAP__" in asset, "viewer template has no bootstrap slot"
 print(f"viewer asset: {len(asset)} bytes, both crate copies identical")
-for package in ("spanscope-macros", "spanscope", "cargo-spanscope", "spanscope-c"):
+for package in ("spanscope-core", "spanscope-macros", "spanscope", "cargo-spanscope", "spanscope-c"):
     for name in ("LICENSE-MIT", "LICENSE-APACHE"):
         assert (ROOT / name).read_bytes() == (ROOT / package / name).read_bytes(), (package, name)
     listing = subprocess.check_output([

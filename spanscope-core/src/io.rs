@@ -15,16 +15,7 @@ use std::collections::BTreeMap;
 
 /// What a call is for, which decides how to read its numbers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-// Unused where there are no wrappers.
-#[cfg_attr(
-    not(all(
-        target_os = "linux",
-        target_env = "gnu",
-        not(target_feature = "crt-static")
-    )),
-    allow(dead_code)
-)]
-pub(crate) enum Kind {
+pub enum Kind {
     Read,
     Write,
     /// Names, attributes, and descriptors.
@@ -48,22 +39,28 @@ impl Kind {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Counts {
-    pub(crate) calls: u64,
-    pub(crate) errors: u64,
-    pub(crate) bytes: u64,
-    pub(crate) total_ns: u64,
+pub struct Counts {
+    /// Observed total.
+    pub calls: u64,
+    /// Observed total.
+    pub errors: u64,
+    /// Observed total.
+    pub bytes: u64,
+    /// Observed total.
+    pub total_ns: u64,
 }
 
 impl Counts {
-    const ZERO: Self = Self {
+    /// No calls.
+    pub const ZERO: Self = Self {
         calls: 0,
         errors: 0,
         bytes: 0,
         total_ns: 0,
     };
 
-    fn add(&mut self, other: &Self) {
+    /// Adds the counts of the same function.
+    pub fn add(&mut self, other: &Self) {
         self.calls = self.calls.saturating_add(other.calls);
         self.errors = self.errors.saturating_add(other.errors);
         self.bytes = self.bytes.saturating_add(other.bytes);
@@ -73,9 +70,14 @@ impl Counts {
 
 /// Counts by function of the C library, only those called.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Calls(BTreeMap<usize, Counts>);
+pub struct Calls(BTreeMap<usize, Counts>);
 
 impl Calls {
+    /// Counts of the called functions, by their index in the operations of the host.
+    pub fn new(counts: impl IntoIterator<Item = (usize, Counts)>) -> Self {
+        Self(counts.into_iter().collect())
+    }
+
     pub(crate) fn merge(&mut self, other: &Self) {
         for (operation, counts) in &other.0 {
             self.0.entry(*operation).or_default().add(counts);
@@ -86,7 +88,7 @@ impl Calls {
     fn of(&self, kinds: &[Kind]) -> Counts {
         let mut total = Counts::ZERO;
         for (operation, counts) in &self.0 {
-            if kinds.contains(&hooks::OPERATIONS[*operation].1) {
+            if kinds.contains(&known()[*operation].1) {
                 total.add(counts);
             }
         }
@@ -100,43 +102,9 @@ impl Calls {
     }
 }
 
-#[cfg(all(
-    target_os = "linux",
-    target_env = "gnu",
-    not(target_feature = "crt-static"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-mod hooks;
-
-/// Platforms without the wrappers record nothing.
-#[cfg(not(all(
-    target_os = "linux",
-    target_env = "gnu",
-    not(target_feature = "crt-static"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-)))]
-mod hooks {
-    use super::{Calls, Kind};
-
-    pub(crate) const SUPPORTED: bool = false;
-    pub(super) const OPERATIONS: [(&str, Kind); 0] = [];
-
-    pub(crate) struct Pause;
-
-    impl Pause {
-        pub(crate) fn new() -> Self {
-            Self
-        }
-    }
-
-    pub(crate) fn take() -> Option<Calls> {
-        None
-    }
-
-    pub(crate) fn keep_linked() {}
+fn known() -> &'static [(&'static str, Kind)] {
+    crate::host::host().io_operations
 }
-
-pub(crate) use hooks::{keep_linked, take, Pause};
 
 const MAX_INSIGHTS: usize = 5;
 const MANY_CALLS: u64 = 1_000;
@@ -196,7 +164,7 @@ pub(crate) fn extend(
         // A call still open has no count yet.
         let of_calls = span_calls.get(&span).copied().unwrap_or(0).max(1);
         for (&operation, counts) in &function.own.0 {
-            let (label, kind) = hooks::OPERATIONS[operation];
+            let (label, kind) = known()[operation];
             if counts.calls < MANY_CALLS {
                 continue;
             }
@@ -302,7 +270,7 @@ pub(crate) fn extend(
     analysis
         .insights
         .extend(insights.map(|(_, insight)| insight));
-    let (status, explanation) = if hooks::SUPPORTED {
+    let (status, explanation) = if !known().is_empty() {
         (
             AnalysisStatus::Complete,
             "Calls of I/O functions in the C library, and waits for locks and other threads, \
@@ -377,7 +345,7 @@ fn section_entry(span: u32, function: &Function) -> Value {
         "operations": operations
             .into_iter()
             .map(|(operation, counts)| {
-                let (label, kind) = hooks::OPERATIONS[*operation];
+                let (label, kind) = known()[*operation];
                 json!({
                     "name": label,
                     "kind": kind.name(),

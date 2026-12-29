@@ -7,8 +7,8 @@
 
 use super::{lock, open_root, ActiveRoot, GuardKind, Interval, Slot, SpanDescriptor};
 use super::{ThreadState, ROOT_EVIDENCE_LIMIT};
-use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use crate::host::{Edge, Quiet};
+use std::sync::Arc;
 
 const ROUNDS: usize = 9;
 const CALLS: u64 = 256;
@@ -22,8 +22,9 @@ pub(super) struct CallCost {
     pub(super) outer_ns: u64,
 }
 
+/// Cost of one synchronous call, outside and under a root.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Cost {
+pub struct Cost {
     plain: CallCost,
     /// Under a root, which also records the call's interval.
     observed: CallCost,
@@ -64,27 +65,35 @@ impl From<Cost> for SpanCost {
     }
 }
 
-/// Measures the cost on first use, which takes about a millisecond.
-pub(super) fn estimate() -> Cost {
-    static COST: OnceLock<Cost> = OnceLock::new();
-    *COST.get_or_init(|| {
-        if !crate::config::subtract_overhead() {
-            return Cost::default();
+impl From<SpanCost> for Cost {
+    fn from(cost: SpanCost) -> Self {
+        Self {
+            plain: CallCost {
+                inner_ns: cost.inner_ns,
+                outer_ns: cost.outer_ns,
+            },
+            observed: CallCost {
+                inner_ns: cost.root_inner_ns,
+                outer_ns: cost.root_outer_ns,
+            },
         }
-        Cost {
-            plain: measure(false),
-            observed: measure(true),
-        }
-    })
+    }
+}
+
+/// Measures the cost of a call through `edge`, which takes about a millisecond.
+pub fn measure<E: Edge>(edge: impl Fn() -> E) -> Cost {
+    Cost {
+        plain: measure_calls(edge(), false),
+        observed: measure_calls(edge(), true),
+    }
 }
 
 /// Traces empty calls on a thread state that no snapshot can see.
-fn measure(observed: bool) -> CallCost {
+fn measure_calls<E: Edge>(edge: E, observed: bool) -> CallCost {
     // The calls below carry a chain that is not in the table.
-    #[cfg(feature = "sampler")]
-    let _pause = crate::sampler::Pause::new();
+    let _quiet = Quiet::new();
     static EMPTY: SpanDescriptor = SpanDescriptor::with_id(0);
-    let mut state = ThreadState::with_slot(Arc::new(Slot::new(0, None)), Cost::default());
+    let mut state = ThreadState::with_slot(edge, Arc::new(Slot::new(0, None)), Cost::default());
     // Known chains keep the calls away from the process-wide table.
     state.intern.insert((None, 0), 0);
     state.intern.insert((Some(0), 0), 0);
@@ -111,33 +120,19 @@ fn measure(observed: bool) -> CallCost {
     let (mut inner, mut pair) = (u64::MAX, u64::MAX);
     for _ in 0..ROUNDS {
         let before = state.frames[0].child_ns;
-        let start = Instant::now();
+        let start = state.edge.now();
         for _ in 0..CALLS {
             if let GuardKind::Active(id) = std::hint::black_box(&mut state).enter(&EMPTY, false) {
                 state.finish(id, false);
             }
         }
-        pair = pair.min(start.elapsed().as_nanos() as u64);
+        pair = pair.min(state.edge.now().saturating_sub(start));
         inner = inner.min(state.frames[0].child_ns - before);
     }
-    #[cfg(feature = "sampler")]
-    crate::sampler::set_chain(None);
+    state.edge.set_chain(None);
     let inner_ns = inner / CALLS;
     CallCost {
         inner_ns,
         outer_ns: (pair / CALLS).saturating_sub(inner_ns),
-    }
-}
-
-#[cfg(all(test, feature = "sampler"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn samples_never_carry_the_chain_of_the_measurement() {
-        for observed in [false, true] {
-            measure(observed);
-            assert_eq!(crate::sampler::sampled_chain(), Some(None));
-        }
     }
 }

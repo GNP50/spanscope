@@ -18,7 +18,7 @@ def tree(features):
 disabled = tree("")
 assert disabled[0].startswith("spanscope v") and "features=[]" in disabled[0], disabled
 assert sum(line.startswith("spanscope-macros v") for line in disabled) == 1, disabled
-assert not any(line.startswith(("serde v", "serde_json v", "schemars v"))
+assert not any(line.startswith(("spanscope-core v", "serde v", "serde_json v", "schemars v"))
                for line in disabled), disabled
 assert "features=[enabled]" not in next(line for line in disabled if line.startswith("spanscope-macros v"))
 print("disabled graph: facade + disabled proc macro and its host-only parsing dependencies")
@@ -35,6 +35,14 @@ for feature in ("serialization", "schema", "enabled", "memory", "alloc-tracker",
     assert ("enabled" in macro_features) == collecting, (feature, macro)
     assert ("object-tracking" in macro_features) == tracking, (feature, macro)
     assert ("dataflow" in macro_features) == (feature == "dataflow"), (feature, macro)
+    core = next(line for line in lines if line.startswith("spanscope-core v"))
+    core_features = core.split("features=[", 1)[1].rstrip("]").split(",")
+    assert ("enabled" in core_features) == collecting, (feature, core)
+    if feature != "serialization":
+        assert feature in core_features, (feature, core)
+        # The engine builds by itself, without macros and without the observers.
+        subprocess.run(["cargo", "check", "--locked", "-p", "spanscope-core",
+                        "--features", feature], cwd=ROOT, check=True)
     if feature == "alloc-tracker":
         assert "memory" in facade
     subprocess.run(["cargo", "check", "--locked", "-p", "spanscope", "--no-default-features",
@@ -48,7 +56,7 @@ macro = next(line for line in lines if line.startswith("spanscope-macros v"))
 macro_features = macro.split("features=[", 1)[1].rstrip("]").split(",")
 assert facade == ["memo"], (facade, lines)
 assert macro_features == ["memo"], macro
-assert not any(line.startswith(("serde v", "serde_json v", "schemars v", "flate2 v", "libc v"))
+assert not any(line.startswith(("spanscope-core v", "serde v", "serde_json v", "schemars v", "flate2 v", "libc v"))
                for line in lines), lines
 subprocess.run(["cargo", "check", "--locked", "-p", "spanscope", "--no-default-features",
                 "--features", "memo"], cwd=ROOT, check=True)

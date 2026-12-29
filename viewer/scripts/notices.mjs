@@ -66,7 +66,7 @@ const out = header + sections.join('\n');
 for (const path of [
   resolve(root, '../THIRD-PARTY-NOTICES.md'),
   resolve(root, '../cargo-spanscope/assets/THIRD-PARTY-NOTICES.md'),
-  resolve(root, '../spanscope/assets/THIRD-PARTY-NOTICES.md'),
+  resolve(root, '../spanscope-core/assets/THIRD-PARTY-NOTICES.md'),
 ]) {
   writeFileSync(path, out);
 }

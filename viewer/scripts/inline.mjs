@@ -43,7 +43,7 @@ if (/\b(?:src|href)="(?:\.?\/)?assets\//.test(bundled)) throw new Error('externa
 if (!bundled.includes('__SPANSCOPE_BOOTSTRAP__')) throw new Error('bootstrap slot disappeared');
 const outputs = [
   resolve(root, '../cargo-spanscope/assets/viewer.html'),
-  resolve(root, '../spanscope/assets/viewer.html'),
+  resolve(root, '../spanscope-core/assets/viewer.html'),
 ];
 if (process.argv.includes('--check')) {
   // The WebAssembly embeds the compiler version and local paths of the machine
