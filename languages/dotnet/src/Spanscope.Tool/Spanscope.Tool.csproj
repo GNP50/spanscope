@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PackageId>spanscope-csharp-tool</PackageId>
+    <AssemblyName>spanscope-tool</AssemblyName>
+    <Description>The command `spanscope report`, which makes a report from a profile.</Description>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>spanscope</ToolCommandName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Spanscope/Spanscope.csproj" />
+  </ItemGroup>
+</Project>

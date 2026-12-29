@@ -34,3 +34,21 @@ spanscope.json
 /languages/jvm/java/src/main/resources/
 /conformance/jvm/build/
 /site/examples/jvm/build/
+
+# What `scripts/build_ruby.py` makes.
+/languages/ruby/lib/spanscope/*.so
+/languages/ruby/lib/spanscope/*.dylib
+/languages/ruby/lib/spanscope/*.dll
+/languages/ruby/THIRD-PARTY-NOTICES.md
+
+# What `scripts/build_dotnet.py` and the .NET builds make.
+/languages/dotnet/runtimes/
+/languages/dotnet/weaver/
+/languages/dotnet/**/bin/
+/languages/dotnet/**/obj/
+/languages/dotnet/benchmarks/BenchmarkDotNet.Artifacts/
+/conformance/csharp/bin/
+/conformance/csharp/obj/
+/site/examples/csharp/bin/
+/site/examples/csharp/obj/
+/site/examples/csharp/target/

@@ -16,10 +16,12 @@ import subprocess
 import sys
 import tempfile
 
+import build_dotnet
 import build_go
 import build_javascript
 import build_jvm
 import build_python
+import build_ruby
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "site/examples"
@@ -38,7 +40,8 @@ def has_insight(*kinds):
 
 
 def check_first(profile):
-    assert {"run", "parse"} <= spans(profile), spans(profile)
+    # C# writes the names of methods with a capital letter.
+    assert {"run", "parse"} <= {name.lower() for name in spans(profile)}, spans(profile)
     assert profile["roots"][0]["metrics"], "no metric"
 
 
@@ -120,6 +123,25 @@ def go(path, folder):
     return [program]
 
 
+def ruby(path, _):
+    if not getattr(ruby, "is_ready", False):
+        build_ruby.copy_library("release")
+        ruby.is_ready = True
+    return ["ruby", "-I", ROOT / "languages/ruby/lib", path]
+
+
+def csharp(path, folder):
+    if not getattr(csharp, "is_ready", False):
+        build_dotnet.copy_library("release")
+        build_dotnet.build_weaver()
+        csharp.is_ready = True
+    out = folder / "build"
+    subprocess.run(["dotnet", "build", "-c", "Release", "--nologo", "-v", "quiet",
+                    f"-p:Example={path.stem}", "-o", out], cwd=path.parent, check=True,
+                   stdout=subprocess.DEVNULL)
+    return ["dotnet", out / f"{path.stem}.dll"]
+
+
 def c(path, folder):
     once("cargo", "build", "--release", "--quiet", "--locked", "-p", "spanscope-c")
     program = folder / path.stem
@@ -147,7 +169,7 @@ def kotlin(path, _):
 
 
 # Language: returns the command that runs an example.
-RUNNERS = {"rust": rust, "python": python, "javascript": javascript, "go": go, "java": java,
+RUNNERS = {"csharp": csharp, "ruby": ruby, "rust": rust, "python": python, "javascript": javascript, "go": go, "java": java,
            "kotlin": kotlin, "c": c}
 
 

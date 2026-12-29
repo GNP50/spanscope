@@ -1,0 +1,68 @@
+{
+  "name": "C#",
+  "differences": [
+    {
+      "scenarios": [
+        "async_interleaved"
+      ],
+      "paths": [
+        "profile.chains[].active_ns",
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "An asynchronous method runs inside its caller until its first `await`, so that part is active time of the caller too. Elsewhere a scheduler starts it."
+    },
+    {
+      "scenarios": [
+        "cancelled"
+      ],
+      "paths": [
+        "profile.chains[].poll_count",
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "Nothing stops a method of .NET from outside. It goes on once more, where its `await` throws `OperationCanceledException`."
+    },
+    {
+      "scenarios": [
+        "objects"
+      ],
+      "paths": [
+        "profile.objects.fields*",
+        "profile.objects.sites*",
+        "profile.objects.instances[].calls[].touches",
+        "profile.objects.instances[].history[].lines*"
+      ],
+      "reason": "The package compares an object before and after a call. It cannot count single reads and writes or name their lines."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": "yes",
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": {
+      "state": "no",
+      "note": "The package compares an object before and after a call."
+    },
+    "context": "yes",
+    "automatic": "yes",
+    "memory": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Use dotnet-trace for that."
+    },
+    "io": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    }
+  }
+}

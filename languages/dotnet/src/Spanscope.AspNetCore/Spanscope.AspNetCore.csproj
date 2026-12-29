@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>spanscope-csharp-aspnetcore</PackageId>
+    <RootNamespace>GNP50.Spanscope</RootNamespace>
+    <Description>Each request of an ASP.NET Core application as a run of spanscope.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Spanscope/Spanscope.csproj" />
+  </ItemGroup>
+  <Import Project="../../build/spanscope-csharp.targets" />
+</Project>

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>spanscope-csharp</PackageId>
+    <AssemblyName>Spanscope</AssemblyName>
+    <RootNamespace>GNP50.Spanscope</RootNamespace>
+    <Description>Find out which functions make a program slow, and why.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The generated bindings have no documentation and unused parts. -->
+    <NoWarn>$(NoWarn);CS1591;CS8981;CS1587</NoWarn>
+    <Root>$(MSBuildThisFileDirectory)../../</Root>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Spanscope.Tests" />
+    <InternalsVisibleTo Include="Spanscope.Benchmarks" />
+    <InternalsVisibleTo Include="conformance" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(Root)README.md" Pack="true" PackagePath="/" />
+    <None Include="$(Root)../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Include="$(Root)build/spanscope-csharp.targets" Pack="true" PackagePath="build/;buildTransitive/" />
+    <None Include="$(Root)weaver/**" Pack="true" PackagePath="tools/weaver/" />
+    <None Include="$(Root)weaver-NOTICE.md" Pack="true" PackagePath="tools/weaver/NOTICE.md" />
+    <None Include="$(Root)runtimes/**" Pack="true" PackagePath="runtimes/" />
+    <!-- For projects that reference this one: the library of this machine. A package
+         brings its own through `runtimes`. -->
+    <None Include="$(Root)runtimes/$(NETCoreSdkPortableRuntimeIdentifier)/native/*"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+  </ItemGroup>
+</Project>

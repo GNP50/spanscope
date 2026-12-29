@@ -47,6 +47,23 @@
       "patterns": "Record more runs to"
     }
   },
+  "csharp": {
+    "name": "C#",
+    "trace": "[Trace]",
+    "size": "[Trace(Size = \"items\")]",
+    "memo_probe": "[Trace(MemoProbe = true)]",
+    "memo_probe_result": "[Trace(MemoProbe = true, ProbeResult = true)]",
+    "memo_probe_values": "[Trace(MemoProbe = true, ShowArguments = true)]",
+    "flow": "[Trace(Flow = true)]",
+    "track": "[Trace(Track = [\"item\"])]",
+    "purity": "with the option verify: true of a Memo",
+    "hidden": ["static fields", "captured variables", "objects reached through another reference"],
+    "contention": "starting tasks, locks, the garbage collector, or caches",
+    "overlap": {
+      "wait": "Start them together and await them with Task.WhenAll.",
+      "threads": "Start them with Spanscope.Run and await them together, or use Spanscope.ForEach."
+    }
+  },
   "python": {
     "name": "Python",
     "trace": "@trace",
@@ -114,6 +131,24 @@
     "overlap": {
       "wait": "Give them to an executor from Spanscope.executor, or in Kotlin start them with async inside of coroutineScope.",
       "threads": "Give them to an executor from Spanscope.executor, or in Kotlin start them with async on Dispatchers.Default inside of coroutineScope."
+    }
+  },
+  "ruby": {
+    "name": "Ruby",
+    "trace": "trace",
+    "size": "trace size: ->(items) { items.size }",
+    "memo_probe": "trace memo_probe: true",
+    "memo_probe_result": "memo_probe: { result: true }",
+    "memo_probe_values": "memo_probe: { values: true }",
+    "flow": "trace flow: true",
+    "track": "trace track: [:arg]",
+    "purity": "with memo verify: true",
+    "hidden": ["global and class variables", "instance variables", "objects reached through another reference"],
+    "contention": "starting the work, locks, or the interpreter",
+    "overlap": {
+      "wait": "Start them together with Spanscope.gather inside of a fiber scheduler, or in Spanscope::Thread objects.",
+      "threads": "Start them in Spanscope::Thread objects, and join these before you use their results.",
+      "waits": "Only one thread runs Ruby code at a time: threads and fibers overlap calls that wait, while calls that compute need processes or Ractors, which copy their data."
     }
   }
 }

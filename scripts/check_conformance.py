@@ -20,10 +20,12 @@ import subprocess
 import sys
 import tempfile
 
+import build_dotnet
 import build_go
 import build_javascript
 import build_jvm
 import build_python
+import build_ruby
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "conformance"
@@ -91,12 +93,39 @@ def kotlin(_):
     return [*jvm_programs(), "conformance.KotlinScenariosKt"]
 
 
+@functools.lru_cache
+def ruby_library():
+    build_ruby.copy_library("release")
+
+
+def ruby(_):
+    """The package from the source tree, with a library that was just built."""
+    ruby_library()
+    return ["ruby", "-I", str(ROOT / "languages/ruby/lib"), str(FOLDER / "ruby/scenarios.rb")]
+
+
+@functools.lru_cache
+def csharp_program():
+    build_dotnet.copy_library("release")
+    build_dotnet.build_weaver()
+    out = ROOT / "target/conformance/csharp"
+    subprocess.run(["dotnet", "build", "-c", "Release", "--nologo", "-v", "quiet", "-o", out,
+                    FOLDER / "csharp"], check=True)
+    return ["dotnet", str(out / "conformance.dll")]
+
+
+def csharp(_):
+    return csharp_program()
+
+
 # Both write the same package name into the profile, and get the same advice.
 TEXTS["kotlin"] = TEXTS["java"]
 
 # Language: the command that plays a scenario, whose name is appended.
 PROGRAMS = {
+    "ruby": ruby,
     "rust": rust,
+    "csharp": csharp,
     "python": python,
     "javascript": javascript,
     "go": go,

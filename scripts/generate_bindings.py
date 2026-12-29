@@ -53,8 +53,25 @@ def go(library, out):
     run(tool, "--library", library, "--out-dir", out)
 
 
+def csharp(library, out):
+    """`uniffi-bindgen-cs` is not in the registry: cargo compiles its tag for UniFFI 0.31 once."""
+    tools = ROOT / "target/tools"
+    tool = tools / "bin" / ("uniffi-bindgen-cs" + (".exe" if platform.system() == "Windows" else ""))
+    if not tool.exists():
+        run("cargo", "install", "--quiet", "uniffi-bindgen-cs", "--locked", "--root", tools,
+            "--git", "https://github.com/NordSecurity/uniffi-bindgen-cs",
+            "--tag", "v0.11.1+v0.31.0")
+    run(tool, "--library", library, "--out-dir", out, "--no-format")
+
+
 # Language: what generates it, and the files to keep with their place in the repository.
 LANGUAGES = {
+    "ruby": (official("ruby"), {
+        "spanscope_ffi.rb": "languages/ruby/lib/spanscope/ffi.rb",
+    }),
+    "csharp": (csharp, {
+        "spanscope_ffi.cs": "languages/dotnet/src/Spanscope/Ffi.g.cs",
+    }),
     "python": (official("python"), {
         "spanscope_ffi.py": "languages/python/src/spanscope/_ffi.py",
     }),

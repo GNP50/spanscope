@@ -1,2 +1,6 @@
 [bindings.kotlin]
 package_name = "io.github.gnp50.spanscope.ffi"
+
+[bindings.ruby]
+# The gem carries its library next to the generated code.
+cdylib_path = 'File.join(__dir__, "#{FFI::Platform::LIBPREFIX}spanscope_ffi.#{FFI::Platform::LIBSUFFIX}")'
