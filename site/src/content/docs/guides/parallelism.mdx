@@ -118,6 +118,21 @@ A call that waits for tasks says so with `Spanscope.join()`, as
 [the Swift page](/spanscope/languages/swift/) shows.
 
 </TabItem>
+<TabItem label="C">
+
+C tells no library what a function reads, so name everything with its address and length:
+
+```c
+SPANSCOPE_READS(SPANSCOPE_DATA("rows", rows, count * sizeof *rows),
+                SPANSCOPE_DATA("state", state, sizeof *state));
+/* ... */
+SPANSCOPE_WRITES(SPANSCOPE_DATA("state", state, sizeof *state),
+                 SPANSCOPE_RETURNED(&total, sizeof total));
+```
+
+A call that waited for another thread says so with `spanscope_context_join(context)`.
+
+</TabItem>
 </Tabs>
 
 ## What the report says

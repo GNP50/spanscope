@@ -96,7 +96,8 @@ caches.
 <TabItem label="C">
 
 Compile with `-DSPANSCOPE_DISABLED`. The macros then expand to nothing, and you do not need
-the library.
+the library. Without a new build, set `SPANSCOPE_ENABLED=0`: nothing is recorded. A cache still
+works with the variable, and misses every lookup when compiled with `-DSPANSCOPE_DISABLED`.
 
 </TabItem>
 </Tabs>

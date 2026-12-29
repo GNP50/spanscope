@@ -24,6 +24,6 @@ which every change is checked against, so you can read profiles with your own to
 - `meta.capture.dropped_records` counts what was lost. `snapshot_complete` says whether calls
   were still open on other threads.
 - `meta.runtime` names the language and says in `parallelism` what can run at the same time
-  there. It is missing in profiles of Rust and C programs.
+  there. It is missing in profiles of Rust programs.
 - Evidence of a run is `complete` only when nothing was lost and every piece of work that ran
   elsewhere has a declared wait. Otherwise it is `partial` or `truncated`.

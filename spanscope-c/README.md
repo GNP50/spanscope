@@ -49,11 +49,92 @@ cargo run -p cargo-spanscope -- profile.json --output report
 | `SPANSCOPE_ATTACH(context)` | Continue the caller's position on another thread, with `spanscope_context_capture()` in the parent. |
 
 With `-DSPANSCOPE_DISABLED` the macros compile to nothing and the library is not needed.
+`SPANSCOPE_ENABLED=0` turns recording off without a new build.
 [`examples/pipeline.c`](examples/pipeline.c) uses all of this, with worker threads.
 
 The profile is written at normal exit. `spanscope_init("profile.json")` chooses the path from
 code when called before the first event, and `spanscope_flush()` writes at once and reports
 errors.
+
+## Declare what C cannot see
+
+C cannot read the arguments or the fields of anything by itself. Say what they are, in the body of
+the function that opened the span, and the report has the same views as for other languages.
+
+```c
+static double price(const char *country, int kilograms) {
+    SPANSCOPE_SPAN("price");
+    SPANSCOPE_SIZE(kilograms);                  /* growth with the input */
+    SPANSCOPE_PROBE_CHECK();                    /* repeated arguments, results compared */
+    SPANSCOPE_PROBE_ARG(country, strlen(country));
+    SPANSCOPE_PROBE_ARG(&kilograms, sizeof kilograms);
+    double result = /* ... */;
+    SPANSCOPE_PROBE_RETURN(&result, sizeof result);
+    return result;
+}
+
+static void scale(double *totals, size_t count) {
+    SPANSCOPE_SPAN("scale");
+    SPANSCOPE_READS(SPANSCOPE_DATA("totals", totals, count * sizeof *totals));
+    /* ... */
+    SPANSCOPE_WRITES(SPANSCOPE_DATA("totals", totals, count * sizeof *totals));
+}
+```
+
+| Macro or function | Use |
+| --- | --- |
+| `SPANSCOPE_SIZE(n)` | Size of the input of this call. |
+| `SPANSCOPE_PROBE_ARG(data, len)` | One argument, at the start, in the same order in every call. |
+| `SPANSCOPE_PROBE_CHECK()`, `SPANSCOPE_PROBE_RETURN(data, len)` | Compare the results too. A call that declares no result counts as not compared. |
+| `SPANSCOPE_READS(…)`, `SPANSCOPE_WRITES(…)`, `SPANSCOPE_WRITES_NOTHING()` | Data of the call, each once: reads before any other measured call, writes at the end, also when nothing is written. A call that leaves earlier is only partly known. |
+| `SPANSCOPE_DATA(name, ptr, len)` | Memory that other calls can reach; its address counts. |
+| `SPANSCOPE_VALUE(name, ptr, len)`, `SPANSCOPE_RETURNED(ptr, len)` | A copy, such as a number passed by value, and what is returned by value. |
+| `SPANSCOPE_TRACK(type, describe, object)` | Compare an object before and after the block (GCC and Clang), or `spanscope_track_begin` and `spanscope_track_end`. |
+| `spanscope_context_join(context)` | This thread waited here for the work that attached the context. |
+
+A function of yours lists the fields of a tracked object:
+
+```c
+static void describe_cart(const void *object, spanscope_state *state) {
+    const cart *seen = object;
+    spanscope_state_id(state, seen->number);    /* without it, the address */
+    spanscope_state_field(state, "total", &seen->total, sizeof seen->total);
+}
+```
+
+**Rules for the memory.**
+
+- Declared bytes are read at once and not kept. They must be initialized: declare the fields of a
+  struct one by one, because the padding between them has no value, and declare what a pointer
+  points to, not the pointer.
+- A tracked object is the one exception: it must stay alive until the end of the block or
+  `spanscope_track_end`, when `describe` reads it again. Its fields may move, for example by
+  `realloc`. Do not track an object in the function that frees it.
+- `describe` must return normally, without `longjmp` or a C++ exception.
+
+In C++, `spanscope::probe_arg(x)` and `spanscope::probe_return(x)` take numbers, enums,
+`std::string`, and `std::vector` of numbers, and `spanscope::data("name", vector)` builds a value for
+`SPANSCOPE_READS`.
+
+## Cache
+
+```c
+static int square(int value) {
+    static spanscope_cache cache = SPANSCOPE_CACHE("square", sizeof(int), 1000);
+    int result;
+    if (spanscope_cache_get(&cache, &value, sizeof value, &result)) return result;
+    result = value * value;
+    spanscope_cache_put(&cache, &value, sizeof value, &result);
+    return result;
+}
+```
+
+The arguments of `SPANSCOPE_CACHE` are the name, the size of every value, and the limit of entries
+(0: none). The key is every byte you give: put into it everything that the result depends on. The
+value is copied, so it must not hold pointers to memory that can be freed. A full cache keeps what
+it has; set the field `clear_on_full` to empty it instead. A cache changes what the program does,
+so it works with and without recording; with `-DSPANSCOPE_DISABLED` every lookup misses, and in a
+child created by `fork` too.
 
 ## Every function
 
@@ -95,7 +176,10 @@ The Cargo features `ml` and `viewer` enable those of the runtime.
 
 ## Limits
 
-- Not available from C: heap tracking, object tracking, memoization and async spans.
+- Not available from C: heap tracking, async spans, tags, and the count of single reads and writes
+  of fields. Repeated arguments, caches, data, and objects use only what the program declares.
+- The threads of the report are called `main` and, on Linux and macOS, what the program named them
+  with `pthread_setname_np`.
 - A process that ends with `_exit`, `abort` or a signal writes no profile. Threads still
   inside a call at exit lose that call, which `snapshot_complete` reports.
 - Children created by `fork` are not recorded and never write the profile. That includes a

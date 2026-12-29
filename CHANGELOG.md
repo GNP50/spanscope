@@ -11,7 +11,8 @@ The first release. Nothing has been published yet.
 
 - `#[trace]`, `span!`, metrics, memoization, object and data tracking, memory, I/O, and sampling.
 - The command `cargo spanscope` and the self-contained HTML report.
-- The C interface `spanscope-c`, with macros and `-finstrument-functions`.
+- The C interface `spanscope-c`, with macros and `-finstrument-functions`. What C cannot see, the
+  program declares: input sizes, arguments, data, and objects. It has a cache keyed by bytes.
 - The engine is the crate `spanscope-core`, which every language shares.
 
 ### Other languages

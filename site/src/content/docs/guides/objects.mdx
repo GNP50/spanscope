@@ -95,6 +95,15 @@ type says which stored property names an object; without it an object is recogni
 address. Single reads and writes are not counted.
 
 </TabItem>
+<TabItem label="C">
+
+C cannot read the fields of a struct, so a function of yours lists them, with
+`spanscope_state_field` and, for the identity, `spanscope_state_id`.
+`SPANSCOPE_TRACK("Cart", describe_cart, cart)` in the body of the function compares what it lists
+at this point and at the end of the block. The object must live that long. Single reads and writes
+are not counted.
+
+</TabItem>
 </Tabs>
 
 Changes made in a function that watches nothing are noticed at the next call that does, but

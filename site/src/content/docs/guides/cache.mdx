@@ -223,6 +223,26 @@ get the same result. A thrown error is not stored. `etas.stats` and `etas.clear(
 a profile too.
 
 </TabItem>
+<TabItem label="C">
+
+```c
+static spanscope_cache etas = SPANSCOPE_CACHE("eta", sizeof(double), 32);
+
+double eta(double length, double frequency) {
+    double key[] = {length, frequency}, result;
+    if (spanscope_cache_get(&etas, key, sizeof key, &result)) return result;
+    result = solve(length, frequency);
+    spanscope_cache_put(&etas, key, sizeof key, &result);
+    return result;
+}
+```
+
+The key is the bytes that you give, so put into it everything that the result depends on, without
+the padding of a struct. Every value has the same size and is copied: it must not hold pointers to
+memory that can be freed. The limit counts entries (0: none); a full cache keeps what it has, or
+empties with the field `clear_on_full`. There is no `toggle`, `verify`, or limit in bytes.
+
+</TabItem>
 </Tabs>
 
 The profile counts hits, misses, and what was dropped, and every run gets the attribute
