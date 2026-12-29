@@ -21,6 +21,8 @@ internal static class Calibration
             }
             long inner = long.MaxValue, outer = long.MaxValue;
             long begin = Clock.Now();
+            // Most calls are inside another one, and then counting what they allocate costs more.
+            long around = Tracer.Enter(local, (uint)site, false, out int outside);
             while (Clock.Now() - begin < Time)
             {
                 local.Recorder.Forget();
@@ -35,6 +37,7 @@ internal static class Calibration
                 inner = Math.Min(inner, inside / Calls);
                 outer = Math.Min(outer, (total - inside) / Calls);
             }
+            Tracer.Exit(local, around, outside, false);
             Engine.Calibrate(inner, Math.Max(outer, 0));
         }
         finally

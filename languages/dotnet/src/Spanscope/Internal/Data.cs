@@ -25,6 +25,7 @@ internal sealed class Data
 
     public static void Arguments(long call, Data data, object?[] values, bool isShown)
     {
+        using var held = Allocations.Hold(Local.Current);
         long start = Clock.Now();
         data._isProbed = true;
         Encoder? encoder = Encoder.Arguments(values);
@@ -59,6 +60,7 @@ internal sealed class Data
 
     public void Flow(long call, List<Datum> data)
     {
+        using var held = Allocations.Hold(Local.Current);
         long start = Clock.Now();
         _written ??= [];
         int left = 0;
@@ -82,6 +84,7 @@ internal sealed class Data
 
     public void Track(long call, object value)
     {
+        using var held = Allocations.Hold(Local.Current);
         long start = Clock.Now();
         (_tracked ??= []).Add(value);
         Tracked(call, 0, value);
@@ -96,6 +99,7 @@ internal sealed class Data
 
     public void End(long call, bool isFailed)
     {
+        using var held = Allocations.Hold(Local.Current);
         long start = Clock.Now();
         bool isKept = _hasResult && !isFailed;
         if (_isProbed && isKept && Encoder.Encode(_result) is { } encoder)
@@ -156,6 +160,7 @@ internal sealed class Data
 
     public static void Text(long call, int kind, uint site, string text)
     {
+        using var held = Allocations.Hold(Local.Current);
         Recorder recorder = Local.Current.Recorder;
         byte[] content = Encoding.UTF8.GetBytes(text);
         using (recorder.Gate.Enter())
@@ -166,6 +171,7 @@ internal sealed class Data
 
     public static void Event(long call, int kind, uint site, long value)
     {
+        using var held = Allocations.Hold(Local.Current);
         Recorder recorder = Local.Current.Recorder;
         using (recorder.Gate.Enter())
         {

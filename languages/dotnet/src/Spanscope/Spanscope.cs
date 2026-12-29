@@ -33,6 +33,7 @@ public static class Spanscope
         {
             return default;
         }
+        using var held = Allocations.Hold(Local.Current);
         long site = SiteOf(name, tags, file, line);
         if (site < 0)
         {
@@ -51,6 +52,7 @@ public static class Spanscope
         {
             return default;
         }
+        using var held = Allocations.Hold(Local.Current);
         long site = SiteOf(name, tags, file, line);
         if (site < 0)
         {
@@ -95,6 +97,7 @@ public static class Spanscope
     /// <summary>Adds a number to the open runs.</summary>
     public static void Metric(string name, double value)
     {
+        using var held = Allocations.Hold(Local.Current);
         if (Target(out long call) && Collector.Name(name) is >= 0 and var id)
         {
             Data.Event(call, Wire.KindMetric, (uint)id, BitConverter.DoubleToInt64Bits(value));
@@ -104,6 +107,7 @@ public static class Spanscope
     /// <summary>Adds a text to the open runs.</summary>
     public static void Attribute(string name, string value)
     {
+        using var held = Allocations.Hold(Local.Current);
         if (Target(out long call) && Collector.Name(name) is >= 0 and var id)
         {
             Data.Text(call, Wire.KindAttribute, (uint)id, value ?? "");

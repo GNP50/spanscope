@@ -391,6 +391,7 @@ internal sealed class Weaving
         {
             values = new VariableDefinition(_module.ImportReference(new ArrayType(_module.TypeSystem.Object)));
             body.Variables.Add(values);
+            prefix.Add(il.Create(OpCodes.Call, Hook("Hold")));
             prefix.Add(il.Create(OpCodes.Ldc_I4, method.Parameters.Count + 1));
             prefix.Add(il.Create(OpCodes.Newarr, _module.TypeSystem.Object));
             prefix.Add(il.Create(OpCodes.Stloc, values));
@@ -419,11 +420,21 @@ internal sealed class Weaving
         prefix.Add(il.Create(OpCodes.Ldsfld, place));
         prefix.Add(values == null ? il.Create(OpCodes.Ldnull) : il.Create(OpCodes.Ldloc, values));
         prefix.Add(il.Create(OpCodes.Call, Hook(isAsync ? "EnterAsync" : "Enter")));
+        if (values != null)
+        {
+            prefix.Add(il.Create(OpCodes.Call, Hook("Release")));
+        }
 
         Instruction first = body.Instructions[0];
         var after = new List<Instruction>(again);
-        if (!isAsync && mark != null && NeedsResult(mark) && result != null && !method.ReturnType.IsByReference
-            && !IsByRefLike(method.ReturnType))
+        bool hasResult = !isAsync && mark != null && NeedsResult(mark) && result != null
+            && !method.ReturnType.IsByReference && !IsByRefLike(method.ReturnType);
+        bool isBoxing = again.Count > 0 || hasResult;
+        if (isBoxing)
+        {
+            after.Insert(0, il.Create(OpCodes.Call, Hook("Hold")));
+        }
+        if (hasResult)
         {
             after.Add(il.Create(OpCodes.Ldloca, scope));
             after.Add(il.Create(OpCodes.Ldloc, result));
@@ -432,6 +443,10 @@ internal sealed class Weaving
                 after.Add(il.Create(OpCodes.Box, method.ReturnType));
             }
             after.Add(il.Create(OpCodes.Call, Hook("Result")));
+        }
+        if (isBoxing)
+        {
+            after.Add(il.Create(OpCodes.Call, Hook("Release")));
         }
         Instruction end = result == null ? il.Create(OpCodes.Ret) : il.Create(OpCodes.Ldloc, result);
         after.Add(il.Create(OpCodes.Leave, end));
@@ -469,15 +484,26 @@ internal sealed class Weaving
         il.Append(il.Create(OpCodes.Rethrow));
         Instruction finallyStart = il.Create(OpCodes.Ldloca, scope);
         il.Append(finallyStart);
+        // A task that is a value is boxed to hand it over.
+        bool isBoxedTask = isAsync && result != null
+            && (method.ReturnType.IsValueType || method.ReturnType.IsGenericParameter);
+        if (isBoxedTask)
+        {
+            il.Append(il.Create(OpCodes.Call, Hook("Hold")));
+        }
         if (isAsync)
         {
             il.Append(result == null ? il.Create(OpCodes.Ldnull) : il.Create(OpCodes.Ldloc, result));
-            if (result != null && (method.ReturnType.IsValueType || method.ReturnType.IsGenericParameter))
+            if (isBoxedTask)
             {
                 il.Append(il.Create(OpCodes.Box, method.ReturnType));
             }
         }
         il.Append(il.Create(OpCodes.Call, Hook(isAsync ? "ExitAsync" : "Exit")));
+        if (isBoxedTask)
+        {
+            il.Append(il.Create(OpCodes.Call, Hook("Release")));
+        }
         il.Append(il.Create(OpCodes.Endfinally));
         il.Append(end);
         if (result != null)

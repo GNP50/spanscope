@@ -61,14 +61,18 @@ public sealed class Memo<T>(string name, int maxEntries = int.MaxValue, long max
             Tell("bypass");
             return work();
         }
-        Encoder encoder = Encoder.Arguments(key) ?? throw new ArgumentException(
-            $"{name}: a part of the key cannot be compared by its content. Name only what the result depends on");
-        byte[] known = encoder.Bytes.ToArray();
+        byte[] known;
         bool isFound;
         (T Result, long Size) found;
-        lock (_results)
+        using (Allocations.Hold(Local.Current))
         {
-            isFound = _results.TryGetValue(known, out found);
+            Encoder encoder = Encoder.Arguments(key) ?? throw new ArgumentException(
+                $"{name}: a part of the key cannot be compared by its content. Name only what the result depends on");
+            known = encoder.Bytes.ToArray();
+            lock (_results)
+            {
+                isFound = _results.TryGetValue(known, out found);
+            }
         }
         if (isFound)
         {
@@ -88,6 +92,7 @@ public sealed class Memo<T>(string name, int maxEntries = int.MaxValue, long max
 
     private void Verify(T stored, T again)
     {
+        using var held = Allocations.Hold(Local.Current);
         Encoder? first = Encoder.Encode(stored);
         bool isSame = first == null || Encoder.Encode(again) is not { } second
             ? Equals(stored, again)
@@ -101,6 +106,7 @@ public sealed class Memo<T>(string name, int maxEntries = int.MaxValue, long max
 
     private T Store(byte[] key, T result)
     {
+        using var held = Allocations.Hold(Local.Current);
         long size = 0;
         if (maxBytes != long.MaxValue)
         {
@@ -148,7 +154,12 @@ public sealed class Memo<T>(string name, int maxEntries = int.MaxValue, long max
 
     private void Report(int operation, long amount)
     {
-        if (Collector.IsReady() && Collector.Name(name) is >= 0 and var id)
+        if (!Collector.IsReady())
+        {
+            return;
+        }
+        using var held = Allocations.Hold(Local.Current);
+        if (Collector.Name(name) is >= 0 and var id)
         {
             // Caches belong to no call: the number of the call says what happened.
             Data.Event(operation, Wire.KindMemo, (uint)id, amount);
@@ -156,7 +167,11 @@ public sealed class Memo<T>(string name, int maxEntries = int.MaxValue, long max
     }
 
     /// <summary>Tells the run whether it needed the function.</summary>
-    private void Tell(string what) => Spanscope.Attribute("memo." + name, what);
+    private void Tell(string what)
+    {
+        using var held = Allocations.Hold(Local.Current);
+        Spanscope.Attribute("memo." + name, what);
+    }
 
     /// <summary>What happened until now.</summary>
     public MemoStats Stats()

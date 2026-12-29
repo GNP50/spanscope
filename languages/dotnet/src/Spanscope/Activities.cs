@@ -40,6 +40,7 @@ public static class ActivityBridge
             return;
         }
         Local local = Local.Current;
+        using var held = Allocations.Hold(local);
         long site = Spanscope.SiteOf(activity.OperationName, ["activity"], activity.Source.Name, 0);
         if (site < 0)
         {
@@ -53,6 +54,7 @@ public static class ActivityBridge
 
     private static void Stopped(Activity activity)
     {
+        using var held = Allocations.Hold(Local.Current);
         if (activity.GetCustomProperty(Property) is Open open)
         {
             Tracer.EndBlock(Local.Current, open.Frame, activity.Status == ActivityStatusCode.Error);

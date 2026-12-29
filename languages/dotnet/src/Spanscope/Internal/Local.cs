@@ -18,6 +18,10 @@ internal sealed class Local
     public int Depth;
     /// <summary>Handed from a woven asynchronous function to its first step.</summary>
     public AsyncFrame? Pending;
+    /// <summary>Fields of <see cref="Allocations"/>.</summary>
+    public long Counted;
+    public int Holds;
+    public bool HasCounted;
     private readonly WeakReference<Thread>? _thread;
 
     private Local(Recorder recorder, Thread? thread)

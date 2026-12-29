@@ -47,6 +47,7 @@ public ref struct Block
     /// </summary>
     public readonly Block Arguments(params object?[] values)
     {
+        using var held = Allocations.Hold(Local.Current);
         if (Data is { } data)
         {
             Internal.Data.Arguments(_id, data, values, false);
@@ -65,6 +66,7 @@ public ref struct Block
 
     private readonly Block Flow(Datum datum)
     {
+        using var held = Allocations.Hold(Local.Current);
         Data?.Flow(_id, new List<Datum> { datum });
         return this;
     }
@@ -72,6 +74,7 @@ public ref struct Block
     /// <summary>Records whether the block changes this object, and which fields.</summary>
     public readonly Block Track(object value)
     {
+        using var held = Allocations.Hold(Local.Current);
         if (value != null)
         {
             Data?.Track(_id, value);
@@ -82,6 +85,7 @@ public ref struct Block
     /// <summary>Returns its argument, which is the result of the block.</summary>
     public readonly T Result<T>(T value)
     {
+        using var held = Allocations.Hold(Local.Current);
         Data?.Result(value);
         return value;
     }

@@ -24,6 +24,7 @@ public sealed class Handoff
             return default;
         }
         Local local = Local.Current;
+        using var held = Allocations.Hold(local);
         long attachment = Tracer.Attach(local, _fork, 0);
         Origin? before = Tracer.Context.Value;
         Tracer.Context.Value = _fork;
@@ -117,6 +118,7 @@ public ref struct AttachScope
     /// <summary>Ends it.</summary>
     public readonly void Dispose()
     {
+        using var held = Allocations.Hold(Local.Current);
         if (_local == null)
         {
             return;
@@ -149,6 +151,7 @@ public class Work
 
     internal static Work Start(Func<Handoff, Task> start)
     {
+        using var held = Allocations.Hold(Local.Current);
         Handoff handoff = Spanscope.Propagate();
         return new Work(handoff, start(handoff));
     }
@@ -206,6 +209,7 @@ public sealed class Work<T> : Work
 
     internal static Work<T> Start(Func<Handoff, Task<T>> start)
     {
+        using var held = Allocations.Hold(Local.Current);
         Handoff handoff = Announce();
         return new Work<T>(handoff, start(handoff));
     }

@@ -79,6 +79,7 @@ internal static class Tracer
             return null;
         }
         Local local = Local.Current;
+        using var held = Allocations.Hold(local);
         Caller caller = Resolve(local);
         if (caller.Id == 0 || caller.Fork != null || caller.Elsewhere != null)
         {
@@ -106,6 +107,7 @@ internal static class Tracer
 
     public static long Attach(Local local, Fork fork, int flags)
     {
+        using var held = Allocations.Hold(local);
         KnowStart(local, fork);
         lock (fork)
         {
@@ -138,6 +140,7 @@ internal static class Tracer
 
     public static void Detach(Local local, Fork fork, long attachment)
     {
+        using var held = Allocations.Hold(local);
         Recorder recorder = local.Recorder;
         long generation;
         using (recorder.Gate.Enter())
@@ -151,6 +154,8 @@ internal static class Tracer
     /// <summary>The call that announced the work has waited for it.</summary>
     public static void Join(Fork fork)
     {
+        Local local = Local.Current;
+        using var held = Allocations.Hold(local);
         lock (fork)
         {
             if (fork.IsReleased || fork.Attached > 0)
@@ -159,7 +164,6 @@ internal static class Tracer
             }
             fork.IsReleased = true;
         }
-        Local local = Local.Current;
         if (fork.End != null && fork.End != local.Recorder)
         {
             fork.End.Deliver(fork.EndGeneration);
@@ -174,6 +178,8 @@ internal static class Tracer
 
     public static void Release(Fork fork)
     {
+        Local local = Local.Current;
+        using var held = Allocations.Hold(local);
         lock (fork)
         {
             if (fork.IsReleased || fork.Attached > 0)
@@ -182,7 +188,6 @@ internal static class Tracer
             }
             fork.IsReleased = true;
         }
-        Local local = Local.Current;
         using (local.Recorder.Gate.Enter())
         {
             Put(local, Wire.KindRelease, 0, fork.Id, 0);
@@ -194,6 +199,7 @@ internal static class Tracer
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static long Enter(Local local, uint site, bool isRoot, out int depth)
     {
+        using var held = Allocations.Hold(local);
         Caller caller = local.Depth > 0 && local.Stack[local.Depth - 1].Id != 0
             ? new Caller(local.Stack[local.Depth - 1].Id, null, null, null)
             : Resolve(local);
@@ -229,6 +235,7 @@ internal static class Tracer
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Exit(Local local, long id, int depth, bool isFailed)
     {
+        using var held = Allocations.Hold(local);
         if (depth >= local.Depth || local.Stack[depth].Id != id)
         {
             return;
@@ -265,6 +272,7 @@ internal static class Tracer
     /// <summary>Begins a call that runs from here on this thread.</summary>
     public static AsyncFrame Begin(Local local, uint site, bool isRoot, bool isSpawned)
     {
+        using var held = Allocations.Hold(local);
         Caller caller = Resolve(local);
         var frame = new AsyncFrame
         {
@@ -326,6 +334,7 @@ internal static class Tracer
     /// <summary>The function goes on, on this thread. False when it already runs.</summary>
     public static bool Resume(Local local, AsyncFrame frame)
     {
+        using var held = Allocations.Hold(local);
         lock (frame)
         {
             if (frame.IsRunning || frame.HasEnded)
@@ -386,6 +395,7 @@ internal static class Tracer
 
     public static void Suspend(Local local, AsyncFrame frame)
     {
+        using var held = Allocations.Hold(local);
         int depth = local.Depth - 1;
         while (depth >= 0 && local.Stack[depth].Frame != frame)
         {
@@ -423,6 +433,7 @@ internal static class Tracer
     /// <summary>Ends a function, on the thread where it runs now.</summary>
     public static void End(Local local, AsyncFrame frame, bool isFailed)
     {
+        using var held = Allocations.Hold(local);
         if (frame.HasEnded)
         {
             return;
@@ -534,6 +545,7 @@ internal static class Tracer
 
     public static AsyncFrame BeginBlock(Local local, uint site, bool isRoot, bool isDetached = false)
     {
+        using var held = Allocations.Hold(local);
         AsyncFrame? function = isDetached ? null : Function(local);
         Caller caller = Resolve(local);
         var block = new AsyncFrame
@@ -571,6 +583,7 @@ internal static class Tracer
 
     public static void EndBlock(Local local, AsyncFrame block, bool isFailed)
     {
+        using var held = Allocations.Hold(local);
         if (block.HasEnded)
         {
             return;

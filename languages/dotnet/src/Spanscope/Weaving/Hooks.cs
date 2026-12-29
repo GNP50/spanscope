@@ -235,16 +235,49 @@ public static class Hooks
     /// <summary>Shared by the helpers that run outside of every measured function.</summary>
     private static readonly AsyncFrame Outside = new() { HasEnded = true };
 
+    /// <summary>Before the code makes what it hands over, which is no work of the program.</summary>
+    public static void Hold()
+    {
+        if (Collector.IsReady())
+        {
+            Allocations.Hold(Local.Current);
+        }
+    }
+
+    /// <summary>After it has been handed over.</summary>
+    public static void Release()
+    {
+        if (Local.Existing is { } local)
+        {
+            Allocations.Release(local);
+        }
+    }
+
     // Functions that return without stopping.
 
     /// <summary>A call begins.</summary>
     public static void Enter(ref Scope scope, Place place, object?[]? values)
+    {
+        try
+        {
+            EnterHeld(ref scope, place, values);
+        }
+        catch when (values != null)
+        {
+            // A mark is wrong: the changed code will not get to release its hold.
+            Release();
+            throw;
+        }
+    }
+
+    private static void EnterHeld(ref Scope scope, Place place, object?[]? values)
     {
         if (!Collector.IsReady() || place.Site is not (>= 0 and var site))
         {
             return;
         }
         Local local = Local.Current;
+using var held = Allocations.Hold(local);
         Declared options = place.Options;
         scope.Local = local;
         scope.Id = Tracer.Enter(local, (uint)site, options.Mark?.Root == true, out scope.Depth);
@@ -298,11 +331,26 @@ public static class Hooks
     /// <summary>An asynchronous call begins, and runs until it first waits.</summary>
     public static void EnterAsync(ref Scope scope, Place place, object?[]? values)
     {
+        try
+        {
+            EnterAsyncHeld(ref scope, place, values);
+        }
+        catch when (values != null)
+        {
+            // A mark is wrong: the changed code will not get to release its hold.
+            Release();
+            throw;
+        }
+    }
+
+    private static void EnterAsyncHeld(ref Scope scope, Place place, object?[]? values)
+    {
         if (!Collector.IsReady() || place.Site is not (>= 0 and var site))
         {
             return;
         }
         Local local = Local.Current;
+using var held = Allocations.Hold(local);
         Declared options = place.Options;
         scope.Local = local;
         scope.Before = Tracer.Context.Value;
@@ -326,6 +374,7 @@ public static class Hooks
             return;
         }
         Local local = Local.Current;
+using var held = Allocations.Hold(local);
         Tracer.Context.Value = (Origin?)scope.Before;
         bool isUnwoven = local.Pending == frame;
         local.Pending = null;
@@ -376,6 +425,7 @@ public static class Hooks
             return;
         }
         Local local = Local.Current;
+using var held = Allocations.Hold(local);
         if (host == null)
         {
             if (local.Pending is { } pending)
@@ -409,6 +459,7 @@ public static class Hooks
                 return;
             }
             // The call begins with its first element, below whoever asks for it.
+            using var held = Allocations.Hold(Local.Current);
             host = Tracer.Begin(Local.Current, (uint)site, place.Options.Mark?.Root == true, isAsync);
             return;
         }
@@ -442,6 +493,7 @@ public static class Hooks
             return;
         }
         Local local = Local.Current;
+using var held = Allocations.Hold(local);
         if (frame.HasBorrowed)
         {
             frame.HasBorrowed = false;
