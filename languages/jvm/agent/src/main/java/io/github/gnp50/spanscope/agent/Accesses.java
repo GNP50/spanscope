@@ -242,7 +242,10 @@ final class Accesses {
             take(marks, call, frame, count - 1);
             return;
         }
-        if (receiver != null) {
+        // A `for` over a collection reads it.
+        if (receiver != null && call.name.equals("iterator") && count == 0) {
+            marks.use(call, receiver);
+        } else if (receiver != null) {
             marks.call(call, receiver);
         }
         take(marks, call, frame, count);

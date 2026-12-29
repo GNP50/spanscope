@@ -317,7 +317,7 @@ class AgentTest {
                 "compound total write x1",
                 "nested price write x1",
                 "paths big read x1", "paths counts read x1", "paths counts[*] read x1",
-                "paths grid[*][*] write x1", "paths item.price read x1", "paths items call x1",
+                "paths grid[*][*] write x1", "paths item.price read x1", "paths items call x1", "paths items read x1",
                 "paths total read x3",
                 "run own read x1", "run own write x1"), found, outcome.output);
         assertFalse(outcome.output.contains("spanscope:"), outcome.output);

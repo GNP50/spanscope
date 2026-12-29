@@ -60,6 +60,9 @@ public final class Accessing {
         sink = order.counts.length + order.counts[1];
         order.items.get(0).price = 5;
         order.grid[0][1] = order.big;
+        for (Item one : order.items) {
+            sink += one.price;
+        }
         for (int at = 0; at < 3; at++) {
             sink += order.total;
         }
