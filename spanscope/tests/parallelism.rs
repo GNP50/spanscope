@@ -10,6 +10,11 @@ use std::time::{Duration, Instant};
 
 const RUNS: usize = 12;
 
+/// Microseconds of work where a test expects a suggestion. A busy machine can stop a
+/// thread for several milliseconds. After much shorter work, such a pause would make up
+/// nearly all of the run, and then there is rightly nothing to gain.
+const LONG: u64 = 5_000;
+
 /// Keeps the thread busy, so that durations dominate the instrumentation.
 fn work(values: &[u64], salt: u64, micros: u64) -> Vec<u64> {
     let start = Instant::now();
@@ -86,12 +91,12 @@ fn d_a(seed: u64) -> Vec<u64> {
 
 #[trace(name = "d_b", flow)]
 fn d_b(values: &[u64]) -> Vec<u64> {
-    work(values, 5, 200)
+    work(values, 5, LONG)
 }
 
 #[trace(name = "d_c", flow)]
 fn d_c(values: &[u64]) -> Vec<u64> {
-    work(values, 7, 300)
+    work(values, 7, LONG * 3 / 2)
 }
 
 #[trace(name = "d_d", flow)]
@@ -270,12 +275,12 @@ fn equal_small_results_prove_nothing() {
 
 #[trace(name = "l_first", flow)]
 fn l_first(values: &[u64]) -> u64 {
-    work(values, 31, 100).len() as u64
+    work(values, 31, LONG).len() as u64
 }
 
 #[trace(name = "l_second", flow)]
 fn l_second(values: &[u64], hint: u64) -> Vec<u64> {
-    work(values, hint, 100)
+    work(values, hint, LONG)
 }
 
 #[trace(root, name = "nearly")]
@@ -321,7 +326,7 @@ fn one_doubtful_case_in_many_leaves_a_probable_candidate() {
 
 #[trace(name = "p_part", flow)]
 fn p_part(values: &[u64]) -> Vec<u64> {
-    work(values, 29, 100)
+    work(values, 29, LONG)
 }
 
 #[trace(root, name = "loop")]
@@ -332,14 +337,14 @@ fn repeated() {
 
 #[test]
 fn repeated_calls_form_a_group_of_their_own() {
-    repeated();
-    repeated();
+    (0..RUNS).for_each(|_| repeated());
     let profile = common::export();
     let pair = pair(&profile, "loop", ["p_part", "p_part"]);
     assert_eq!(pair["class"], "independent_observed");
-    assert_eq!(pair["cases"], 12);
+    // Four calls form six pairs.
+    assert_eq!(pair["cases"], 6 * RUNS);
     // The profile does not know where the parts came from, and says so.
-    assert_eq!(pair["untraced_cases"], 12);
+    assert_eq!(pair["untraced_cases"], 6 * RUNS);
     let insight = insights(&profile, "loop").next().unwrap();
     assert!(insight.title.starts_with("Calls of p_part"));
     assert!(insight
@@ -434,12 +439,12 @@ mod objects {
 
     #[trace(name = "o_view", flow)]
     fn o_view(state: &State) -> u64 {
-        state.total + work(&[1], 3, 50).len() as u64
+        state.total + work(&[1], 3, LONG).len() as u64
     }
 
     #[trace(name = "o_print", flow)]
     fn o_print(state: &State) -> u64 {
-        state.total * work(&[1], 3, 50).len() as u64
+        state.total * work(&[1], 3, LONG).len() as u64
     }
 
     #[trace(root, name = "writers")]
