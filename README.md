@@ -126,7 +126,7 @@ python3 scripts/check_contract.py
 python3 scripts/check_packages.py
 ```
 
-The viewer build creates byte-identical single-file HTML assets embedded by the Rust crates. Browser tests use Chromium through Playwright. `check_contract.py` needs the packages in [scripts/requirements.txt](scripts/requirements.txt). The [runtime guide](spanscope/README.md), [CLI guide](cargo-spanscope/README.md), [viewer guide](viewer/README.md), and [profile schema](schema/profile-v1.schema.json) document the public interfaces.
+The viewer build creates the single-file HTML asset that `spanscope-core` embeds. Browser tests use Chromium through Playwright. `check_contract.py` needs the packages in [scripts/requirements.txt](scripts/requirements.txt). The [runtime guide](spanscope/README.md), [CLI guide](cargo-spanscope/README.md), [viewer guide](viewer/README.md), and [profile schema](schema/profile-v1.schema.json) document the public interfaces.
 
 ## Contributing
 

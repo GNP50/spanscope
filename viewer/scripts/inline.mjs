@@ -42,7 +42,6 @@ const bundled = credit + html.replace(charset, () => `${charset}\n  <meta http-e
 if (/\b(?:src|href)="(?:\.?\/)?assets\//.test(bundled)) throw new Error('external asset reference remains');
 if (!bundled.includes('__SPANSCOPE_BOOTSTRAP__')) throw new Error('bootstrap slot disappeared');
 const outputs = [
-  resolve(root, '../cargo-spanscope/assets/viewer.html'),
   resolve(root, '../spanscope-core/assets/viewer.html'),
 ];
 if (process.argv.includes('--check')) {

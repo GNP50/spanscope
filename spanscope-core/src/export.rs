@@ -323,7 +323,7 @@ impl<'a> ExportView<'a> {
             }
         }
         features.sort();
-        let runtime = runtime();
+        let runtime = crate::language::runtime().cloned();
         profile::Metadata {
             program: self.config.program.clone(),
             version: self.config.version.clone(),
@@ -861,14 +861,6 @@ fn stats_from(chain: &ChainSnapshot) -> Stats {
     }
 }
 
-/// The language of the program, unless it is Rust.
-fn runtime() -> Option<profile::Runtime> {
-    #[cfg(feature = "ingest")]
-    return crate::ingest::runtime().cloned();
-    #[cfg(not(feature = "ingest"))]
-    None
-}
-
 /// Those that change how the compiler vectorizes, not all it knows.
 fn target_features() -> Vec<String> {
     macro_rules! enabled {
@@ -999,7 +991,7 @@ impl Serialize for ExportView<'_> {
             cost.root_inner_ns + cost.root_outer_ns
         };
         crate::analysis::tracing_cost(&mut analysis, &self.spans, &self.chains, span_cost_ns);
-        if runtime().is_none() {
+        if crate::language::runtime().is_none() {
             crate::analysis::unoptimized(&mut analysis, &self.build());
         }
         crate::cores::extend(

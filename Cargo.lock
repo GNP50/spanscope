@@ -169,7 +169,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "serde_json",
- "spanscope",
+ "spanscope-core",
 ]
 
 [[package]]

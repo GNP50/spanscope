@@ -1,5 +1,6 @@
 import { asBigInt, asNumber } from './format';
 import type { ExactChain, ExactSpan, ProfileIndex } from './types';
+import { runtimeName } from './language';
 
 export interface RoutineMeasurement {
   key: string;
@@ -185,6 +186,8 @@ export function compareProfiles(baseline: ProfileIndex, candidate: ProfileIndex)
   const warnings: string[] = [];
   if (baseline.profile.meta.program !== candidate.profile.meta.program) warnings.push(`Programs differ: ${baseline.profile.meta.program} vs ${candidate.profile.meta.program}.`);
   const builds = buildDifferences(baseline.profile.meta.build, candidate.profile.meta.build);
+  const runtimes = [runtimeName(baseline.profile), runtimeName(candidate.profile)];
+  if (runtimes[0] !== runtimes[1]) warnings.push(`The programs ran on ${runtimes.join(' and ')}, so this compares more than the code.`);
   if (builds.length) warnings.push(`The programs were compiled differently, so this compares more than the code: ${builds.join('; ')}.`);
   if (asNumber(baseline.profile.meta.capture.sample_rate) !== asNumber(candidate.profile.meta.capture.sample_rate)) warnings.push('Sampling rates differ; call counts and aggregate costs may not be directly comparable.');
   if (!baseline.profile.meta.capture.snapshot_complete || !candidate.profile.meta.capture.snapshot_complete) warnings.push('At least one snapshot is incomplete. Interpret aggregate deltas with care.');

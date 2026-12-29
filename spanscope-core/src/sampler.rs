@@ -551,10 +551,11 @@ pub(crate) fn extend(
                 ),
                 explanation: format!(
                     "{} of {samples} samples were in it or its untraced callees, mostly under {}. \
-                     Add #[trace] near {}:{} to split that time. If it is called very often, the \
+                     Add {} near {}:{} to split that time. If it is called very often, the \
                      capture.overhead insight will tell whether tracing it is worth the cost.",
                     hidden.samples,
                     span_name(main_span),
+                    crate::language::current().trace,
                     at.file.as_deref().unwrap_or("?"),
                     at.line,
                 ),

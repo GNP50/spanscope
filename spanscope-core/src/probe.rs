@@ -354,10 +354,14 @@ pub(crate) fn insights(
             continue;
         }
         let share = probe.repeated_ns as f64 / run_ns.max(1) as f64;
+        let language = crate::language::current();
         let results = if probe.results_checked {
-            "Every repeated call returned the same result fingerprint."
+            "Every repeated call returned the same result fingerprint.".to_owned()
         } else {
-            "Results were not fingerprinted; use memo_probe(result) to check consistency."
+            format!(
+                "Results were not fingerprinted; use {} to check consistency.",
+                language.memo_probe_result
+            )
         };
         insights.push(profile::Insight {
             kind: "memo.candidate".into(),
@@ -369,8 +373,9 @@ pub(crate) fn insights(
             title: format!("{name} is a memoization candidate"),
             explanation: format!(
                 "{counts} {} {results} Fingerprints are 64-bit hashes, so this is a hint: \
-                 check purity (for example with #[memo] verify mode) before caching.",
-                cache_advice(probe)
+                 check purity (for example {}) before caching.",
+                cache_advice(probe),
+                language.purity
             ),
             evidence,
             data,

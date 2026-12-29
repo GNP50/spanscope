@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { escapeHtml } from 'skeinmap';
 import { asNumber, formatBytes, formatInteger, formatNs, formatPercent, spanName, type ProfileIndex } from '../model';
 import { growthCurve, hasCosts, isThreadWait, parseCosts, type Cores, type Costs as CostData, type ExactProbe, type IoFunction, type Sampling, type SizeGrowth } from '../model/costs';
-import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard } from '../ui/components';
+import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, Prose } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
+import { languageOf } from '../model/language';
 
 const ORIGIN_LABEL: Record<string, string> = {
   program: 'program',
@@ -32,7 +33,7 @@ function SamplingPanel({ index, sampling }: { index: ProfileIndex; sampling: Sam
     return (
       <Panel eyebrow="SAMPLER" title="Functions worth tracing">
         <Empty>
-          Build with the <code>sampler</code> feature on Linux to find functions that take processor time but have no span.
+          <Prose>{languageOf(index.profile).missing.sampler}</Prose>
         </Empty>
       </Panel>
     );
@@ -168,7 +169,7 @@ function IoPanel({ index, io }: { index: ProfileIndex; io: CostData['io'] }) {
     <Panel eyebrow="INPUT AND OUTPUT" title="Files, sockets and waiting" aside={io ? 'Charged to the innermost open span' : undefined}>
       {!io ? (
         <Empty>
-          Build with the <code>io-tracker</code> feature on Linux to count reads, writes, file lookups and waits of each function.
+          <Prose>{languageOf(index.profile).missing.io}</Prose>
         </Empty>
       ) : (
         <>
@@ -215,7 +216,7 @@ function ThreadsPanel({ index, cores, io }: { index: ProfileIndex; cores: Cores 
     >
       {!io ? (
         <Empty>
-          Build with the <code>io-tracker</code> feature on Linux to see which functions wait for a lock or for another thread.
+          <Prose>{languageOf(index.profile).missing.locks}</Prose>
         </Empty>
       ) : waits.length === 0 ? (
         <Empty>No traced function went to sleep to wait for another thread.</Empty>
@@ -299,7 +300,7 @@ function GrowthPanel({ index, growth }: { index: ProfileIndex; growth: CostData[
     <Panel eyebrow="GROWTH PER CALL" title="How a call grows with its input" aside={growth ? functions(growth.functions.length) : undefined}>
       {!growth || !item ? (
         <Empty>
-          Declare the size of an input with <code>#[trace(size = items.len())]</code> to see how the duration of a call grows with it.
+          Declare the size of an input with <code>{languageOf(index.profile).size}</code> to see how the duration of a call grows with it.
         </Empty>
       ) : (
         <>
@@ -370,7 +371,7 @@ function ProbePanel({ index, probes }: { index: ProfileIndex; probes: ExactProbe
     <Panel eyebrow="REPEATED CALLS" title="Same arguments, computed again" aside={probes.length ? functions(probes.length) : undefined}>
       {probes.length === 0 ? (
         <Empty>
-          Add <code>#[trace(memo_probe)]</code> to a function to count the calls that repeat earlier arguments.
+          Add <code>{languageOf(index.profile).memo_probe}</code> to a function to count the calls that repeat earlier arguments.
         </Empty>
       ) : (
         <>
@@ -392,7 +393,7 @@ function ProbePanel({ index, probes }: { index: ProfileIndex; probes: ExactProbe
             </table>
           </div>
           <Note>
-            Arguments are compared by a 64-bit fingerprint. <code>memo_probe(values)</code> also records their text, so use it only where they hold no secrets.
+            Arguments are compared by a 64-bit fingerprint. <code>{languageOf(index.profile).memo_probe_values}</code> also records their text, so use it only where they hold no secrets.
           </Note>
         </>
       )}
@@ -408,8 +409,7 @@ export function Costs({ index }: { index: ProfileIndex }) {
         <div className="eyebrow">HIDDEN COSTS</div>
         <h2>Nothing recorded yet</h2>
         <p>
-          Build with <code>sampler</code> to find untraced functions that take time and with <code>io-tracker</code> to count I/O calls. Add{' '}
-          <code>size = …</code> or <code>memo_probe</code> to a <code>#[trace]</code> attribute to see growth and repeated calls.
+          <Prose>{languageOf(index.profile).missing.costs}</Prose>
         </p>
       </section>
     );

@@ -27,7 +27,7 @@ identical output.
 
 ```sh
 npm ci
-npm run build          # builds and copies identical viewer.html into both crates
+npm run build          # builds viewer.html into spanscope-core/assets
 npm run verify:asset   # checks generated copies are current
 npm test                # Vitest parser/index/filter tests
 cargo build -p cargo-spanscope

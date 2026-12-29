@@ -10,10 +10,12 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
-include = ["src/**", "assets/**", "Cargo.toml", "README.md", "LICENSE-*"]
+include = ["src/**", "Cargo.toml", "README.md", "LICENSE-*"]
 
 [dependencies]
-spanscope = { path = "../spanscope", version = "=0.1.0", default-features = false, features = ["serialization"] }
+spanscope-core = { path = "../spanscope-core", version = "=0.1.0", features = ["report"] }
+
+[dev-dependencies]
 serde_json.workspace = true
 flate2 = "1.0.28"
 

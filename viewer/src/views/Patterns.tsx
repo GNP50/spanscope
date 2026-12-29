@@ -3,8 +3,9 @@ import { asNumber, formatInteger, formatNs, spanName, type ProfileIndex } from '
 import { fittedCurve, parsePatterns, type GrowthFit, type Patterns as PatternData, type SectionInfo } from '../model/patterns';
 import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
-import { Empty, EntityLink, Note, Panel, StatCard } from '../ui/components';
+import { Empty, EntityLink, Note, Panel, StatCard, Prose } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
+import { languageOf } from '../model/language';
 
 const SHAPE = 'ABCDEFGH';
 const shapeName = (id: number, count: number) => `Shape ${SHAPE[id] ?? id}${id === 0 && count > 1 ? ' · fastest' : id === count - 1 && count > 1 ? ' · slowest' : ''}`;
@@ -121,13 +122,13 @@ function GrowthChart({ index, fit }: { index: ProfileIndex; fit: GrowthFit }) {
   return <div className="growth-chart" ref={element} role="img" aria-label={`${fit.metric} growth fit`} />;
 }
 
-function NoPatterns() {
+function NoPatterns({ index }: { index: ProfileIndex }) {
   return (
     <section className="panel compare-empty">
       <div className="eyebrow">PATTERN ANALYSIS</div>
       <h2>No pattern analysis in this profile</h2>
       <p>
-        Build with the <code>ml</code> feature to cluster runs by shape, flag outliers, detect level shifts over time, fit growth models against root
+        <Prose>{languageOf(index.profile).missing.patterns}</Prose> cluster runs by shape, flag outliers, detect level shifts over time, fit growth models against root
         metrics, and find tracked objects that change far more than their peers. All of it runs at export, offline and deterministically.
       </p>
     </section>
@@ -137,7 +138,7 @@ function NoPatterns() {
 export function Patterns({ index }: { index: ProfileIndex }) {
   const patterns = useMemo(() => parsePatterns(index), [index]);
   const [selectedFit, setSelectedFit] = useState(0);
-  if (!patterns) return <NoPatterns />;
+  if (!patterns) return <NoPatterns index={index} />;
   const clusters = patterns.clusters?.clusters ?? [];
   const outliers = patterns.anomalies?.runs ?? [];
   const shifts = patterns.changepoints?.points ?? [];

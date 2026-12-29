@@ -1,21 +1,23 @@
-use spanscope::profile::Profile;
+//! Traces for other viewers.
+
+use crate::profile::Profile;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Format {
+pub(super) enum Format {
     Chrome,
     Speedscope,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ExportSpec {
-    pub(crate) format: Format,
-    pub(crate) path: PathBuf,
+pub(super) struct ExportSpec {
+    pub(super) format: Format,
+    pub(super) path: PathBuf,
 }
 
 impl ExportSpec {
-    pub(crate) fn parse(value: &str) -> Result<Self, String> {
+    pub(super) fn parse(value: &str) -> Result<Self, String> {
         let (format, path) = value
             .split_once(':')
             .ok_or("--export expects FORMAT:PATH, for example chrome:trace.json")?;
@@ -125,11 +127,11 @@ fn speedscope(profile: &Profile) -> serde_json::Value {
         "profiles": [{ "type": "sampled", "name": profile.meta.program,
             "unit": "nanoseconds", "startValue": 0, "endValue": total,
             "samples": samples, "weights": weights }],
-        "activeProfileIndex": 0, "exporter": "cargo-spanscope"
+        "activeProfileIndex": 0, "exporter": "spanscope"
     })
 }
 
-pub(crate) fn write(
+pub(super) fn write(
     profile: &Profile,
     spec: &ExportSpec,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -140,7 +142,7 @@ pub(crate) fn write(
     };
     let mut bytes = serde_json::to_vec(&value)?;
     bytes.push(b'\n');
-    crate::output::write(&spec.path, &bytes)?;
+    super::output::write(&spec.path, &bytes)?;
     Ok(())
 }
 

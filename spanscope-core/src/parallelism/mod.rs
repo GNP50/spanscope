@@ -8,6 +8,7 @@ mod run;
 mod schedule;
 mod set;
 
+use crate::language;
 use crate::profile::{self, AnalysisStatus, DataDependencyKind, EvidenceStatus};
 use crate::runtime::RootSnapshot;
 use crate::stats::Stats;
@@ -30,20 +31,25 @@ const MIN_SHARE: f64 = 0.05;
 /// Largest share of doubtful cases that still counts as probably independent.
 const MAX_DOUBT: f64 = 0.05;
 
-const BLIND_SPOTS: [&str; 6] = [
-    "global variables",
-    "thread_local! state",
-    "interior mutability",
+/// What no declaration shows, whatever the language.
+const UNSEEN: [&str; 3] = [
     "I/O",
     "code without a flow declaration",
     "locks, allocator, and cache contention",
 ];
 
-const EXPLANATION: &str = "Dependencies come from the data that #[trace(flow)] functions declare. \
-    The profile cannot see global variables, thread_local! state, interior mutability, I/O, or \
-    code without a declaration, including the caller's own lines between two calls, so a pair \
-    without an observed conflict may still depend on each other. Times are upper bounds on the \
-    gain: they ignore the cost of threads, locks, the allocator, and shared caches.";
+fn explanation() -> String {
+    let language = language::current();
+    format!(
+        "Dependencies come from the data that {} functions declare. The profile cannot see {}, \
+         I/O, or code without a declaration, including the caller's own lines between two \
+         calls, so a pair without an observed conflict may still depend on each other. Times \
+         are upper bounds on the gain: they ignore the cost of {}.",
+        language.flow,
+        language.hidden.join(", "),
+        language.contention,
+    )
+}
 
 /// Two functions called by the same caller; the lower span ID comes first.
 type PairKey = (u32, u32, u32);
@@ -219,7 +225,10 @@ pub(crate) fn extend<'a>(
             "parallelism".into(),
             profile::AnalysisSection {
                 status: AnalysisStatus::InsufficientData,
-                explanation: "No retained root ran a function with #[trace(flow)].".into(),
+                explanation: format!(
+                    "No retained root ran a function with {}.",
+                    language::current().flow
+                ),
                 data: report.data(&groups),
             },
         );
@@ -235,7 +244,7 @@ pub(crate) fn extend<'a>(
         "parallelism".into(),
         profile::AnalysisSection {
             status: AnalysisStatus::Complete,
-            explanation: EXPLANATION.into(),
+            explanation: explanation(),
             data: report.data(&groups),
         },
     );
@@ -677,10 +686,11 @@ impl Report<'_> {
             .roots
             .iter()
             .filter(|root| root.flow == EvidenceStatus::Truncated);
+        let hidden = language::current().hidden.iter().map(String::as_str);
         json!({
             "algorithm": "declared-data-flow-v1",
             "upper_bound": true,
-            "blind_spots": BLIND_SPOTS,
+            "blind_spots": hidden.chain(UNSEEN).collect::<Vec<_>>(),
             "cores": CORES,
             "runs": {
                 "with_flow": observations.roots.len(),
@@ -855,6 +865,16 @@ impl Report<'_> {
                     (prefix == path && group.members.contains(last)).then_some(id as u32)
                 }),
         );
+        let language = language::current();
+        let asynchronous = chains.len() > 1
+            && chains[1..].iter().all(|&id| {
+                let stats = &self.chains[id as usize].1;
+                stats.polls > 0 || stats.detached
+            });
+        let advice = language
+            .overlap(asynchronous, language::runtime())
+            .map(|advice| format!(" {advice}"))
+            .unwrap_or_default();
         let mut spans = group.members.clone();
         spans.push(parent);
         let uids = group.roots.iter().take(MAX_DATA);
@@ -870,13 +890,14 @@ impl Report<'_> {
                 "{} calls them one after the other. In at least {} observed cases for each pair, \
                  the declared data of one did not affect the other. Overlapping them would save \
                  at most {:.3} ms, {:.1}% of the active time of these runs, not counting \
-                 threads, locks, the allocator, or caches.{doubt}{untraced} This is no proof of \
-                 independence: the profile cannot see global variables, thread_local! state, \
-                 interior mutability, I/O, or code without a flow declaration.",
+                 {}.{doubt}{untraced} This is no proof of independence: the profile cannot see \
+                 {}, I/O, or code without a flow declaration.{advice}",
                 self.name(parent),
                 group.cases,
                 millis(group.saved_ns),
                 group.share * 100.0,
+                language.contention,
+                language.hidden.join(", "),
             ),
             evidence: profile::Evidence {
                 chains,

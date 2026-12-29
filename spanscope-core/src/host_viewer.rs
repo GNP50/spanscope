@@ -2,17 +2,12 @@
 
 use crate::config::{Config, OutputFormat};
 use crate::export::{destination, write_atomically, Destination, ExportError};
+use crate::report::page::{embed, page, INLINE_LIMIT, MARKER};
 use flate2::read::GzDecoder;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-const TEMPLATE: &str = include_str!("../assets/viewer.html");
-const INLINE_LIMIT: usize = 50 * 1024 * 1024;
-
-/// Present in every report made from the template and in no profile.
-const REPORT_MARKER: &str = "<script id=\"spanscope-bootstrap\"";
 
 /// `profile.json` becomes `profile.report.html`, never the profile's own path.
 fn report_path(profile: &Path) -> PathBuf {
@@ -51,8 +46,8 @@ fn emit_viewer(
     match fs::read(&path) {
         Ok(existing) => {
             let is_report = existing
-                .windows(REPORT_MARKER.len())
-                .any(|window| window == REPORT_MARKER.as_bytes());
+                .windows(MARKER.len())
+                .any(|window| window == MARKER.as_bytes());
             if !overwrite || !is_report {
                 return Err(invalid_input(format!(
                     "{} already exists and was kept",
@@ -71,36 +66,19 @@ fn emit_viewer(
     } else {
         bytes
     };
-    let (bootstrap, extra) = if decoded.len() <= INLINE_LIMIT {
+    let html = if decoded.len() <= INLINE_LIMIT {
         let source = std::str::from_utf8(&decoded).map_err(|error| {
             ExportError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
         })?;
-        let escaped = source
-            .replace('&', "\\u0026")
-            .replace('<', "\\u003c")
-            .replace('>', "\\u003e")
-            .replace('\u{2028}', "\\u2028")
-            .replace('\u{2029}', "\\u2029");
-        (
-            "{\"mode\":\"inline\"}".to_owned(),
-            format!(
-                "<script id=\"spanscope-profile\" type=\"application/json\">{escaped}</script>"
-            ),
-        )
+        let bootstrap = serde_json::json!({"mode": "inline"});
+        page(&bootstrap, &embed("spanscope-profile", source))
     } else {
         let suggested = profile.file_name().unwrap_or_default().to_string_lossy();
-        (
-            serde_json::json!({"mode":"picker", "suggested": suggested}).to_string(),
-            String::new(),
+        page(
+            &serde_json::json!({"mode": "picker", "suggested": suggested}),
+            "",
         )
     };
-    let safe_bootstrap = bootstrap
-        .replace('&', "\\u0026")
-        .replace('<', "\\u003c")
-        .replace('>', "\\u003e");
-    let html = TEMPLATE
-        .replace("__SPANSCOPE_BOOTSTRAP__", &safe_bootstrap)
-        .replace("</body>", &format!("{extra}\n</body>"));
     write_atomically(&path, overwrite, |mut file| {
         Ok(file.write_all(html.as_bytes())?)
     })?;

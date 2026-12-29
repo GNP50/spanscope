@@ -12,7 +12,7 @@ categories.workspace = true
 readme = "README.md"
 include = ["src/**", "assets/**", "Cargo.toml", "README.md", "LICENSE-*"]
 
-# The features of `spanscope` turn on the ones with the same name here. `ingest` has none.
+# The features of `spanscope` turn on the ones with the same name here. `ingest` and `report` have none.
 [features]
 default = []
 enabled = ["dep:flate2"]
@@ -20,7 +20,9 @@ schema = ["dep:schemars"]
 memory = ["enabled"]
 alloc-tracker = ["memory"]
 ml = ["enabled"]
-viewer = ["enabled"]
+viewer = ["enabled", "report"]
+# The report command: reading, comparing, and exporting profiles.
+report = ["dep:flate2"]
 object-tracking = ["enabled"]
 dataflow = ["enabled"]
 io-tracker = ["enabled"]

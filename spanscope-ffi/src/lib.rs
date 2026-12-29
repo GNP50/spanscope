@@ -6,6 +6,7 @@
 use spanscope_core::config::ConfigBuilder;
 use spanscope_core::ingest::{self, wire::CONTRACT_VERSION, Refused};
 use spanscope_core::profile;
+use spanscope_core::report::{command, Name};
 use spanscope_core::runtime::SpanCost;
 
 uniffi::setup_scaffolding!();
@@ -242,6 +243,35 @@ pub fn calibrate(inner_ns: u64, outer_ns: u64, root_inner_ns: u64, root_outer_ns
         root_inner_ns,
         root_outer_ns,
     });
+}
+
+/// What the report command did. The package prints the texts, because the output of its
+/// language is not always the one of the process.
+#[derive(uniffi::Record)]
+pub struct ReportOutcome {
+    /// Whether the exit code is zero.
+    pub success: bool,
+    /// Text for the standard output: the path of the report, or the help.
+    pub output: String,
+    /// Text for the standard error.
+    pub errors: String,
+}
+
+/// Runs `spanscope report` with these arguments, the ones of `cargo spanscope`.
+#[uniffi::export]
+pub fn report(arguments: Vec<String>) -> ReportOutcome {
+    let name = Name {
+        command: "spanscope report",
+        program: "spanscope",
+        version: env!("CARGO_PKG_VERSION"),
+    };
+    let arguments = arguments.into_iter().map(Into::into).collect::<Vec<_>>();
+    let outcome = command(name, &arguments);
+    ReportOutcome {
+        success: outcome.success,
+        output: outcome.output,
+        errors: outcome.errors,
+    }
 }
 
 /// Writes the profile of everything handed over until now and returns its path. Calls

@@ -6,6 +6,7 @@ import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
 import { Empty, EntityLink, Note, Panel, RunPicker, WeightBar } from '../ui/components';
 import { echarts, useThemeColors } from '../ui/theme';
+import { languageOf } from '../model/language';
 
 function MetricsChart({ index, metric, selectedRoot }: { index: ProfileIndex; metric: string; selectedRoot: string | null }) {
   const element = useRef<HTMLDivElement>(null);
@@ -269,7 +270,7 @@ export function Runs({ index }: { index: ProfileIndex }) {
                   <strong>{selected.rss_exit_kb ? `${formatInteger(selected.rss_exit_kb)} KiB` : 'Unavailable'}</strong>
                 </div>
               </div>
-              <Note>Attributes and outcome describe this root invocation. Repeated keys keep their last value. RSS requires the memory feature on Linux.</Note>
+              <Note>Attributes and outcome describe this root invocation. Repeated keys keep their last value. {languageOf(index.profile).missing.rss}</Note>
             </Panel>
           </div>
           <InvocationExplorer key={selected.uid} index={index} root={selected} />

@@ -5,8 +5,9 @@ import { summarizeRoutines } from '../model/routines';
 import { GraphView } from '../graph/GraphView';
 import { dependencyModel, entityKey } from '../graph/models';
 import { useProfile } from '../store';
-import { Empty, Note, Panel } from '../ui/components';
+import { Empty, Note, Panel, Prose } from '../ui/components';
 import { useThemeColors } from '../ui/theme';
+import { languageOf } from '../model/language';
 
 type EdgeType = 'call' | DataEdgeKind;
 const EDGE_TYPES: { type: EdgeType; label: string }[] = [{ type: 'call', label: 'Calls' }, ...DATA_EDGE_KINDS.map(type => ({ type, label: DATA_EDGE_LABEL[type] }))];
@@ -132,8 +133,7 @@ export function Dependencies({ index }: { index: ProfileIndex }) {
       >
         {flow.recorded === 0 ? (
           <Empty>
-            No data flow was recorded in this scope. Enable the <code>dataflow</code> feature and declare the data of each function with{' '}
-            <code>#[trace(flow)]</code>.
+            No data flow was recorded in this scope. <Prose>{languageOf(index.profile).missing.flow}</Prose>
           </Empty>
         ) : (
           <>
@@ -158,8 +158,8 @@ export function Dependencies({ index }: { index: ProfileIndex }) {
             {dataEdges.length > LIST_LIMIT && <Note>{dataEdges.length - LIST_LIMIT} more data edges are not listed.</Note>}
             {flow.truncated > 0 && <Note>The recording limit cut the data flow of {flow.truncated} runs, so edges are missing there.</Note>}
             <Note>
-              Only data declared with <code>#[trace(flow)]</code> is visible. A missing edge does not show that two calls are independent: globals,
-              thread_local! state, interior mutability, I/O and functions without a declaration are not recorded.
+              Only data declared with <code>{languageOf(index.profile).flow}</code> is visible. A missing edge does not show that two calls are independent:{' '}
+              {languageOf(index.profile).hidden.join(', ')}, I/O and functions without a declaration are not recorded.
             </Note>
           </>
         )}

@@ -4,13 +4,13 @@
 //! Two recordings of the same program always differ. One profile per side cannot tell
 //! that apart from an improvement; the spread of several can.
 
-use crate::compare::{self, Metric, Routine};
+use super::compare::{self, Metric, Routine};
+use crate::profile::{Build, Profile};
 use serde_json::{json, Value};
-use spanscope::profile::{Build, Profile};
 use std::collections::{BTreeSet, HashMap};
 
 /// With fewer recordings per side, even a clean separation happens by chance too often.
-pub(crate) const MIN_RECORDINGS: usize = 5;
+pub(super) const MIN_RECORDINGS: usize = 5;
 /// Probability of calling two samples of the same program different. Low, because a
 /// comparison tests every routine.
 const SIGNIFICANCE: f64 = 0.01;
@@ -18,31 +18,41 @@ const SIGNIFICANCE: f64 = 0.01;
 const MAX_EXACT: usize = 40;
 
 /// What is kept of one version's profiles.
-pub(crate) struct Side {
+pub(super) struct Side {
     wall_ns: Vec<u128>,
     routines: Vec<HashMap<String, Routine>>,
     runs: Vec<usize>,
     evicted: bool,
     /// Distinct builds, in order of appearance.
     builds: Vec<Build>,
+    /// Distinct languages with their versions, in order of appearance.
+    runtimes: Vec<String>,
 }
 
 impl Side {
-    pub(crate) fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             wall_ns: Vec::new(),
             routines: Vec::new(),
             runs: Vec::new(),
             evicted: false,
             builds: Vec::new(),
+            runtimes: Vec::new(),
         }
     }
 
-    pub(crate) fn add(&mut self, profile: &Profile) {
+    pub(super) fn add(&mut self, profile: &Profile) {
         self.wall_ns.push(compare::wall_ns(profile));
         self.routines.push(compare::aggregate(profile));
         self.runs.push(profile.roots.len());
         self.evicted |= profile.meta.capture.evicted_roots > 0;
+        if let Some(runtime) = &profile.meta.runtime {
+            let name = &crate::language::of(Some(runtime)).name;
+            let runtime = format!("{name} {}", runtime.version);
+            if !self.runtimes.contains(&runtime) {
+                self.runtimes.push(runtime);
+            }
+        }
         if let Some(build) = &profile.meta.build {
             if !self.builds.contains(build) {
                 self.builds.push(build.clone());
@@ -50,16 +60,16 @@ impl Side {
         }
     }
 
-    pub(crate) fn recordings(&self) -> usize {
+    pub(super) fn recordings(&self) -> usize {
         self.wall_ns.len()
     }
 
-    pub(crate) fn evicted(&self) -> bool {
+    pub(super) fn evicted(&self) -> bool {
         self.evicted
     }
 
     /// Retained runs of each recording, `min-max` when they differ.
-    pub(crate) fn runs(&self) -> String {
+    pub(super) fn runs(&self) -> String {
         let least = self.runs.iter().min().copied().unwrap_or(0);
         let most = self.runs.iter().max().copied().unwrap_or(0);
         if least == most {
@@ -70,22 +80,22 @@ impl Side {
     }
 
     /// Position of the recording that stands for all: the one with the median time.
-    pub(crate) fn typical(&self) -> usize {
+    pub(super) fn typical(&self) -> usize {
         let mut order = (0..self.wall_ns.len()).collect::<Vec<_>>();
         order.sort_by_key(|&position| self.wall_ns[position]);
         order[(order.len() - 1) / 2]
     }
 
-    pub(crate) fn keys(&self) -> BTreeSet<&String> {
+    pub(super) fn keys(&self) -> BTreeSet<&String> {
         self.routines.iter().flat_map(HashMap::keys).collect()
     }
 
-    pub(crate) fn routine(&self, key: &str) -> Option<&Routine> {
+    pub(super) fn routine(&self, key: &str) -> Option<&Routine> {
         self.routines.iter().find_map(|routines| routines.get(key))
     }
 
     /// One value per recording. A routine that a recording did not call counts as zero.
-    pub(crate) fn values(&self, key: &str, metric: Metric) -> Vec<u128> {
+    pub(super) fn values(&self, key: &str, metric: Metric) -> Vec<u128> {
         if metric == Metric::Wall {
             return self.wall_ns.clone();
         }
@@ -96,8 +106,22 @@ impl Side {
     }
 }
 
+/// The versions of the language, if there are several.
+pub(super) fn runtime_differences<'a>(baseline: &'a Side, candidate: &'a Side) -> Vec<&'a String> {
+    let mut runtimes = baseline.runtimes.iter().collect::<Vec<_>>();
+    for runtime in &candidate.runtimes {
+        if !runtimes.contains(&runtime) {
+            runtimes.push(runtime);
+        }
+    }
+    if runtimes.len() < 2 {
+        runtimes.clear();
+    }
+    runtimes
+}
+
 /// Settings that differ between the versions, or within one of them.
-pub(crate) fn build_differences(baseline: &Side, candidate: &Side) -> Vec<String> {
+pub(super) fn build_differences(baseline: &Side, candidate: &Side) -> Vec<String> {
     let builds = baseline.builds.iter().chain(&candidate.builds);
     let mut builds = builds.collect::<Vec<_>>();
     let Some(first) = (!builds.is_empty()).then(|| builds.remove(0)) else {
@@ -115,7 +139,7 @@ pub(crate) fn build_differences(baseline: &Side, candidate: &Side) -> Vec<String
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Verdict {
+pub(super) enum Verdict {
     /// Not enough recordings to tell.
     Unknown,
     /// Two recordings of the same version differ as much.
@@ -145,15 +169,15 @@ impl Verdict {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Spread {
-    pub(crate) median: u128,
+pub(super) struct Spread {
+    pub(super) median: u128,
     min: u128,
     max: u128,
 }
 
 impl Spread {
     /// Of at least one value.
-    pub(crate) fn of(values: &[u128]) -> Self {
+    pub(super) fn of(values: &[u128]) -> Self {
         let mut sorted = values.to_vec();
         sorted.sort_unstable();
         let middle = sorted.len() / 2;
@@ -181,7 +205,7 @@ impl Spread {
 }
 
 /// Mann-Whitney test: it only compares ranks, so one slow outlier cannot decide.
-pub(crate) fn verdict(baseline: &[u128], candidate: &[u128]) -> Verdict {
+pub(super) fn verdict(baseline: &[u128], candidate: &[u128]) -> Verdict {
     if baseline.len() < MIN_RECORDINGS || candidate.len() < MIN_RECORDINGS {
         return Verdict::Unknown;
     }
@@ -287,7 +311,7 @@ fn changes<'a>(baseline: &'a Side, candidate: &'a Side) -> Vec<Change<'a>> {
 }
 
 /// For the report: `[median, min, max]` in nanoseconds of each side.
-pub(crate) fn report(baseline: &Side, candidate: &Side) -> Value {
+pub(super) fn report(baseline: &Side, candidate: &Side) -> Value {
     json!({
         "baseline": baseline.recordings(),
         "candidate": candidate.recordings(),
@@ -318,7 +342,7 @@ fn delta(before: Spread, after: Spread) -> String {
     format!("{:+.1}%", ratio * 100.0 - 100.0)
 }
 
-pub(crate) fn markdown(baseline: &Side, candidate: &Side) -> String {
+pub(super) fn markdown(baseline: &Side, candidate: &Side) -> String {
     const ROWS: usize = 20;
     let mut output = format!(
         "## Repeated recordings\n\n{} of the baseline and {} of the candidate. Milliseconds: \

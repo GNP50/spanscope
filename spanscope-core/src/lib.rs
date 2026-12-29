@@ -42,6 +42,8 @@ pub mod ingest;
 #[cfg(feature = "io-tracker")]
 #[doc(hidden)]
 pub mod io;
+#[cfg(any(feature = "enabled", feature = "report"))]
+mod language;
 #[cfg(feature = "ml")]
 mod ml;
 #[cfg(feature = "object-tracking")]
@@ -52,6 +54,9 @@ mod parallelism;
 #[cfg(feature = "enabled")]
 #[doc(hidden)]
 pub mod probe;
+#[cfg(feature = "report")]
+#[doc(hidden)]
+pub mod report;
 #[cfg(feature = "enabled")]
 #[doc(hidden)]
 pub mod runtime;

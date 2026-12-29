@@ -20,8 +20,9 @@ import {
 } from '../model';
 import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
-import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, ViewLinks } from '../ui/components';
+import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, ViewLinks, Prose } from '../ui/components';
 import { echarts, useThemeColors, type ThemeColors } from '../ui/theme';
+import { languageOf } from '../model/language';
 
 type Option = Parameters<ReturnType<typeof echarts.init>['setOption']>[0];
 
@@ -385,8 +386,7 @@ export function Memory({ index }: { index: ProfileIndex }) {
       <div className="panel-stack">
         <Panel eyebrow="HEAP BALANCE" title="No heap data in this profile">
           <Empty>
-            Build with the <code>alloc-tracker</code> feature and install <code>spanscope::TrackingAllocator</code> as the
-            <code> #[global_allocator]</code> to record allocated, freed, net and peak bytes for every span.
+            <Prose>{languageOf(index.profile).missing.memory}</Prose>
           </Empty>
         </Panel>
       </div>

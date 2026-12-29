@@ -125,12 +125,23 @@ def main():
     output = sys.argv[1] if len(sys.argv) > 1 else None
     with tempfile.TemporaryDirectory() as folder:
         output = str(Path(output or Path(folder) / "profile.json").resolve())
-        record(load(folder), output)
-        profile = json.loads(Path(output).read_text(encoding="utf-8"))
+        ffi = load(folder)
+        record(ffi, output)
+        text = Path(output).read_text(encoding="utf-8")
+        profile = json.loads(text)
+        made = ffi.report([output, "--output", str(Path(folder) / "report"), "--no-open"])
+        assert made.success and not made.errors, made
+        page = Path(made.output.strip()).read_text(encoding="utf-8")
+        assert '<script id="spanscope-profile"' in page
+        refused = ffi.report(["missing.json"])
+        assert not refused.success and "spanscope: missing.json" in refused.errors, refused
     Draft7Validator(json.loads(SCHEMA.read_text(encoding="utf-8"))).validate(profile)
     validate_relations(profile)
     assert profile["meta"]["runtime"]["language"] == "python", profile["meta"]
     assert profile["meta"]["capture"]["dropped_records"] == 0, profile["meta"]
+    # Advice is written for the language of the program.
+    assert "#[" not in text and "cargo" not in text, text
+    assert "probe(result=True)" in text, "the profile has no advice for Python"
     (run,) = profile["roots"]
     assert run["outcome"] == "fatto" and run["metrics"] == {"rows": 3.0}, run
     assert run["execution"]["status"] == "complete", run["execution"]["status"]

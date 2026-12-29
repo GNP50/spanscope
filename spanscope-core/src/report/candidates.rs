@@ -1,7 +1,7 @@
 //! Markdown list of the calls that the `parallelism` section singles out.
 
+use crate::profile::Profile;
 use serde_json::Value;
-use spanscope::profile::Profile;
 
 const MAX_CANDIDATES: usize = 10;
 
@@ -39,7 +39,7 @@ fn millis(nanoseconds: u64) -> String {
 }
 
 /// The leading candidates, or `None` for a profile without the section.
-pub(crate) fn markdown(profile: &Profile) -> Option<String> {
+pub(super) fn markdown(profile: &Profile) -> Option<String> {
     let section = profile.analysis.sections.get("parallelism")?;
     let groups = list(&section.data, "groups");
     let candidates = groups

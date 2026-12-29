@@ -341,9 +341,9 @@ fn by_guards(seed: u64) {
     spanscope_core::export::flush(None).unwrap();
 }
 
-/// Leaves out what names the run or its language.
+/// Leaves out what names the run, its language, or its observer.
 fn comparable(mut profile: Value) -> Value {
-    for key in ["started_at", "program", "runtime", "build"] {
+    for key in ["started_at", "program", "runtime", "build", "features"] {
         profile["meta"].as_object_mut().unwrap().remove(key);
     }
     for root in profile["roots"].as_array_mut().unwrap() {

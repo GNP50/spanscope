@@ -1,0 +1,68 @@
+{
+  "rust": {
+    "name": "Rust",
+    "trace": "#[trace]",
+    "size": "#[trace(size = items.len())]",
+    "memo_probe": "#[trace(memo_probe)]",
+    "memo_probe_result": "memo_probe(result)",
+    "memo_probe_values": "memo_probe(values)",
+    "flow": "#[trace(flow)]",
+    "track": "#[trace(track(arg))]",
+    "purity": "with #[memo] verify mode",
+    "hidden": ["global variables", "thread_local! state", "interior mutability"],
+    "contention": "threads, locks, the allocator, or caches",
+    "missing": {
+      "sampler": "Build with the `sampler` feature on Linux to find functions that take processor time but have no span.",
+      "io": "Build with the `io-tracker` feature on Linux to count reads, writes, file lookups and waits of each function.",
+      "locks": "Build with the `io-tracker` feature on Linux to see which functions wait for a lock or for another thread.",
+      "costs": "Build with `sampler` to find untraced functions that take time and with `io-tracker` to count I/O calls. Add `size = …` or `memo_probe` to a `#[trace]` attribute to see growth and repeated calls.",
+      "flow": "Enable the `dataflow` feature and declare the data of each function with `#[trace(flow)]`.",
+      "objects": "Build with the `object-tracking` feature, derive `Tracked` on your types, and annotate functions with `#[trace(track(arg))]`.",
+      "memory": "Build with the `alloc-tracker` feature and install `spanscope::TrackingAllocator` as the `#[global_allocator]` to record allocated, freed, net and peak bytes for every span.",
+      "rss": "RSS requires the memory feature on Linux.",
+      "patterns": "Build with the `ml` feature to"
+    }
+  },
+  "other": {
+    "name": "this language",
+    "trace": "trace",
+    "size": "size",
+    "memo_probe": "memo_probe",
+    "memo_probe_result": "memo_probe with the result",
+    "memo_probe_values": "memo_probe with values",
+    "flow": "flow",
+    "track": "track",
+    "purity": "by computing cached results again now and then",
+    "hidden": ["global variables", "objects shared in other ways"],
+    "contention": "starting the work, locks, or caches",
+    "missing": {
+      "sampler": "Samples of the processor time are not available in {name}: spanscope takes them only in Rust programs on Linux.",
+      "io": "I/O calls are not available in {name}: spanscope counts them only in Rust programs on Linux.",
+      "locks": "Waits for locks are not available in {name}: spanscope counts them only in Rust programs on Linux.",
+      "costs": "Declare the size of an input with `{size}` to see growth, and use `{memo_probe}` to see repeated calls. Samples and I/O calls are not available in {name}.",
+      "flow": "Declare the data of each function with `{flow}`.",
+      "objects": "Annotate functions with `{track}`.",
+      "memory": "Heap data is not available in {name}: spanscope records it only in Rust programs with its own allocator. Use a memory profiler of {name} for this question.",
+      "rss": "The memory of the process is not recorded in {name}.",
+      "patterns": "Record more runs to"
+    }
+  },
+  "python": {
+    "name": "Python",
+    "trace": "@trace",
+    "size": "@trace(size=lambda items: len(items))",
+    "memo_probe": "@trace(memo_probe=True)",
+    "memo_probe_result": "memo_probe=probe(result=True)",
+    "memo_probe_values": "memo_probe=probe(values=True)",
+    "flow": "@trace(flow=flow(...))",
+    "track": "@trace(track=[\"arg\"])",
+    "purity": "with @memo(verify=0.1)",
+    "hidden": ["module globals", "closures", "objects reached through another name"],
+    "contention": "starting the work, locks, or the interpreter",
+    "overlap": {
+      "wait": "Await them together with spanscope.gather or a TaskGroup.",
+      "threads": "This interpreter runs threads at the same time: use a ThreadPoolExecutor.",
+      "waits": "Only one thread runs Python code at a time here: threads or asyncio overlap calls that wait, while calls that compute need a ProcessPoolExecutor, which copies their data."
+    }
+  }
+}

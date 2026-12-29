@@ -76,10 +76,10 @@ cargo build -p cargo-spanscope --locked
 npm run test:e2e --prefix viewer
 ```
 
-`npm run build` writes the same `viewer.html` into both crates. If you change the viewer,
-commit the rebuilt copies; `npm run verify:asset` fails when they are out of date. A change
+`npm run build` writes `viewer.html` into `spanscope-core/assets`. If you change the viewer,
+commit the rebuilt copy; `npm run verify:asset` fails when it is out of date. A change
 to the production dependencies also changes
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and its copies in both crates, which
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and its copy beside that file, which
 `npm run build` refreshes.
 
 The workspace denies `missing_docs` and `unsafe_code`: every public item needs rustdoc, and

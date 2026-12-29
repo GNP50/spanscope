@@ -4,9 +4,6 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// Present in every report made from the template and in no profile.
-const REPORT_MARKER: &str = "<script id=\"spanscope-bootstrap\"";
-
 /// The file a path leads to, even when the file does not exist yet.
 fn resolve(path: &Path) -> PathBuf {
     if let Ok(resolved) = fs::canonicalize(path) {
@@ -33,14 +30,14 @@ fn resolve(path: &Path) -> PathBuf {
 }
 
 /// Destinations of one run, checked against its inputs and each other.
-pub(crate) struct Plan {
+pub(super) struct Plan {
     inputs: Vec<PathBuf>,
     outputs: Vec<PathBuf>,
     copied: Vec<String>,
 }
 
 impl Plan {
-    pub(crate) fn new<'a>(inputs: impl IntoIterator<Item = &'a Path>) -> Self {
+    pub(super) fn new<'a>(inputs: impl IntoIterator<Item = &'a Path>) -> Self {
         Self {
             inputs: inputs.into_iter().map(resolve).collect(),
             outputs: Vec::new(),
@@ -49,7 +46,7 @@ impl Plan {
     }
 
     /// Reserves a path that will be written.
-    pub(crate) fn output(&mut self, path: &Path) -> Result<(), String> {
+    pub(super) fn output(&mut self, path: &Path) -> Result<(), String> {
         let resolved = resolve(path);
         if self.inputs.contains(&resolved) {
             return Err(format!(
@@ -67,7 +64,7 @@ impl Plan {
     }
 
     /// Reserves the report page, which may replace only an earlier report.
-    pub(crate) fn report(&mut self, path: &Path) -> Result<(), String> {
+    pub(super) fn report(&mut self, path: &Path) -> Result<(), String> {
         self.output(path)?;
         if path.exists() && read_report(path).is_none() {
             return Err(format!(
@@ -80,7 +77,7 @@ impl Plan {
 
     /// Reserves a profile copied beside the report. Returns whether it must be
     /// written: a file that already holds these bytes is left alone.
-    pub(crate) fn sidecar(
+    pub(super) fn sidecar(
         &mut self,
         report: &Path,
         path: &Path,
@@ -112,7 +109,7 @@ impl Plan {
     }
 
     /// Names of the profiles this report copied, recorded in the page itself.
-    pub(crate) fn copied(&self) -> &[String] {
+    pub(super) fn copied(&self) -> &[String] {
         &self.copied
     }
 }
@@ -120,14 +117,14 @@ impl Plan {
 /// The bootstrap object of an existing report, or `None` for any other file.
 fn read_report(path: &Path) -> Option<serde_json::Value> {
     let html = String::from_utf8(fs::read(path).ok()?).ok()?;
-    let (_, script) = html.split_once(REPORT_MARKER)?;
+    let (_, script) = html.split_once(super::page::MARKER)?;
     let (_, json) = script.split_once('>')?;
     let (json, _) = json.split_once("</script>")?;
     serde_json::from_str(json).ok()
 }
 
 /// Replaces a file in one step. Links, devices, and pipes are written through.
-pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if fs::symlink_metadata(path).is_ok_and(|metadata| !metadata.is_file()) {
         return fs::write(path, bytes);
     }

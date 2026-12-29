@@ -488,6 +488,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_spanscope_ffi_checksum_func_lose() != 446:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_spanscope_ffi_checksum_func_report() != 435:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_spanscope_ffi_checksum_func_site() != 55794:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_spanscope_ffi_checksum_func_start() != 29227:
@@ -791,6 +793,11 @@ _UniffiLib.uniffi_spanscope_ffi_fn_func_lose.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_spanscope_ffi_fn_func_lose.restype = None
+_UniffiLib.uniffi_spanscope_ffi_fn_func_report.argtypes = (
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_spanscope_ffi_fn_func_report.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_spanscope_ffi_fn_func_site.argtypes = (
     _UniffiRustBuffer,
     _UniffiRustBuffer,
@@ -846,6 +853,9 @@ _UniffiLib.uniffi_spanscope_ffi_checksum_func_intern.restype = ctypes.c_uint16
 _UniffiLib.uniffi_spanscope_ffi_checksum_func_lose.argtypes = (
 )
 _UniffiLib.uniffi_spanscope_ffi_checksum_func_lose.restype = ctypes.c_uint16
+_UniffiLib.uniffi_spanscope_ffi_checksum_func_report.argtypes = (
+)
+_UniffiLib.uniffi_spanscope_ffi_checksum_func_report.restype = ctypes.c_uint16
 _UniffiLib.uniffi_spanscope_ffi_checksum_func_site.argtypes = (
 )
 _UniffiLib.uniffi_spanscope_ffi_checksum_func_site.restype = ctypes.c_uint16
@@ -1241,6 +1251,52 @@ class _UniffiFfiConverterTypeConfig(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalString.write(value.program, buf)
         _UniffiFfiConverterOptionalString.write(value.version, buf)
         _UniffiFfiConverterOptionalString.write(value.git_sha, buf)
+
+@dataclass
+class ReportOutcome:
+    """
+    What the report command did. The package prints the texts, because the output of its
+    language is not always the one of the process.
+"""
+    def __init__(self, *, success:bool, output:str, errors:str):
+        self.success = success
+        self.output = output
+        self.errors = errors
+
+
+
+
+    def __str__(self):
+        return "ReportOutcome(success={}, output={}, errors={})".format(self.success, self.output, self.errors)
+    def __eq__(self, other):
+        if self.success != other.success:
+            return False
+        if self.output != other.output:
+            return False
+        if self.errors != other.errors:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeReportOutcome(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return ReportOutcome(
+            success=_UniffiFfiConverterBoolean.read(buf),
+            output=_UniffiFfiConverterString.read(buf),
+            errors=_UniffiFfiConverterString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterBoolean.check_lower(value.success)
+        _UniffiFfiConverterString.check_lower(value.output)
+        _UniffiFfiConverterString.check_lower(value.errors)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterBoolean.write(value.success, buf)
+        _UniffiFfiConverterString.write(value.output, buf)
+        _UniffiFfiConverterString.write(value.errors, buf)
 
 
 
@@ -1662,6 +1718,23 @@ def lose(events: int) -> None:
         *_uniffi_lowered_args,
     )
     return _uniffi_lift_return(_uniffi_ffi_result)
+def report(arguments: typing.List[str]) -> ReportOutcome:
+    """
+    Runs `spanscope report` with these arguments, the ones of `cargo spanscope`.
+"""
+
+    _UniffiFfiConverterSequenceString.check_lower(arguments)
+    _uniffi_lowered_args = (
+        _UniffiFfiConverterSequenceString.lower(arguments),
+    )
+    _uniffi_lift_return = _UniffiFfiConverterTypeReportOutcome.lift
+    _uniffi_error_converter = None
+    _uniffi_ffi_result = _uniffi_rust_call_with_error(
+        _uniffi_error_converter,
+        _UniffiLib.uniffi_spanscope_ffi_fn_func_report,
+        *_uniffi_lowered_args,
+    )
+    return _uniffi_lift_return(_uniffi_ffi_result)
 def site(name: str,file: str,line: int,tags: typing.List[str]) -> int:
     """
     Registers a place in the code, once.
@@ -1796,12 +1869,14 @@ __all__ = [
     "Parallelism",
     "SpanscopeError",
     "Config",
+    "ReportOutcome",
     "Runtime",
     "calibrate",
     "contract_version",
     "flush",
     "intern",
     "lose",
+    "report",
     "site",
     "start",
     "submit_at",

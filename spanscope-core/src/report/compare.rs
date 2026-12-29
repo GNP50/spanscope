@@ -1,9 +1,11 @@
-use crate::repeat::{self, verdict, Side, Spread, Verdict};
-use spanscope::profile::{Chain, Profile};
+//! What changed between two versions, and the thresholds that make it a failure.
+
+use super::repeat::{self, verdict, Side, Spread, Verdict};
+use crate::profile::{Chain, Profile};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Metric {
+pub(super) enum Metric {
     SelfTime,
     P99,
     Calls,
@@ -26,7 +28,7 @@ impl Metric {
         }
     }
 
-    pub(crate) fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::SelfTime => "self",
             Self::P99 => "p99",
@@ -38,14 +40,14 @@ impl Metric {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct GateRule {
-    pub(crate) metric: Metric,
+pub(super) struct GateRule {
+    pub(super) metric: Metric,
     /// Percentage threshold in basis points: 10% is 1,000 basis points.
-    pub(crate) basis_points: u64,
+    pub(super) basis_points: u64,
 }
 
 impl GateRule {
-    pub(crate) fn parse(value: &str) -> Result<Self, String> {
+    pub(super) fn parse(value: &str) -> Result<Self, String> {
         let (metric, threshold) = value
             .split_once(':')
             .ok_or("--fail-if expects METRIC:+PERCENT%, for example p99:+10%")?;
@@ -69,15 +71,15 @@ impl GateRule {
         })
     }
 
-    pub(crate) fn percent(&self) -> f64 {
+    pub(super) fn percent(&self) -> f64 {
         self.basis_points as f64 / 100.0
     }
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Routine {
-    pub(crate) name: String,
-    pub(crate) file: String,
+pub(super) struct Routine {
+    pub(super) name: String,
+    pub(super) file: String,
     calls: u128,
     self_ns: u128,
     p99_ns: u128,
@@ -85,17 +87,17 @@ pub(crate) struct Routine {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Violation {
-    pub(crate) routine: String,
-    pub(crate) file: String,
-    pub(crate) metric: Metric,
-    pub(crate) baseline: u128,
-    pub(crate) candidate: u128,
-    pub(crate) threshold_percent: f64,
+pub(super) struct Violation {
+    pub(super) routine: String,
+    pub(super) file: String,
+    pub(super) metric: Metric,
+    pub(super) baseline: u128,
+    pub(super) candidate: u128,
+    pub(super) threshold_percent: f64,
 }
 
 impl Violation {
-    pub(crate) fn delta_percent(&self) -> f64 {
+    pub(super) fn delta_percent(&self) -> f64 {
         self.candidate as f64 / self.baseline as f64 * 100.0 - 100.0
     }
 }
@@ -121,7 +123,7 @@ fn p99(buckets: &BTreeMap<u64, u128>, count: u128) -> u128 {
     0
 }
 
-pub(crate) fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
+pub(super) fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
     let spans = profile
         .spans
         .iter()
@@ -162,7 +164,7 @@ pub(crate) fn aggregate(profile: &Profile) -> HashMap<String, Routine> {
 
 impl Routine {
     /// Zero for a metric of the whole profile.
-    pub(crate) fn value(&self, metric: Metric) -> u128 {
+    pub(super) fn value(&self, metric: Metric) -> u128 {
         match metric {
             Metric::SelfTime => self.self_ns,
             Metric::P99 => self.p99_ns,
@@ -175,7 +177,7 @@ impl Routine {
 
 /// Time during which at least one retained root ran. Self times of threads that
 /// work at once add up, so they hide what running in parallel gained.
-pub(crate) fn wall_ns(profile: &Profile) -> u128 {
+pub(super) fn wall_ns(profile: &Profile) -> u128 {
     let mut intervals = profile
         .roots
         .iter()
@@ -209,7 +211,7 @@ fn exceeds(rule: &GateRule, baseline: u128, candidate: u128) -> bool {
 }
 
 /// Compares medians. With enough recordings, a difference within the noise passes.
-pub(crate) fn evaluate(baseline: &Side, candidate: &Side, rules: &[GateRule]) -> Vec<Violation> {
+pub(super) fn evaluate(baseline: &Side, candidate: &Side, rules: &[GateRule]) -> Vec<Violation> {
     let mut violations = Vec::new();
     let mut check = |key: &str, name: &str, file: &str, rule: &GateRule| {
         let before = baseline.values(key, rule.metric);
@@ -251,11 +253,11 @@ pub(crate) fn evaluate(baseline: &Side, candidate: &Side, rules: &[GateRule]) ->
     violations
 }
 
-pub(crate) fn markdown_text(value: &str) -> String {
+pub(super) fn markdown_text(value: &str) -> String {
     value.replace(['\r', '\n'], " ").replace('|', "\\|")
 }
 
-pub(crate) fn markdown(
+pub(super) fn markdown(
     (baseline_name, baseline): (&str, &Side),
     (candidate_name, candidate): (&str, &Side),
     rules: &[GateRule],
@@ -279,6 +281,16 @@ pub(crate) fn markdown(
         );
         for difference in &differences {
             output.push_str(&format!("- {}\n", markdown_text(difference)));
+        }
+        output.push('\n');
+    }
+    let runtimes = repeat::runtime_differences(baseline, candidate);
+    if !runtimes.is_empty() {
+        output.push_str(
+            "**The programs ran on different versions**, so this compares more than the code:\n\n",
+        );
+        for runtime in runtimes {
+            output.push_str(&format!("- {}\n", markdown_text(runtime)));
         }
         output.push('\n');
     }
