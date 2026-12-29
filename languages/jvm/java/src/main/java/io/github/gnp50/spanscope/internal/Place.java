@@ -82,6 +82,16 @@ public final class Place {
 
     /** The first of `values` is the object, or null in a static method. */
     public static Span enter(int number, Object[] values) {
+        try {
+            return enterHeld(number, values);
+        } catch (Throwable error) {
+            // A mark is wrong: the changed method will not get to release its hold.
+            release();
+            throw error;
+        }
+    }
+
+    private static Span enterHeld(int number, Object[] values) {
         Local held = Allocations.hold();
         try {
             if (!Collector.isReady()) {
@@ -95,8 +105,6 @@ public final class Place {
                 } catch (Throwable error) {
                     span.fail(error);
                     span.close();
-                    // The changed method will not get to release its hold.
-                    release();
                     throw error;
                 }
             }
@@ -108,6 +116,16 @@ public final class Place {
 
     /** For functions that can stop and go on. */
     public static Span enterAsync(int number, Object[] values) {
+        try {
+            return enterAsyncHeld(number, values);
+        } catch (Throwable error) {
+            // A mark is wrong: the changed method will not get to release its hold.
+            release();
+            throw error;
+        }
+    }
+
+    private static Span enterAsyncHeld(int number, Object[] values) {
         Local held = Allocations.hold();
         try {
             Place place = ALL.get(number);
@@ -119,12 +137,7 @@ public final class Place {
             }
             Span span = place.open(Frame.ASYNC);
             if (span != null && values != null) {
-                try {
-                    place.declare(span, values);
-                } catch (Throwable error) {
-                    release();
-                    throw error;
-                }
+                place.declare(span, values);
             }
             return span;
         } finally {

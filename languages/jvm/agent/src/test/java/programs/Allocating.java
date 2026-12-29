@@ -25,8 +25,17 @@ public final class Allocating {
         Allocating.class.getDeclaredMethod(arguments[0]).invoke(new Allocating());
     }
 
+    @Trace(size = "nothing")
+    static void misnamed(int value) {}
+
     @Trace(root = true)
     void platform() throws Exception {
+        // A mark that cannot be followed must not stop the counting.
+        try {
+            misnamed(1);
+        } catch (IllegalArgumentException expected) {
+            sink = null;
+        }
         for (int call = 0; call < CALLS; call++) {
             large();
             nothing(call);
