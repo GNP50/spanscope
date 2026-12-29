@@ -68,10 +68,21 @@ def go(groups):
     return lines
 
 
+def java(groups):
+    lines = [f"// {NOTE}", "package io.github.gnp50.spanscope.internal;", "",
+             "/** The numbers of the event format. */", "final class Wire {", "    private Wire() {}"]
+    for group, values in groups:
+        for name, value, text in values:
+            lines += ["", f"    /** {text} */",
+                      f"    static final int {full(group, name)} = {value};"]
+    return lines + ["}"]
+
+
 # Each package adds its own file here.
 TARGETS = {
     "languages/go/internal/wire/wire.go": go,
     "languages/javascript/src/wire.ts": typescript,
+    "languages/jvm/java/src/main/java/io/github/gnp50/spanscope/internal/Wire.java": java,
     "languages/python/src/spanscope/_wire.py": python,
 }
 

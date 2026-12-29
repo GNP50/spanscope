@@ -26,3 +26,11 @@ spanscope.json
 /languages/javascript/node_modules/
 /languages/javascript/dist/
 /languages/javascript/THIRD-PARTY-NOTICES.md
+
+# What the build of the packages for the JVM makes.
+/languages/jvm/**/build/
+/languages/jvm/.gradle/
+/languages/jvm/.kotlin/
+/languages/jvm/java/src/main/resources/
+/conformance/jvm/build/
+/site/examples/jvm/build/

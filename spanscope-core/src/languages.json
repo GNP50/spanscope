@@ -98,5 +98,22 @@
       "wait": "Start them with a spanscope.Group, and wait for it before you use their results.",
       "threads": "Start them with a spanscope.Group, and wait for it before you use their results."
     }
+  },
+  "java": {
+    "name": "Java",
+    "trace": "@Trace",
+    "size": "@Trace(size = \"items\")",
+    "memo_probe": "@Trace(memoProbe = true)",
+    "memo_probe_result": "@Trace(memoProbe = true, probeResult = true)",
+    "memo_probe_values": "@Trace(memoProbe = true, showArguments = true)",
+    "flow": "@Trace(flow = true)",
+    "track": "@Trace(track = \"object\")",
+    "purity": "with the option verify() of a Memo",
+    "hidden": ["static fields", "captured variables", "objects reached through another reference"],
+    "contention": "starting threads, locks, the garbage collector, or caches",
+    "overlap": {
+      "wait": "Give them to an executor from Spanscope.executor, or in Kotlin start them with async inside of coroutineScope.",
+      "threads": "Give them to an executor from Spanscope.executor, or in Kotlin start them with async on Dispatchers.Default inside of coroutineScope."
+    }
   }
 }

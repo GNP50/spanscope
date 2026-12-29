@@ -1,0 +1,67 @@
+{
+  "name": "Kotlin",
+  "differences": [
+    {
+      "scenarios": [
+        "async_interleaved"
+      ],
+      "paths": [
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "The function that starts the coroutines stops until they are done, which divides it into two steps."
+    },
+    {
+      "scenarios": [
+        "cancelled"
+      ],
+      "paths": [
+        "profile.chains[].poll_count",
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "A cancelled coroutine goes on once more, to end itself, and its caller stops until then: one more step each."
+    },
+    {
+      "scenarios": [
+        "objects"
+      ],
+      "paths": [
+        "profile.objects.fields*",
+        "profile.objects.sites*",
+        "profile.objects.instances[].calls[].touches",
+        "profile.objects.instances[].history[].lines*"
+      ],
+      "reason": "The package compares an object before and after a call. It cannot count single reads and writes or name their lines."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": "yes",
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": {
+      "state": "no",
+      "note": "The package compares an object before and after a call."
+    },
+    "context": "yes",
+    "automatic": "yes",
+    "memory": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Use Java Flight Recorder for that."
+    },
+    "io": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    }
+  }
+}

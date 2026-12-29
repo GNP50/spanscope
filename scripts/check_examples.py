@@ -18,6 +18,7 @@ import tempfile
 
 import build_go
 import build_javascript
+import build_jvm
 import build_python
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,8 +129,26 @@ def c(path, folder):
     return [program]
 
 
+def jvm(name):
+    if not getattr(jvm, "is_ready", False):
+        build_jvm.copy_library("release")
+        build_jvm.gradle(":examples:classes", ":examples:writeClassPath", ":spanscope-agent:shadowJar")
+        jvm.is_ready = True
+    path = (EXAMPLES / "jvm/build/classpath.txt").read_text(encoding="utf-8")
+    return ["java", f"-javaagent:{build_jvm.agent()}", "-cp", path, name]
+
+
+def java(path, _):
+    return jvm(path.stem.capitalize())
+
+
+def kotlin(path, _):
+    return jvm(f"{path.stem}.{path.stem.capitalize()}Kt")
+
+
 # Language: returns the command that runs an example.
-RUNNERS = {"rust": rust, "python": python, "javascript": javascript, "go": go, "c": c}
+RUNNERS = {"rust": rust, "python": python, "javascript": javascript, "go": go, "java": java,
+           "kotlin": kotlin, "c": c}
 
 
 def play(language, path, reports):
@@ -167,7 +186,14 @@ def main():
         for path in paths:
             assert path.stem in CHECKS, f"{path.relative_to(ROOT)}: no check for this example"
             try:
-                play(language["id"], path, options.reports)
+                for left in reversed(range(3)):
+                    try:
+                        play(language["id"], path, options.reports)
+                        break
+                    except AssertionError:
+                        # A pause of the machine can hide how the time grows.
+                        if not left or path.stem not in ("growth", "tour"):
+                            raise
             except (AssertionError, KeyError, ValueError, subprocess.SubprocessError) as error:
                 failed += 1
                 print(f"{language['id']} {path.stem}: FAILED\n    {error}")

@@ -1,0 +1,207 @@
+package io.github.gnp50.spanscope.agent;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledForJreRange;
+import org.junit.jupiter.api.condition.JRE;
+import org.junit.jupiter.api.io.TempDir;
+
+class AgentTest {
+    private static final String AGENT = System.getProperty("spanscope.agent");
+    private static final String JAVA = System.getProperty("java.home") + File.separator + "bin" + File.separator + "java";
+
+    @TempDir Path folder;
+
+    private record Outcome(int code, String output, JsonObject profile) {
+        /** Calls by chain, as in "run > load". */
+        Map<String, Integer> counts() {
+            Map<String, Integer> counts = new TreeMap<>();
+            for (JsonElement chain : profile.getAsJsonArray("chains")) {
+                List<String> names = new ArrayList<>();
+                for (JsonElement span : chain.getAsJsonObject().getAsJsonArray("path")) {
+                    names.add(profile.getAsJsonArray("spans").get(span.getAsInt()).getAsJsonObject()
+                            .get("name").getAsString());
+                }
+                counts.put(String.join(" > ", names), chain.getAsJsonObject().get("count").getAsInt());
+            }
+            return counts;
+        }
+
+        JsonObject chain(String name) {
+            int at = 0;
+            for (JsonElement chain : profile.getAsJsonArray("chains")) {
+                int last = chain.getAsJsonObject().getAsJsonArray("path").asList().stream()
+                        .reduce((one, other) -> other).orElseThrow().getAsInt();
+                if (profile.getAsJsonArray("spans").get(last).getAsJsonObject().get("name").getAsString().equals(name)) {
+                    return chain.getAsJsonObject();
+                }
+                at++;
+            }
+            throw new AssertionError("no " + name + " in " + at + " chains");
+        }
+
+        JsonObject root() {
+            return profile.getAsJsonArray("roots").get(0).getAsJsonObject();
+        }
+
+        String evidence() {
+            return root().getAsJsonObject("execution").get("status").getAsString();
+        }
+    }
+
+    private Outcome start(Map<String, String> environment, String... command) throws Exception {
+        Path file = folder.resolve("profile.json");
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).directory(folder.toFile());
+        builder.environment().keySet().removeIf(name -> name.startsWith("SPANSCOPE_") || name.contains("JAVA_"));
+        builder.environment().put("SPANSCOPE_OUTPUT", file.toString());
+        builder.environment().putAll(environment);
+        Process process = builder.start();
+        String output = new String(process.getInputStream().readAllBytes());
+        assertTrue(process.waitFor(60, TimeUnit.SECONDS));
+        JsonObject profile = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonObject() : null;
+        if (profile != null) {
+            assertEquals(0, profile.getAsJsonObject("meta").getAsJsonObject("capture").get("dropped_records").getAsInt());
+        }
+        return new Outcome(process.exitValue(), output, profile);
+    }
+
+    private Outcome play(String type, String program, String options, String... environment) throws Exception {
+        String path = System.getProperty("java.class.path");
+        Map<String, String> variables = new TreeMap<>();
+        for (int at = 0; at < environment.length; at += 2) {
+            variables.put(environment[at], environment[at + 1]);
+        }
+        return start(variables, JAVA, "-javaagent:" + AGENT + options, "-cp", path,
+                "programs." + type, program);
+    }
+
+    @Test
+    void connectsPoolsAndFutures() throws Exception {
+        Outcome outcome = play("Programs", "pool", "");
+        assertEquals(Map.of("Programs.pool", 1, "Programs.pool > Programs.work", 22), outcome.counts(), outcome.output);
+        assertEquals("complete", outcome.evidence());
+    }
+
+    @Test
+    @EnabledForJreRange(min = JRE.JAVA_21)
+    void connectsManyVirtualThreads() throws Exception {
+        Outcome outcome = play("Programs", "virtual", "");
+        assertEquals(20_000, outcome.counts().get("Programs.virtual > Programs.work"), outcome.output);
+    }
+
+    @Test
+    void readsWhatTheMarkNames() throws Exception {
+        Outcome outcome = play("Programs", "options", "", "SPANSCOPE_FAKE_CLOCK", "1");
+        assertEquals("", outcome.output);
+        assertEquals(1, outcome.counts().get("Programs.Shop.new"));
+        assertEquals(1, outcome.counts().get("block > Programs.Shop.load"));
+        assertEquals("done", outcome.root().get("outcome").getAsString());
+        assertEquals("test", outcome.root().getAsJsonObject("attributes").get("kind").getAsString());
+        String text = outcome.profile.toString();
+        assertTrue(text.contains("this.rows"), text);
+    }
+
+    @Test
+    void saysWhichNameIsWrong() throws Exception {
+        assertEquals("@Trace on Programs.wrong: no parameter \"rowz\", there are only [rows]\n",
+                play("Programs", "mistake", "").output.replace("\r", ""));
+    }
+
+    @Test
+    void writesTheProfileWhenTheProgramExits() throws Exception {
+        Outcome outcome = play("Programs", "exits", "");
+        assertEquals(3, outcome.code);
+        assertEquals(1, outcome.counts().get("Programs.exits > Programs.work"));
+    }
+
+    @Test
+    void doesNothingWhenSwitchedOff() throws Exception {
+        Outcome outcome = play("Programs", "exits", "", "SPANSCOPE_ENABLED", "0");
+        assertEquals("", outcome.output);
+        assertEquals(null, outcome.profile);
+    }
+
+    @Test
+    void measuresAProgramWithoutMarks() throws Exception {
+        List<String> command = new ArrayList<>(List.of(JAVA, "-jar", AGENT, "run", "-o", "profile.json",
+                "-include", "programs.Programs*", "-Xmx200m", "-cp",
+                System.getProperty("java.class.path"), "programs.Programs", "automatic"));
+        Outcome outcome = start(Map.of(), command.toArray(String[]::new));
+        assertEquals("", outcome.output);
+        Map<String, Integer> counts = outcome.counts();
+        String above = "Programs.main > Programs.automatic";
+        assertEquals(1, counts.get("Programs.main"), counts.toString());
+        assertEquals(1, counts.get(above + " > Programs.plain"), counts.toString());
+        long inside = counts.keySet().stream()
+                .filter(chain -> chain.startsWith(above + " > Programs.lambda$") && chain.endsWith("Programs.plain")).count();
+        assertEquals(2, inside, counts.toString());
+        assertFalse(counts.toString().contains("constant"), counts.toString());
+
+        Outcome report = start(Map.of(), JAVA, "-jar", AGENT, "report", "profile.json", "--output", "report", "--no-open");
+        assertEquals(0, report.code, report.output);
+        assertTrue(Files.exists(folder.resolve("report/index.html")));
+        assertEquals(1, start(Map.of(), JAVA, "-jar", AGENT, "report", "missing.json").code);
+        assertEquals(2, start(Map.of(), JAVA, "-jar", AGENT, "nothing").code);
+        assertTrue(Arrays.asList(folder.toFile().list()).contains("profile.json"));
+    }
+
+    @Test
+    void followsCoroutines() throws Exception {
+        Outcome outcome = play("CoroutinesKt", "dispatchers", "");
+        assertEquals("", outcome.output);
+        Map<String, Integer> counts = outcome.counts();
+        assertEquals(1, counts.get("dispatchers"), counts.toString());
+        assertEquals(100, counts.get("dispatchers > load"), counts.toString());
+        assertEquals(100, counts.get("dispatchers > load > parse"), counts.toString());
+        assertEquals("complete", outcome.evidence());
+        JsonObject load = outcome.chain("load");
+        // It waits 20 ms each time.
+        assertTrue(load.get("total_ns").getAsLong() > 2_000_000_000L, load.toString());
+        assertTrue(load.get("active_ns").getAsLong() < 1_000_000_000L, load.toString());
+    }
+
+    @Test
+    void keepsTheBehaviorOfSuspendFunctions() throws Exception {
+        Outcome outcome = play("CoroutinesKt", "kinds", "");
+        assertEquals("tail 5, recursion 10, caught broken, long 9000000000 2.5, member 7, null\n@Trace on sized: "
+                + "size, memoProbe, and track need a function that returns without stopping; "
+                + "use them on the normal functions it calls\n",
+                outcome.output.replace("\r", ""));
+        Map<String, Integer> counts = outcome.counts();
+        assertEquals(1, counts.get("kinds > tail"), counts.toString());
+        assertEquals(1, counts.get("kinds > recursion > recursion > recursion"), counts.toString());
+        assertEquals(1, outcome.chain("fails").get("cancelled").getAsInt());
+        assertEquals("complete", outcome.evidence());
+    }
+
+    @Test
+    void measuresFlowsAndBlocks() throws Exception {
+        Outcome outcome = play("CoroutinesKt", "flows", "", "SPANSCOPE_FAKE_CLOCK", "1");
+        assertEquals("", outcome.output);
+        assertEquals(300, outcome.chain("numbers").get("self_ns").getAsInt());
+        assertEquals(3_005, outcome.chain("flows").get("self_ns").getAsInt());
+        assertEquals(3, outcome.counts().get("flows > use"), outcome.counts().toString());
+    }
+
+    @Test
+    void measuresCoroutinesWithoutMarks() throws Exception {
+        Outcome outcome = play("CoroutinesKt", "unmarked", "=include=programs.CoroutinesKt*");
+        assertEquals("", outcome.output);
+        assertTrue(outcome.counts().containsKey("main > unmarked > waits"), outcome.counts().toString());
+    }
+}

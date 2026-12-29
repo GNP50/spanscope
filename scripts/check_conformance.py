@@ -22,6 +22,7 @@ import tempfile
 
 import build_go
 import build_javascript
+import build_jvm
 import build_python
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,12 +75,33 @@ def go(_):
     return [str(program)]
 
 
+@functools.lru_cache
+def jvm_programs():
+    build_jvm.copy_library("release")
+    build_jvm.gradle(":conformance:classes", ":conformance:writeClassPath", ":spanscope-agent:shadowJar")
+    path = (FOLDER / "jvm/build/classpath.txt").read_text(encoding="utf-8")
+    return ["java", "-Xshare:auto", "-XX:TieredStopAtLevel=1", f"-javaagent:{build_jvm.agent()}", "-cp", path]
+
+
+def java(_):
+    return [*jvm_programs(), "conformance.Scenarios"]
+
+
+def kotlin(_):
+    return [*jvm_programs(), "conformance.KotlinScenariosKt"]
+
+
+# Both write the same package name into the profile, and get the same advice.
+TEXTS["kotlin"] = TEXTS["java"]
+
 # Language: the command that plays a scenario, whose name is appended.
 PROGRAMS = {
     "rust": rust,
     "python": python,
     "javascript": javascript,
     "go": go,
+    "java": java,
+    "kotlin": kotlin,
 }
 
 

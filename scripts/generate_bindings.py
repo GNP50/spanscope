@@ -62,6 +62,10 @@ LANGUAGES = {
         "spanscope_ffi.ts": "languages/javascript/src/ffi/spanscope_ffi.ts",
         "spanscope_ffi-ffi.ts": "languages/javascript/src/ffi/spanscope_ffi-ffi.ts",
     }),
+    "java": (official("kotlin"), {
+        "io/github/gnp50/spanscope/ffi/spanscope_ffi.kt":
+            "languages/jvm/java/src/main/kotlin/io/github/gnp50/spanscope/ffi/spanscope_ffi.kt",
+    }),
     "go": (go, {
         "spanscope_ffi/spanscope_ffi.go": "languages/go/internal/ffi/spanscope_ffi.go",
         "spanscope_ffi/spanscope_ffi.h": "languages/go/internal/ffi/spanscope_ffi.h",

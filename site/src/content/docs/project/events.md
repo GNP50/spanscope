@@ -39,7 +39,7 @@ With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to 
 | `ATTRIBUTE` | name | call | length | The payload is UTF-8 text |
 | `OUTCOME` | | call | length | The payload is UTF-8 text |
 | `SPAWN` | | the new spawn | parent call | Work is about to be started elsewhere |
-| `ATTACH` | | the attachment | spawn | The work runs on this track from here |
+| `ATTACH` | | the attachment | spawn | The work runs on this track from here. `ASYNC`: it comes and goes with the steps of a task |
 | `DETACH` | | attachment | | It stops running. `LAST`: it ended |
 | `JOIN` | | spawn | parent call | The parent waited for all work of the spawn |
 | `RELEASE` | | spawn | | No more work will be attached |
@@ -60,6 +60,9 @@ With the flag `PAYLOAD`, `value` bytes follow the record. Zeros fill them up to 
 - **Order.** Events of a stream are in order. Between streams, the cause comes first: code that
   starts work submits its block before the work can run, and code that ends work submits its
   block before it reports the end.
+- **What runs is a stack.** `SUSPEND` and `DETACH` count only for the innermost one, and a call
+  that runs is suspended before its `END`. An attachment that has stopped is attached once more
+  for its last `DETACH`.
 - **Clock.** `at` comes from a monotonic clock of the language. `start` gets what it says at that
   moment as `origin_ns`, and the engine subtracts it. The engine has no clock of its own.
 - **Numbers of calls are never reused.** The engine survives it, but the profile is wrong.
