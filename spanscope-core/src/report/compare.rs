@@ -181,6 +181,7 @@ impl Routine {
     }
 
     /// `None` when some of its bytes could not be counted.
+    #[cfg(feature = "catalog")]
     pub(super) fn allocated(&self) -> Option<u128> {
         (!self.alloc_unknown).then_some(self.alloc_bytes)
     }
