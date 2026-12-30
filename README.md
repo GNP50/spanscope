@@ -46,6 +46,7 @@ All languages share one engine and one report. The same marks give the same resu
 | A call that changes an object, or one that changes nothing | [Track the object](https://gnp50.github.io/spanscope/guides/objects/) |
 | Time in untraced functions, small reads, waits for locks | [Hidden costs](https://gnp50.github.io/spanscope/guides/hidden-costs/) (Rust on Linux) |
 | A change is faster, or only the noise is different | [Compare several recordings](https://gnp50.github.io/spanscope/guides/compare/) |
+| Which of many projects gained the most | [Open them all in one report](https://gnp50.github.io/spanscope/guides/catalog/) with `cargo spanscope catalog` |
 
 Not every language can do all of this: see [the table of features](https://gnp50.github.io/spanscope/reference/features/).
 

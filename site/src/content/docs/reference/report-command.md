@@ -27,3 +27,18 @@ It is the same program, and it opens profiles of every language.
 | `--summary FILE` | Write the comparison, or the calls that could overlap, as Markdown |
 | `--export FORMAT:FILE` | Also write a `chrome`, `perfetto`, or `speedscope` trace |
 | `--inline-limit-mib N` | Largest profile to put into the page itself (50) |
+
+## Many projects
+
+```sh
+cargo spanscope catalog FOLDER_OR_ZIP [options]
+```
+
+Lists the cases of [many projects](/spanscope/guides/catalog/) in one report. Only `cargo spanscope` has it, and it reads profiles of every language.
+
+| Option | Meaning |
+| --- | --- |
+| `--output DIR` | Where to put `index.html` and the reports in `casi/` (`spanscope-catalog`) |
+| `--open`, `--no-open` | Open it in the browser |
+| `--list` | Only print the projects and cases |
+| `--inline-limit-mib N` | Largest profile to put into the page of its case (50) |

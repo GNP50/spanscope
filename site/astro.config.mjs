@@ -28,6 +28,7 @@ export default defineConfig({
             'guides/objects',
             'guides/patterns',
             'guides/compare',
+            'guides/catalog',
           ],
         },
         { label: 'Languages', items: [{ autogenerate: { directory: 'languages' } }] },
