@@ -22,7 +22,10 @@ alloc-tracker = ["memory"]
 ml = ["enabled"]
 viewer = ["enabled", "report"]
 # The report command: reading, comparing, and exporting profiles.
-report = ["dep:flate2", "dep:rawzip"]
+report = ["dep:flate2"]
+# Many projects at once, for `cargo spanscope` alone: the libraries of other languages are
+# close to their size limit.
+catalog = ["report", "dep:rawzip"]
 object-tracking = ["enabled"]
 dataflow = ["enabled"]
 io-tracker = ["enabled"]

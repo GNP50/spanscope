@@ -69,6 +69,7 @@ impl Plan {
     }
 
     /// Reserves the page of many projects, which may replace only an earlier one.
+    #[cfg(feature = "catalog")]
     pub(super) fn catalog(&mut self, path: &Path) -> Result<(), String> {
         self.page(path, super::page::CATALOG_MARKER, "a spanscope catalog")
     }

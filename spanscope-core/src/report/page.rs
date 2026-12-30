@@ -8,8 +8,10 @@ pub(crate) const INLINE_LIMIT: usize = 50 * 1024 * 1024;
 pub(crate) const MARKER: &str = "<script id=\"spanscope-bootstrap\"";
 
 /// The page that lists many projects; the same command writes it.
+#[cfg(feature = "catalog")]
 const CATALOG: &str = include_str!("../../assets/catalog.html");
 /// Present in every page made from that template.
+#[cfg(feature = "catalog")]
 pub(crate) const CATALOG_MARKER: &str = "<script id=\"spanscope-catalog\"";
 
 /// JSON that cannot end the script element around it.
@@ -44,6 +46,7 @@ pub(crate) fn page(bootstrap: &serde_json::Value, elements: &str) -> String {
 }
 
 /// Text as the contents of an element.
+#[cfg(feature = "catalog")]
 fn escape_text(source: &str) -> String {
     source
         .replace('&', "&amp;")
@@ -52,12 +55,14 @@ fn escape_text(source: &str) -> String {
 }
 
 /// The report of one of many cases, with its name as the title of the window.
+#[cfg(feature = "catalog")]
 pub(crate) fn titled_page(title: &str, bootstrap: &serde_json::Value, elements: &str) -> String {
     let title = format!("<title>{} — spanscope</title>", escape_text(title));
     page(bootstrap, elements).replacen("<title>spanscope — execution profile</title>", &title, 1)
 }
 
 /// The page that lists `cases`.
+#[cfg(feature = "catalog")]
 pub(crate) fn catalog(cases: &serde_json::Value) -> String {
     CATALOG.replace("__SPANSCOPE_CATALOG__", &escape(&cases.to_string()))
 }
