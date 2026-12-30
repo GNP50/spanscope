@@ -137,13 +137,7 @@ fn parse_args(name: Name<'_>, args: &[OsString]) -> Result<Request, String> {
             let amount = args
                 .get(position)
                 .ok_or("--inline-limit-mib needs a number")?;
-            let number = amount
-                .to_string_lossy()
-                .parse::<usize>()
-                .map_err(|_| "invalid inline limit")?;
-            inline_limit = number
-                .checked_mul(1024 * 1024)
-                .ok_or("inline limit is too large")?;
+            inline_limit = parse_mebibytes(amount)?;
         } else if argument == "--open" {
             open = true;
         } else if argument == "--no-open" {
@@ -180,6 +174,15 @@ fn parse_args(name: Name<'_>, args: &[OsString]) -> Result<Request, String> {
     }))
 }
 
+fn parse_mebibytes(amount: &OsString) -> Result<usize, String> {
+    let number = amount
+        .to_string_lossy()
+        .parse::<usize>()
+        .map_err(|_| "invalid inline limit")?;
+    let bytes = number.checked_mul(1024 * 1024);
+    Ok(bytes.ok_or("inline limit is too large")?)
+}
+
 /// A profile as read from disk, plus its JSON when the file is compressed.
 struct Input {
     raw: Vec<u8>,
@@ -187,16 +190,35 @@ struct Input {
 }
 
 impl Input {
-    fn read(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
-        let raw = fs::read(path)?;
+    /// `limit` is the most bytes that a compressed file can hold.
+    fn new(raw: Vec<u8>, limit: u64) -> std::io::Result<Self> {
         let decoded = if raw.starts_with(&[0x1f, 0x8b]) {
             let mut decoded = Vec::new();
-            GzDecoder::new(raw.as_slice()).read_to_end(&mut decoded)?;
+            GzDecoder::new(raw.as_slice())
+                .take(limit.saturating_add(1))
+                .read_to_end(&mut decoded)?;
+            if decoded.len() as u64 > limit {
+                let problem = format!("decompresses to more than {limit} bytes");
+                return Err(std::io::Error::other(problem));
+            }
             Some(decoded)
         } else {
             None
         };
         Ok(Self { raw, decoded })
+    }
+
+    /// `role` is empty, or says which profile it is and ends with a space.
+    fn profile(&self, role: &str) -> Result<Profile, String> {
+        let profile: Profile =
+            serde_json::from_slice(self.json()).map_err(|error| error.to_string())?;
+        if profile.schema_version != 1 {
+            return Err(format!(
+                "unsupported {role}schema_version {}; expected 1",
+                profile.schema_version
+            ));
+        }
+        Ok(profile)
     }
 
     fn json(&self) -> &[u8] {
@@ -217,16 +239,10 @@ fn read_side(
 ) -> Result<(Input, Profile, Side), Box<dyn std::error::Error>> {
     let parse = |path: &PathBuf| -> Result<(Input, Profile), Box<dyn std::error::Error>> {
         let named = |error: String| format!("{}: {error}", path.display());
-        let input = Input::read(path).map_err(|error| named(error.to_string()))?;
-        let profile: Profile =
-            serde_json::from_slice(input.json()).map_err(|error| named(error.to_string()))?;
-        if profile.schema_version != 1 {
-            return Err(format!(
-                "unsupported {role}schema_version {}; expected 1",
-                profile.schema_version
-            )
-            .into());
-        }
+        let input = fs::read(path)
+            .and_then(|raw| Input::new(raw, u64::MAX))
+            .map_err(|error| named(error.to_string()))?;
+        let profile = input.profile(role).map_err(named)?;
         Ok((input, profile))
     };
     let mut side = Side::new();
