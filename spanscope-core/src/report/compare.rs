@@ -179,6 +179,11 @@ impl Routine {
             Metric::Wall => 0,
         }
     }
+
+    /// `None` when some of its bytes could not be counted.
+    pub(super) fn allocated(&self) -> Option<u128> {
+        (!self.alloc_unknown).then_some(self.alloc_bytes)
+    }
 }
 
 /// Time during which at least one retained root ran. Self times of threads that

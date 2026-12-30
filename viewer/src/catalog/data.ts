@@ -1,4 +1,5 @@
-import { list, num, object, str } from '../model/json';
+import type { Build } from '../generated/profile';
+import { list, num, object, str, type Json } from '../model/json';
 
 /** What `cargo spanscope catalog` writes into the page. */
 
@@ -9,7 +10,37 @@ export interface Recording {
   wallNs: number | null;
   runs: number;
   functions: number;
+  /** The recording limit removed runs, which are missing from the time. */
+  evicted: boolean;
   startedAt: string;
+  /** `null` when the program did not count bytes. */
+  allocBytes: number | null;
+  /** `null` in profiles that do not say how the program was compiled. */
+  build: Build | null;
+  host: string;
+  /** Language and version, `null` for Rust. */
+  runtime: string | null;
+  insightCount: number;
+  /** The most severe ones. */
+  insights: Insight[];
+}
+
+export interface Insight {
+  severity: string;
+  title: string;
+  explanation: string;
+}
+
+/** One of the functions with the most self time. */
+export interface TopFunction {
+  name: string;
+  file: string;
+  selfNs: number;
+  /** Of the self time of all functions. */
+  share: number;
+  /** `null` when the function, or the whole profile, is not there before. */
+  beforeSelfNs: number | null;
+  allocBytes: number | null;
 }
 
 export interface Case {
@@ -26,6 +57,10 @@ export interface Case {
   /** `null` when the delivery has only one profile of the case. */
   before: Recording | null;
   after: Recording | null;
+  /** Of the later profile, or of the only one. */
+  top: TopFunction[];
+  /** What the manifest says about the machine. */
+  system: Json | null;
 }
 
 export interface Issue {
@@ -39,15 +74,24 @@ export interface Catalog {
   issues: Issue[];
 }
 
+const known = (value: unknown): number | null => (typeof value === 'number' ? value : null);
+
 function recording(value: unknown): Recording | null {
   if (value === null || value === undefined) return null;
   const item = object(value);
   return {
     broken: item.broken === true,
-    wallNs: typeof item.wall_ns === 'number' ? item.wall_ns : null,
+    wallNs: known(item.wall_ns),
     runs: num(item.runs),
     functions: num(item.functions),
+    evicted: item.evicted === true,
     startedAt: str(item.started_at),
+    allocBytes: known(item.alloc_bytes),
+    build: item.build ? (item.build as Build) : null,
+    host: [str(object(item.host).os), str(object(item.host).arch)].filter(Boolean).join(' '),
+    runtime: str(item.runtime) || null,
+    insightCount: num(item.insight_count),
+    insights: list(item.insights).map(object).map(insight => ({ severity: str(insight.severity), title: str(insight.title), explanation: str(insight.explanation) })),
   };
 }
 
@@ -71,19 +115,33 @@ export function parseCatalog(text: string): Catalog {
         href: report.length ? report.map(encodeURIComponent).join('/') : null,
         before: recording(item.before),
         after: recording(item.after),
+        top: list(item.top).map(object).map(top => ({
+          name: str(top.name),
+          file: str(top.file),
+          selfNs: num(top.self_ns),
+          share: num(top.share),
+          beforeSelfNs: known(top.before_self_ns),
+          allocBytes: known(top.alloc_bytes),
+        })),
+        system: project.system === null || project.system === undefined ? null : typeof project.system === 'object' && !Array.isArray(project.system) ? (project.system as Json) : { system: project.system },
       };
     }),
     issues: list(data.issues).map(entry => ({ place: str(object(entry).place), problem: str(object(entry).problem) })),
   };
 }
 
-/** Relative change of the elapsed time, `null` when it cannot be told. */
-export function change(item: Case): number | null {
-  const [before, after] = [item.before?.wallNs ?? null, item.after?.wallNs ?? null];
-  if (before === null || after === null) return null;
+/** `null` when it cannot be told. */
+export function relative(before: number | null | undefined, after: number | null | undefined): number | null {
+  if (typeof before !== 'number' || typeof after !== 'number') return null;
   if (before === 0) return after === 0 ? 0 : null;
   return after / before - 1;
 }
+
+/** Relative change of the elapsed time. */
+export const change = (item: Case): number | null => relative(item.before?.wallNs, item.after?.wallNs);
+
+/** The later profile, or the only one that can be read. */
+export const main = (item: Case): Recording | null => [item.after, item.before].find(side => side && !side.broken) ?? null;
 
 /** Why there is no change to show. */
 export function missing(item: Case): string {

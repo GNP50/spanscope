@@ -320,7 +320,7 @@ fn every_case_has_a_report_and_a_row() {
     let mut empty = fixture();
     empty["roots"] = serde_json::json!([]);
     let hostile = "</script><script>window.__pwned=1</script>";
-    let manifest = serde_json::json!({"progetto": hostile, "profili": [
+    let manifest = serde_json::json!({"progetto": hostile, "sistema": {"cpu": "A"}, "profili": [
         {"caso": "a/b", "prima": "prima.json.gz", "dopo": "dopo.json.gz"},
         {"caso": "A b", "profilo": "vuoto.json.gz"},
         {"caso": "rotto", "prima": "prima.json.gz", "dopo": "rotto.json.gz"},
@@ -357,6 +357,13 @@ fn every_case_has_a_report_and_a_row() {
     assert_eq!(case(0)["before"]["wall_ns"], case(0)["after"]["wall_ns"]);
     assert!(case(0)["after"]["wall_ns"].as_u64().unwrap() > 0);
     assert!(case(0)["after"]["functions"].as_u64().unwrap() > 0);
+    // For the comparison of cases: the most expensive function first, with its earlier time.
+    let top = case(0)["top"].as_array().unwrap();
+    assert!(top[0]["self_ns"].as_u64() >= top[1]["self_ns"].as_u64());
+    assert_eq!(top[0]["self_ns"], top[0]["before_self_ns"]);
+    assert_eq!(case(1)["top"][0]["before_self_ns"], Value::Null);
+    assert_eq!(case(0)["after"]["host"], fixture()["meta"]["host"]);
+    assert_eq!(data["projects"][0]["system"]["cpu"], "A");
     // Without runs there is no elapsed time, which is not the same as zero.
     assert_eq!(case(1)["after"]["wall_ns"], Value::Null);
     assert_eq!(case(1)["before"], Value::Null);
