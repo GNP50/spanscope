@@ -1,10 +1,11 @@
 //! Many projects at once: `catalog FOLDER`.
 
+mod archive;
 mod files;
 mod projects;
 
 use super::{Name, Outcome};
-use files::{Files, Issue};
+use files::{Files, Issue, Limits};
 use projects::{Project, Recording};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -15,7 +16,7 @@ struct Options {
 }
 
 fn usage(name: Name<'_>) -> String {
-    const USAGE: &str = " catalog <folder>\n\nLists the projects of a folder, the cases of each, and what cannot be used. A project is a folder with manifest.json: {\"progetto\": NAME, \"sistema\": {...}, \"profili\": [{\"caso\": NAME, \"prima\": PATH, \"dopo\": PATH}, {\"caso\": NAME, \"profilo\": PATH}]}. Without a list of profiles, files called CASE-prima and CASE-dopo, or prima and dopo, are paired.";
+    const USAGE: &str = " catalog <folder or zip>\n\nLists the projects of a folder or a zip archive, and of the archives inside, the cases of each, and what cannot be used. A project is a folder with manifest.json: {\"progetto\": NAME, \"sistema\": {...}, \"profili\": [{\"caso\": NAME, \"prima\": PATH, \"dopo\": PATH}, {\"caso\": NAME, \"profilo\": PATH}]}. Without a list of profiles, files called CASE-prima and CASE-dopo, or prima and dopo, are paired.";
     format!("{}{USAGE}", name.command)
 }
 
@@ -30,16 +31,24 @@ fn parse_args(args: &[OsString]) -> Result<Option<Options>, String> {
             return Err(format!("unknown option: {}", argument.to_string_lossy()));
         }
         if input.replace(PathBuf::from(argument)).is_some() {
-            return Err("give one folder; it can hold many projects".into());
+            return Err("give one folder or archive; it can hold many projects".into());
         }
     }
-    let input = input.ok_or("provide a folder")?;
+    let input = input.ok_or("provide a folder or a zip archive")?;
     Ok(Some(Options { input }))
 }
 
 /// Such as `2 cases`.
 fn count(number: usize, noun: &str) -> String {
     format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
+}
+
+/// Text for a terminal, which names from an archive must not control.
+fn plain(text: &str) -> String {
+    text.replace(
+        |character: char| character.is_control() && character != '\n',
+        "?",
+    )
 }
 
 fn listing(projects: &[Project]) -> String {
@@ -75,7 +84,8 @@ fn listing(projects: &[Project]) -> String {
 fn warnings(program: &str, issues: &[Issue]) -> String {
     issues
         .iter()
-        .map(|issue| format!("{program}: warning: {}: {}\n", issue.place, issue.problem))
+        .map(|issue| format!("{}: {}", issue.place, issue.problem).replace('\n', "?"))
+        .map(|issue| format!("{program}: warning: {}\n", plain(&issue)))
         .collect()
 }
 
@@ -100,7 +110,7 @@ pub(super) fn command(name: Name<'_>, args: &[OsString]) -> Outcome {
         }
     };
     let mut issues = Vec::new();
-    let found = Files::open(&options.input, None, &mut issues).and_then(|files| {
+    let found = Files::open(&options.input, None, Limits::DEFAULT, &mut issues).and_then(|files| {
         let projects = projects::find(&files, &mut issues);
         if projects.is_empty() {
             return Err(format!("{} holds no project", options.input.display()));
@@ -111,7 +121,7 @@ pub(super) fn command(name: Name<'_>, args: &[OsString]) -> Outcome {
     match found {
         Ok(projects) => Outcome {
             success: true,
-            output: listing(&projects),
+            output: plain(&listing(&projects)),
             errors,
         },
         Err(error) => {

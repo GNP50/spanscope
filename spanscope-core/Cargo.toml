@@ -25,7 +25,7 @@ viewer = ["enabled", "report"]
 report = ["dep:flate2"]
 # Many projects at once, for `cargo spanscope` alone: the libraries of other languages are
 # close to their size limit.
-catalog = ["report"]
+catalog = ["report", "dep:rawzip"]
 object-tracking = ["enabled"]
 dataflow = ["enabled"]
 io-tracker = ["enabled"]
@@ -39,6 +39,8 @@ serde.workspace = true
 serde_json.workspace = true
 schemars = { workspace = true, optional = true }
 flate2 = { version = "1.0.28", optional = true }
+# Reads the structure of archives and nothing else: no dependencies and no `unsafe`.
+rawzip = { version = "0.5", optional = true }
 # Cargo.lock stays below 0.3.77, which needs a newer compiler than the MSRV.
 backtrace = { version = "0.3.71", optional = true }
 

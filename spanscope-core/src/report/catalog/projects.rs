@@ -1,6 +1,6 @@
 //! Which projects a delivery holds, and the profiles of their cases.
 
-use super::files::{join, split, Files, Issue};
+use super::files::{is_archive, join, split, Files, Issue};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,11 +83,17 @@ fn project_folder(folder: &str) -> &str {
     }
 }
 
+/// The name of a folder, or of an archive without its extension.
 fn folder_name<'a>(files: &'a Files, folder: &'a str) -> &'a str {
-    if folder.is_empty() {
+    let name = if folder.is_empty() {
         &files.name
     } else {
         split(folder).1
+    };
+    if is_archive(name) {
+        &name[..name.len() - ".zip".len()]
+    } else {
+        name
     }
 }
 

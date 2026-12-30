@@ -1,6 +1,7 @@
 //! `cargo spanscope catalog` on folders like the ones that projects deliver.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -189,4 +190,99 @@ fn a_folder_without_projects_fails() {
     assert!(catalog(&dir.0, &["--help"])
         .output
         .contains("manifest.json"));
+}
+
+/// Names, Unix modes, and contents.
+fn zip(files: &[(&str, u32, &[u8])]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut archive = rawzip::ZipArchiveWriter::new(&mut bytes);
+    for (name, mode, contents) in files {
+        let (mut entry, config) = archive
+            .new_file(rawzip::path::EntryPath::verbatim(name.as_bytes()))
+            .unix_permissions(*mode)
+            .start()
+            .unwrap();
+        let mut writer = config.wrap(&mut entry);
+        writer.write_all(contents).unwrap();
+        let (_, descriptor) = writer.finish().unwrap();
+        entry.finish(descriptor).unwrap();
+    }
+    archive.finish().unwrap();
+    bytes
+}
+
+const FILE: u32 = 0o100_644;
+
+#[test]
+fn archives_are_folders_wherever_they_are() {
+    let dir = Workdir::new();
+    let manifest = br#"{"progetto": "Dentro", "profili": [{"caso": "c", "profilo": "p/x.json"}]}"#;
+    let inner = zip(&[("manifest.json", FILE, manifest), ("p/x.json", FILE, b"")]);
+    let outer = zip(&[
+        ("a/prima.json", FILE, b""),
+        ("a/dopo.json", FILE, b""),
+        ("__MACOSX/a/._prima.json", FILE, b""),
+        ("due/consegna.zip", FILE, &inner),
+    ]);
+    dir.write("tutto.zip", &outer);
+    let listed = "2 projects, 2 cases, 3 profiles\n";
+    // The archive itself, then a folder with it.
+    let ran = catalog(&dir.0.join("tutto.zip"), &[]);
+    assert!(ran.success, "{}", ran.errors);
+    assert_eq!(ran.errors, "");
+    assert_eq!(
+        ran.output,
+        format!(
+            "a (a)\n  a: before and after\nDentro (due/consegna.zip)\n  c: one profile\n{listed}"
+        )
+    );
+    let ran = catalog(&dir.0, &[]);
+    assert!(ran.output.contains("Dentro (tutto.zip/due/consegna.zip)"));
+    assert!(ran.output.ends_with(listed));
+    // A project at the top of an archive takes its name.
+    dir.write("solo/Nome.zip", zip(&[("x-dopo.json", FILE, b"")]));
+    assert!(catalog(&dir.0.join("solo/Nome.zip"), &[])
+        .output
+        .starts_with("Nome (.)\n"));
+}
+
+#[test]
+fn what_an_archive_must_not_hold_is_refused_and_the_rest_is_kept() {
+    let dir = Workdir::new();
+    let input = dir.0.join("in/x.zip");
+    dir.write(
+        "in/x.zip",
+        zip(&[
+            ("../../fuori-prima.json", FILE, b""),
+            ("/assoluto-prima.json", FILE, b""),
+            ("C:\\disco-prima.json", FILE, b""),
+            ("p/link-prima.json", 0o120_777, b"/etc/passwd"),
+            ("p/rotto.zip", FILE, b"not an archive"),
+            ("p/x-prima.json", FILE, b""),
+            ("p/x-prima.json", FILE, b"again"),
+            ("../\u{1b}[2J", FILE, b""),
+        ]),
+    );
+    let ran = catalog(&input, &[]);
+    assert!(ran.success, "{}", ran.errors);
+    assert_eq!(
+        ran.output,
+        "p (p)\n  x: one profile\n1 project, 1 case, 1 profile\n"
+    );
+    for problem in [
+        "../../fuori-prima.json: refused: the path leaves",
+        "/assoluto-prima.json: refused: the archive gives an absolute path",
+        "C:\\disco-prima.json: refused: the archive gives an absolute path",
+        "p/link-prima.json: refused: the archive holds a link",
+        "p/rotto.zip: not a readable zip archive",
+        "p/x-prima.json: several files of the archive have this name",
+    ] {
+        assert!(ran.errors.contains(problem), "{problem} in {}", ran.errors);
+    }
+    assert!(ran.errors.contains("../?[2J: refused"), "{}", ran.errors);
+    // Nothing was unpacked.
+    assert_eq!(fs::read_dir(dir.0.join("in")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+    dir.write("in/y.zip", "not an archive");
+    assert!(!catalog(&dir.0.join("in/y.zip"), &[]).success);
 }

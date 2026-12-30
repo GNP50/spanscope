@@ -18,6 +18,7 @@ spanscope-core = { path = "../spanscope-core", version = "=0.1.0", features = ["
 [dev-dependencies]
 serde_json.workspace = true
 flate2 = "1.0.28"
+rawzip = "0.5"
 
 [lints]
 workspace = true

@@ -1,6 +1,11 @@
 //! The files of a delivery, under names with `/` whatever the system.
+//!
+//! An archive counts as a folder. Its files are read where they are: no name that an
+//! archive gives ever becomes a path on the disk.
 
-use std::collections::BTreeMap;
+use super::archive::{self, Archive, Entry};
+use std::cell::Cell;
+use std::collections::btree_map::{self, BTreeMap};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -21,15 +26,48 @@ impl Issue {
     }
 }
 
+/// What an archive, which anyone could have made, may ask of this program.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Limits {
+    /// Archives inside each other.
+    pub(super) nesting: usize,
+    /// Folders inside each other in one archive.
+    pub(super) folders: usize,
+    /// Files and folders of all archives together.
+    pub(super) entries: usize,
+    /// Bytes that all archives together can decompress to.
+    pub(super) bytes: u64,
+}
+
+impl Limits {
+    pub(super) const DEFAULT: Self = Self {
+        nesting: 4,
+        folders: 32,
+        entries: 100_000,
+        bytes: 16 << 30,
+    };
+}
+
+enum Location {
+    Disk(PathBuf),
+    /// Position of the archive, and the entry in it.
+    Archived(usize, Entry),
+}
+
 /// Every file below one folder, by its path from there.
 pub(super) struct Files {
     /// Name of what was given, for a project at the top without a name.
     pub(super) name: String,
-    at: BTreeMap<String, PathBuf>,
+    at: BTreeMap<String, Location>,
+    archives: Vec<Archive>,
+    limits: Limits,
+    /// What is left of the limits.
+    entries: usize,
+    bytes: Cell<u64>,
 }
 
 /// Files that systems and archivers add on their own.
-fn is_clutter(name: &str) -> bool {
+pub(super) fn is_clutter(name: &str) -> bool {
     name.starts_with('.') || name == "__MACOSX"
 }
 
@@ -42,34 +80,112 @@ pub(super) fn join(folder: &str, name: &str) -> String {
     }
 }
 
+pub(super) fn is_archive(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".zip")
+}
+
 /// The folder and the name of a file.
 pub(super) fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
 impl Files {
-    /// Finds the files of a folder. `skip` is where the report goes: an earlier one can
+    /// Finds the files of a folder or an archive. `skip` is where the report goes: an earlier one can
     /// hold copies of profiles.
     pub(super) fn open(
         input: &Path,
         skip: Option<&Path>,
+        limits: Limits,
         issues: &mut Vec<Issue>,
     ) -> Result<Self, String> {
         let named = |error| format!("{}: {error}", input.display());
         // The folder itself can be a link; `.` has no name until it is resolved.
         let root = fs::canonicalize(input).map_err(named)?;
-        if !root.is_dir() {
-            return Err(format!("{} is not a folder", input.display()));
-        }
         let mut files = Self {
             name: root
                 .file_name()
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
             at: BTreeMap::new(),
+            archives: Vec::new(),
+            limits,
+            entries: limits.entries,
+            bytes: Cell::new(limits.bytes),
         };
-        let skip = skip.and_then(|path| fs::canonicalize(path).ok());
-        files.walk(&root, skip.as_deref(), issues)?;
+        if !root.is_dir() {
+            let file = fs::File::open(&root).map_err(named)?;
+            files
+                .add_archive("", file, issues)
+                .map_err(|error| format!("{}: {error}", input.display()))?;
+        } else {
+            let skip = skip.and_then(|path| fs::canonicalize(path).ok());
+            files.walk(&root, skip.as_deref(), issues)?;
+        }
+        files.expand(issues);
         Ok(files)
+    }
+
+    /// Lists an archive as the folder `name`.
+    fn add_archive(
+        &mut self,
+        name: &str,
+        file: fs::File,
+        issues: &mut Vec<Issue>,
+    ) -> Result<(), String> {
+        let (archive, entries) = archive::open(file, self.limits.folders, &mut self.entries)?;
+        for (path, entry) in entries {
+            let path = join(name, &path);
+            match entry {
+                Ok(entry) => match self.at.entry(path) {
+                    btree_map::Entry::Vacant(vacant) => {
+                        vacant.insert(Location::Archived(self.archives.len(), entry));
+                    }
+                    btree_map::Entry::Occupied(taken) => issues.push(Issue::new(
+                        taken.key(),
+                        "several files of the archive have this name; the first is used",
+                    )),
+                },
+                Err(problem) => issues.push(Issue::new(path, problem)),
+            }
+        }
+        self.archives.push(archive);
+        Ok(())
+    }
+
+    /// Replaces every archive with its files, and those that are archives in turn.
+    fn expand(&mut self, issues: &mut Vec<Issue>) {
+        let mut found = self
+            .paths()
+            .filter(|path| is_archive(path))
+            .map(|path| (path.to_owned(), 1))
+            .collect::<Vec<_>>();
+        while let Some((name, nesting)) = found.pop() {
+            let Some(location) = self.at.remove(&name) else {
+                continue;
+            };
+            let opened = if nesting > self.limits.nesting {
+                Err(format!(
+                    "more than {} archives inside each other",
+                    self.limits.nesting
+                ))
+            } else {
+                match &location {
+                    Location::Disk(path) => fs::File::open(path).map_err(|error| error.to_string()),
+                    Location::Archived(archive, entry) => {
+                        self.archives[*archive].unpack(entry, &self.bytes)
+                    }
+                }
+            };
+            if let Err(problem) = opened.and_then(|file| self.add_archive(&name, file, issues)) {
+                issues.push(Issue::new(name, problem));
+                continue;
+            }
+            let inside = format!("{name}/");
+            found.extend(
+                self.paths()
+                    .filter(|path| path.starts_with(&inside) && is_archive(path))
+                    .map(|path| (path.to_owned(), nesting + 1)),
+            );
+        }
     }
 
     fn walk(
@@ -111,7 +227,7 @@ impl Files {
                         }
                     }
                     Ok(kind) if kind.is_file() => {
-                        self.at.insert(name, path);
+                        self.at.insert(name, Location::Disk(path));
                     }
                     // A link can lead outside or back to a folder above it.
                     Ok(kind) if kind.is_symlink() => {
@@ -135,9 +251,15 @@ impl Files {
 
     /// Reads a file of at most `limit` bytes.
     pub(super) fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>, String> {
-        let at = self.at.get(path).ok_or("there is no such file")?;
-        let file = fs::File::open(at).map_err(|error| error.to_string())?;
-        read_limited(file, limit)
+        match self.at.get(path).ok_or("there is no such file")? {
+            Location::Disk(path) => {
+                let file = fs::File::open(path).map_err(|error| error.to_string())?;
+                read_limited(file, limit)
+            }
+            Location::Archived(archive, entry) => {
+                self.archives[*archive].read(entry, limit, &self.bytes)
+            }
+        }
     }
 }
 
