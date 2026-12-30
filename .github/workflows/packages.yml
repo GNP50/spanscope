@@ -148,9 +148,14 @@ jobs:
         if: matrix.language == 'swift' && runner.os == 'Linux'
         with:
           swift-version: "6.4"
-      # The runner of macOS for Intel comes without Maven.
+      # The check leaves out every folder of the PATH that holds Rust. On macOS for Intel that
+      # is also where Maven is, so it gets a folder of its own.
       - if: runner.os == 'macOS' && (matrix.language == 'java' || matrix.language == 'kotlin')
-        run: command -v mvn || brew install maven
+        run: |
+          command -v mvn || brew install maven
+          mkdir "$RUNNER_TEMP/maven"
+          ln -s "$(command -v mvn)" "$RUNNER_TEMP/maven/mvn"
+          echo "$RUNNER_TEMP/maven" >> "$GITHUB_PATH"
       - run: python scripts/check_install.py "$LANGUAGE" "packages/$PACKAGES"
         shell: bash
         env:
