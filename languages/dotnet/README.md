@@ -59,7 +59,8 @@ through an interface, a delegate, or from another assembly.
 | Do the same arguments come back? | `[Trace(MemoProbe = true)]`, then `new Memo<T>("name")` |
 | Does it get slower with larger input? | `[Trace(Size = "items")]` |
 | Which calls could run at the same time? | `[Trace(Flow = true)]`, `Reads`, `Writes` |
-| Which function changes an object? | `[Trace(Track = ["cart"])]` |
+| Which function changes an object? | `[Trace(Track = ["cart"])]`, also with each read and write of its fields |
+| How much does each call allocate? | Nothing to add: the report shows it as *Allocated* |
 
 To measure a program without marks, build it with `dotnet build -p:SpanscopeAutomatic=true`.
 
@@ -68,7 +69,7 @@ Works with `async` methods, iterators, `IAsyncEnumerable`, threads, and ASP.NET 
 everything off.
 
 .NET 10. The package holds compiled libraries, so your project needs no Rust. A package that
-you build yourself holds the library of your machine only; it has been tested on Linux x64.
+you build yourself holds the library of your machine only. CI tests it on Linux, macOS, and Windows.
 
 More: <https://gnp50.github.io/spanscope/languages/csharp/>.
 Licensed under MIT or Apache-2.0, at your option.

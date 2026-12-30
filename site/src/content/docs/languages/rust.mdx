@@ -10,7 +10,7 @@ import Reports from '../../../components/Reports.astro';
 
 ```toml
 [dependencies]
-spanscope = { git = "https://github.com/GNP50/spanscope", features = ["enabled"] }
+spanscope = { git = "https://github.com/GNP50/spanscope", branch = "multilanguage", features = ["enabled"] }
 ```
 
 You need Rust 1.85 or later. Without the feature `enabled`, the marks compile to nothing, so
@@ -46,8 +46,8 @@ task.await?;
 context.join_point(); // after you have waited for all of it
 ```
 
-The repository has examples for [Tokio](https://github.com/GNP50/spanscope/blob/main/spanscope/examples/tokio_tasks.rs)
-and [Rayon](https://github.com/GNP50/spanscope/blob/main/spanscope/examples/rayon_workers.rs).
+The repository has examples for [Tokio](https://github.com/GNP50/spanscope/blob/multilanguage/spanscope/examples/tokio_tasks.rs)
+and [Rayon](https://github.com/GNP50/spanscope/blob/multilanguage/spanscope/examples/rayon_workers.rs).
 
 ## What a span costs
 
@@ -63,7 +63,7 @@ rounds). The goal of 50 ns is not met.
 - The macros find the crate through `CARGO_MANIFEST_DIR`. Without it, as in Bazel, they expect
   the name `spanscope`.
 
-The [README of the crate](https://github.com/GNP50/spanscope/blob/main/spanscope/README.md)
+The [README of the crate](https://github.com/GNP50/spanscope/blob/multilanguage/spanscope/README.md)
 describes the lifecycle and the limits of memory in full.
 
 <Features language="rust" />

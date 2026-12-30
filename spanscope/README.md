@@ -182,7 +182,7 @@ The measured warmed synchronous instrumentation cost is about 151 ns on the
 development i7-7700, above the <50 ns goal; optimization remains open.
 
 Version 0.1.0 is an early release. Add
-`spanscope = { git = "https://github.com/GNP50/spanscope", features = ["enabled"] }`
+`spanscope = { git = "https://github.com/GNP50/spanscope", branch = "multilanguage", features = ["enabled"] }`
 to instrument an application; the crate is not on crates.io yet. Requires Rust 1.85 or later.
 
 Licensed under MIT OR Apache-2.0; both license texts are included in this package.

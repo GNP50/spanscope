@@ -20,7 +20,7 @@ The links have the full measurements and how they were taken.
 
 | Language | Install | Guide |
 | --- | --- | --- |
-| Rust 1.85+ | `cargo add --git https://github.com/GNP50/spanscope spanscope --features enabled` | [Rust](https://gnp50.github.io/spanscope/languages/rust/) |
+| Rust 1.85+ | `cargo add --git https://github.com/GNP50/spanscope --branch multilanguage spanscope --features enabled` | [Rust](https://gnp50.github.io/spanscope/languages/rust/) |
 | Python 3.10+ | `pip install "spanscope-python @ git+https://github.com/GNP50/spanscope@multilanguage#subdirectory=languages/python"` | [Python](https://gnp50.github.io/spanscope/languages/python/) |
 | Node.js 22.15+, TypeScript | `python3 scripts/build_javascript.py`, in a clone, then `npm install` the package it makes | [JavaScript](https://gnp50.github.io/spanscope/languages/javascript/) |
 | Go 1.26+ | `python3 scripts/build_go.py`, in a clone, then `go mod edit -replace` to it | [Go](https://gnp50.github.io/spanscope/languages/go/) |
@@ -31,7 +31,7 @@ The links have the full measurements and how they were taken.
 | Swift 6.2+ (Linux, macOS) | `python3 scripts/build_swift.py`, in a clone, then add `languages/swift` to your `Package.swift` | [Swift](https://gnp50.github.io/spanscope/languages/swift/) |
 | C and C++ | `cargo build --release -p spanscope-c`, in a clone | [C](https://gnp50.github.io/spanscope/languages/c/) |
 
-spanscope is not in the package registries yet. Installing from Git compiles the engine, so it needs Rust for every language.
+spanscope is not in the package registries yet. Installing from Git compiles the engine, so it needs Rust for every language. A clone here is one of the branch `multilanguage`: `git clone --branch multilanguage https://github.com/GNP50/spanscope`.
 
 All languages share one engine and one report. The same marks give the same result, which [a test suite](conformance) checks value by value.
 
@@ -39,11 +39,12 @@ All languages share one engine and one report. The same marks give the same resu
 
 | Finding | How to ask |
 | --- | --- |
-| Where the time goes: hotspots, slow tails, high variance | Mark functions, or run `spanscope run` with a Python, JavaScript, Go, or Ruby program, or the Java agent's `run`, or build a C# program with `-p:SpanscopeAutomatic=true` |
+| Where the time goes: hotspots, slow tails, high variance | Mark functions, or run `spanscope run` with a Python, JavaScript, Go, or Ruby program, or the Java agent's `run`, or build a C# program with `-p:SpanscopeAutomatic=true`, or a C one with `-finstrument-functions` |
 | The same arguments come back again and again | [Compare the arguments](https://gnp50.github.io/spanscope/guides/cache/) |
 | Calls next to each other share no data: they may run in parallel | [Declare what they read and write](https://gnp50.github.io/spanscope/guides/parallelism/) |
 | Time grows like n² with the input | [Declare the size of the input](https://gnp50.github.io/spanscope/guides/growth/) |
-| A call that changes an object, or one that changes nothing | [Track the object](https://gnp50.github.io/spanscope/guides/objects/) |
+| A call that changes an object, or one that changes nothing | [Track the object](https://gnp50.github.io/spanscope/guides/objects/). In Rust, Java, Kotlin, and C# also each read and write of its fields, with the line |
+| Which functions allocate the most memory | Nothing to add in Java, Kotlin, and C#: every call says how many bytes it allocated. In Rust, [`alloc-tracker`](https://gnp50.github.io/spanscope/languages/rust/#cargo-features) also says what was kept |
 | Time in untraced functions, small reads, waits for locks | [Hidden costs](https://gnp50.github.io/spanscope/guides/hidden-costs/) (Rust on Linux) |
 | A change is faster, or only the noise is different | [Compare several recordings](https://gnp50.github.io/spanscope/guides/compare/) |
 | Which of many projects gained the most | [Open them all in one report](https://gnp50.github.io/spanscope/guides/catalog/) with `cargo spanscope catalog` |
@@ -337,7 +338,7 @@ programs need the agent for `@Trace`: `java -javaagent:spanscope-agent-0.1.0.jar
 **3. Open the report**, and start from **Insights**:
 
 ```sh
-cargo install --git https://github.com/GNP50/spanscope cargo-spanscope --locked   # Rust and C
+cargo install --git https://github.com/GNP50/spanscope --branch multilanguage cargo-spanscope --locked   # Rust and C
 cargo spanscope spanscope.json --open
 
 spanscope report spanscope.json --open                                            # Python
@@ -351,7 +352,7 @@ swift run spanscope-cli report spanscope.json --open                            
 
 [Your first profile](https://gnp50.github.io/spanscope/start/first-profile/) goes through this step by step.
 
-To see a full report before touching your own code, clone this repository and profile the example in the screenshot:
+To see a full report before touching your own code, clone the branch `multilanguage` and profile the example in the screenshot:
 
 ```sh
 cargo run --release -p spanscope --features dataflow,object-tracking --example independent_branches -- \
@@ -362,7 +363,7 @@ cargo run --release -p cargo-spanscope -- profile.json --output report --open
 ## When to use something else
 
 - **Small functions called very often.** Recording a call costs about 150 ns in Rust on an i7-7700, and about 225 ns in Java and Kotlin (JDK 21), 330 ns in Go, 430 ns in JavaScript, 820 ns in Python, 190 ns in C#, 900 ns in Ruby 3.3, and 320 ns in Swift on a 2.1 GHz Xeon. In functions that take about that long, the measurement distorts the result. Start with a sampling profiler such as `perf` or `py-spy`, then use spanscope on the larger functions around the hot spot.
-- **A first look at a large codebase you do not know.** In most languages you choose and mark the functions by hand. Use a sampling profiler to find the area, then mark that part.
+- **A first look at a large codebase you do not know.** In most languages you choose and mark the functions by hand. Use a sampling profiler to find the area, then mark that part. Python, JavaScript, Go, Java, Kotlin, C#, Ruby, and C can also measure a program without marks, which slows down programs made of tiny functions.
 
 Version 0.1.0 is an early release. The profile and its index are held in memory by the browser, so very large profiles can be slow or fail to open.
 
