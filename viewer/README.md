@@ -63,6 +63,11 @@ comment at the top of the single-file report, so the attributions travel with
 every copy of it. MPL-2.0 and CC-BY-4.0 packages appear only in build tooling
 (lightningcss, caniuse-lite) and contribute no code to the bundle.
 
+`catalog.html` and `src/catalog/` are the page of `cargo spanscope catalog`, which lists the
+cases of many projects. `vite.catalog.config.ts` builds it on its own, without React or any
+other library, and `scripts/inline.mjs` writes it to `spanscope-core/assets/catalog.html`
+(21 kB). The reports that it links to are the viewer itself.
+
 Source layout: `src/model/` (parsing, validation, indexes, aggregates),
 `src/nav/` (views, entities, URL state), `src/app/` (shell, loader, palette),
 `src/ui/` (shared components and theme colors), `src/graph/` (deterministic

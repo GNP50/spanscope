@@ -213,7 +213,8 @@ with `dotnet run -c Release` in `languages/dotnet/benchmarks`.
 
 ## Limits
 
-- .NET 10 only. Tested on Linux x64; not on macOS, Windows, arm64, or musl.
+- .NET 10 only. CI tests it on Linux x64 and arm64, macOS arm64, and Windows x64,
+  and installs the package on Alpine (musl) too.
 - Of memory, profiles hold only the [allocated bytes](#what-was-allocated). They hold no I/O
   calls or untraced functions.
 - F#, Visual Basic, strong-named assemblies, and single-file publishing are not tested.

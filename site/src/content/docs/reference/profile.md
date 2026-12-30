@@ -6,7 +6,7 @@ sidebar:
 ---
 
 A profile is JSON, or JSON compressed with gzip. It is described by a
-[JSON schema](https://github.com/GNP50/spanscope/blob/main/schema/profile-v1.schema.json),
+[JSON schema](https://github.com/GNP50/spanscope/blob/multilanguage/schema/profile-v1.schema.json),
 which every change is checked against, so you can read profiles with your own tools.
 
 | Part | Content |

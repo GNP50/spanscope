@@ -131,7 +131,7 @@ cargo build -p cargo-spanscope --locked
 npm run test:e2e --prefix viewer
 ```
 
-`npm run build` writes `viewer.html` into `spanscope-core/assets`. If you change the viewer,
+`npm run build` writes `viewer.html` and `catalog.html` into `spanscope-core/assets`. If you change the viewer,
 commit the rebuilt copy; `npm run verify:asset` fails when it is out of date. A change
 to the production dependencies also changes
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and its copy beside that file, which

@@ -115,6 +115,12 @@ to stop and go on counts too, in the function or in its caller.
   after a pause of the garbage collector. What the caller allocated just before is then
   missing.
 
+## Accesses to fields
+
+A function with `track` also counts the single reads, writes, and calls on the fields of the
+argument, with their lines. [Track objects](/spanscope/guides/objects/) says what counts as which:
+for example, `x.total += 2` is a read and a write. Lambdas and local variables are not followed.
+
 ## What a suspend function costs
 
 Time of one call, measured as [for Java](/spanscope/languages/java/#what-a-mark-costs):

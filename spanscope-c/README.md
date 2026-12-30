@@ -13,6 +13,8 @@ command `bin/cargo-spanscope`, which need no Rust. Until the first one, build th
 needs Rust 1.85 or newer:
 
 ```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+cd spanscope
 cargo build --release -p spanscope-c   # target/release/libspanscope_c.a and .so or .dylib
 ```
 

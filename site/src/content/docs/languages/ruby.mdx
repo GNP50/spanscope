@@ -18,8 +18,8 @@ gem install spanscope/target/gems/spanscope-ruby-0.1.0-*.gem
 ```
 
 The gem holds a compiled library for the system it was built on, so installing it needs no
-Rust. You need Ruby 3.3 or later. It depends on the `ffi` gem. It was tested on Linux x86-64;
-it has not been tried on macOS, and Windows is untested.
+Rust. You need Ruby 3.3 or later. It depends on the `ffi` gem. CI tests it on Linux, x86-64 and
+ARM64, and on macOS. Windows is untested.
 
 Recording starts by itself at the first marked call. When the library cannot be loaded, you get
 one warning and the program runs without a profile. `SPANSCOPE_ENABLED=0` switches everything

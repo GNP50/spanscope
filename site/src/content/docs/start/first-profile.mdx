@@ -17,8 +17,8 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    <TabItem label="Rust">
 
    ```sh
-   cargo install --git https://github.com/GNP50/spanscope cargo-spanscope --locked
-   cargo add --git https://github.com/GNP50/spanscope spanscope --features enabled
+   cargo install --git https://github.com/GNP50/spanscope --branch multilanguage cargo-spanscope --locked
+   cargo add --git https://github.com/GNP50/spanscope --branch multilanguage spanscope --features enabled
    ```
 
    </TabItem>
@@ -174,7 +174,7 @@ needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
    <TabItem label="C">
 
    ```sh
-   git clone https://github.com/GNP50/spanscope
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
    cd spanscope
    cargo build --release -p spanscope-c
    cargo install --path cargo-spanscope --locked

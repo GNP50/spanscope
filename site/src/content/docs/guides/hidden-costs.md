@@ -8,7 +8,8 @@ A list of functions shows only what you thought of marking, and only how long it
 
 :::note
 Untraced functions, I/O calls, and waits need a Rust program on Linux with the GNU C
-library. In other languages these sections say that they are not available.
+library. In other languages these sections say that they are not available. The number of busy
+cores, the growth, and the repeated calls work in every language.
 :::
 
 ## Untraced functions
@@ -17,7 +18,7 @@ A slow function without a span hides in the self time of its caller. The `sample
 
 ```toml
 [dependencies]
-spanscope = { git = "https://github.com/GNP50/spanscope", features = ["sampler"] }
+spanscope = { git = "https://github.com/GNP50/spanscope", branch = "multilanguage", features = ["sampler"] }
 
 [profile.release]
 debug = "line-tables-only"   # names and lines; does not slow the program down
@@ -50,7 +51,7 @@ A function that waits for a lock looks slow, although it does nothing. `io-track
 
 The insight `wait.lock` names functions that lost at least 5% of the recorded time to locks, and a hotspot says how much of its time was waiting. A thread that gets the lock without going to sleep is not counted, nor is the short spinning before it sleeps. The kinds are read from the values that the standard library passes to the kernel, so another library that uses the same values can be counted as `lock` or `park`.
 
-The report also shows how many cores the process kept busy while runs were open; this needs only the `enabled` feature, on Linux or macOS. When several threads did less than half of what they could, and runs were open for at least half of the recording, the insight `cores.idle` says so. It counts the whole process, so work without spans is included. It cannot tell a thread that waits from one that other programs keep off the processor, so record on a quiet machine.
+The report also shows how many cores the process kept busy while runs were open; this works in every language, for Rust and C only on Linux and macOS, and in Rust needs only the `enabled` feature. When several threads did less than half of what they could, and runs were open for at least half of the recording, the insight `cores.idle` says so. It counts the whole process, so work without spans is included. It cannot tell a thread that waits from one that other programs keep off the processor, so record on a quiet machine.
 
 ## Growth and repeated calls
 

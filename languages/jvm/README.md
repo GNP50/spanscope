@@ -40,7 +40,8 @@ java -jar spanscope-agent-0.1.0.jar report spanscope.json --open
 | Do the same arguments come back? | `@Trace(memoProbe = true, probeResult = true)`, then `Memo` |
 | Does it get slower with larger input? | `@Trace(size = "rows")` |
 | Which calls could run at the same time? | `@Trace(flow = true)` |
-| Which function changes an object? | `@Trace(track = "cart")` |
+| Which function changes an object? | `@Trace(track = "cart")`, also with each read and write of its fields |
+| How much does each call allocate? | Nothing to add: the report shows it as *Allocated*. Calls on virtual threads are not counted |
 
 Without the agent there are `Spanscope.span` and, in Kotlin, `span {}` and `trace {}`. Works
 with threads, executors, and coroutines, and with servlet containers

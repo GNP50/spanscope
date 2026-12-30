@@ -17,14 +17,17 @@ and selections are shared by all views and stored in the address.
 | **Parallelism** | Calls next to each other that share no data, and what overlapping them could save |
 | **Hidden costs** | What a list of functions misses; see [Hidden costs](/spanscope/guides/hidden-costs/) |
 | **Patterns** | Runs of similar shape, outliers, and shifts |
-| **Objects** | Which calls changed which objects |
-| **Memory** | Bytes allocated and kept (Rust programs) |
+| **Objects** | Which calls changed which objects, and in Rust, Java, Kotlin, and C# the single reads and writes with their lines |
+| **Memory** | Bytes that each function allocated (Rust with `alloc-tracker`, Java, Kotlin, C#), and for Rust also what it kept and the peak |
 | **Flame graph**, **Call chains**, **Raw explorer** | All data without interpretation |
 
 A view without data says what to add to your program to fill it.
 
 The flame graph and the dependency graph add up many calls. They are not an exact picture of
 what ran at the same time: only the timeline is.
+
+To list and compare the profiles of many projects in one page, see
+[Many projects at once](/spanscope/guides/catalog/).
 
 ## Large profiles
 

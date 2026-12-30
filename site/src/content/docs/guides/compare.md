@@ -28,7 +28,8 @@ spanscope report candidate.json --baseline baseline.json \
 
 The command fails when a threshold is passed, and still writes the report. `--summary` writes
 Markdown for the job page. The thresholds are `self`, `p99`, `calls`, `alloc`, and `wall`, the
-elapsed time of all runs.
+elapsed time of all runs. `alloc` needs a profile with allocated bytes: Rust with `alloc-tracker`,
+Java, Kotlin, or C#.
 
 Rust and C programs use `cargo spanscope` in place of `spanscope report`, with the same
 options.

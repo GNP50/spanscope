@@ -18,6 +18,8 @@ report as a Rust one. There are two ways to use it, alone or together:
 Build the library, which needs Rust 1.85 or newer:
 
 ```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+cd spanscope
 cargo build --release -p spanscope-c   # target/release/libspanscope_c.a and .so or .dylib
 ```
 
@@ -55,7 +57,7 @@ cargo run -p cargo-spanscope -- profile.json --output report
 
 With `-DSPANSCOPE_DISABLED` the macros compile to nothing and the library is not needed.
 `SPANSCOPE_ENABLED=0` turns recording off without a new build.
-[`examples/pipeline.c`](https://github.com/GNP50/spanscope/blob/main/spanscope-c/examples/pipeline.c) uses all of this, with worker threads.
+[`examples/pipeline.c`](https://github.com/GNP50/spanscope/blob/multilanguage/spanscope-c/examples/pipeline.c) uses all of this, with worker threads.
 
 The profile is written at normal exit. `spanscope_init("profile.json")` chooses the path from
 code when called before the first event, and `spanscope_flush()` writes at once and reports
