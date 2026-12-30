@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	spanscope "github.com/GNP50/spanscope/languages/go"
@@ -39,7 +40,13 @@ func TestRequests(t *testing.T) {
 		fmt.Fprint(connection, "HTTP/1.1 204 No Content\r\n\r\n")
 		connection.Close()
 	})
-	server := httptest.NewServer(spanhttp.Handler(mux))
+	measured := spanhttp.Handler(mux)
+	var open sync.WaitGroup
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		open.Add(1)
+		defer open.Done()
+		measured.ServeHTTP(w, r)
+	}))
 	for path, want := range map[string]string{"/orders/7": "7", "/orders/8": "8", "/broken": "", "/upgrade": ""} {
 		answer, err := http.Get(server.URL + path)
 		if err != nil {
@@ -52,6 +59,8 @@ func TestRequests(t *testing.T) {
 		}
 	}
 	server.Close()
+	// Close does not wait for the handler that took over its connection.
+	open.Wait()
 	if _, err := spanscope.Flush(); err != nil {
 		t.Fatal(err)
 	}
