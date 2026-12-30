@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { change, missing, parseCatalog, select, type Filter } from '../src/catalog/data';
-import { hashFromState, stateFromHash } from '../src/catalog/state';
+import { caveats, differences, unknown } from '../src/catalog/differences';
+import { hashFromState, stateFromHash, type State } from '../src/catalog/state';
 
 const side = (wall_ns: number | null, runs = 1) => ({ wall_ns, runs, functions: 2, started_at: '2026-01-02T03:04:05Z' });
 const catalog = parseCatalog(JSON.stringify({
@@ -44,8 +45,44 @@ describe('catalog', () => {
   });
 
   it('keeps the list in the address', () => {
-    const state: Filter = { query: 'a&b #', project: 'Città', sort: 'after', descending: true };
+    const state: State = { query: 'a&b #', project: 'Città', sort: 'after', descending: true, picked: [3, 1], comparing: true };
     expect(stateFromHash(hashFromState(state))).toEqual(state);
-    expect(stateFromHash('#sort=constructor')).toEqual(all);
+    expect(stateFromHash('#sort=constructor&cases=2,x,2,-1')).toEqual({ ...all, picked: [2], comparing: false });
+  });
+});
+
+describe('comparison of cases', () => {
+  const build = (level: string) => ({ debug_assertions: false, target_features: [], options: [{ values: { 'opt-level': level }, functions: 1 }] });
+  const recorded = (changes: object) => ({ ...side(100), host: { os: 'linux', arch: 'x86_64' }, build: build('3'), ...changes });
+  const { cases } = parseCatalog(JSON.stringify({
+    projects: [{ name: 'A', system: { cpu: 'one', cores: 4 } }, { name: 'B', system: { cpu: 'two', cores: 4 } }, { name: 'C' }],
+    cases: [
+      { project: 0, name: 'a', before: recorded({}), after: recorded({}) },
+      { project: 0, name: 'same', before: recorded({ build: build('0'), runs: 2 }), after: recorded({ evicted: true }) },
+      { project: 1, name: 'b', after: recorded({ build: build('2'), host: { os: 'macos', arch: 'aarch64' }, runtime: 'Python 3.13' }) },
+      { project: 2, name: 'c', after: recorded({ build: null }) },
+    ],
+  }));
+
+  it('names what differs in build, host, language and sistema', () => {
+    expect(differences([cases[0], cases[1]])).toEqual([]);
+    expect(differences([cases[0], cases[2]])).toEqual([{
+      between: 'A / a and B / b',
+      lines: ['build, opt-level: 3 and 2', 'host: linux x86_64 and macos aarch64', 'language: Rust and Python 3.13', 'sistema, cpu: one and two'],
+    }]);
+  });
+
+  it('says what is not known instead of calling it equal', () => {
+    expect(differences([cases[0], cases[3]])).toEqual([]);
+    expect(unknown([cases[0], cases[3]])).toEqual([
+      'How the program was compiled (build) is not known for C / c.',
+      'The machine (sistema) is not known for C / c.',
+    ]);
+  });
+
+  it('says when before and after are not alike', () => {
+    expect(caveats(cases[0])).toEqual([]);
+    expect(caveats(cases[1])).toHaveLength(3);
+    expect(caveats(cases[2])).toEqual([]);
   });
 });

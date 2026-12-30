@@ -29,9 +29,10 @@ function counts(item: Case, read: (recording: Recording) => number): string {
 /** The folder says something when it has another name, or when there are several. */
 const where = (item: Case): boolean => item.repeated || (item.folder !== '' && item.folder.split('/').at(-1) !== item.project);
 
-function row(item: Case): HTMLElement {
+function row(item: Case, picked: boolean, pick: (id: number) => void): HTMLElement {
   const delta = change(item);
   return h('tr', {},
+    h('td', { class: 'pick' }, h('input', { type: 'checkbox', checked: picked, 'aria-label': `Compare ${item.name} of ${item.project}`, 'data-pick': item.id, change: () => pick(item.id) })),
     h('td', {}, item.project, where(item) && h('small', {}, item.folder)),
     h('td', {}, item.href ? h('a', { href: item.href }, item.name) : item.name),
     h('td', { class: 'number' }, elapsed(item.before)),
@@ -43,7 +44,7 @@ function row(item: Case): HTMLElement {
   );
 }
 
-export function table(rows: Case[], state: State, sortBy: (key: Key) => void): HTMLElement {
+export function table(rows: Case[], state: State, sortBy: (key: Key) => void, pick: (id: number) => void): HTMLElement {
   const heads = COLUMNS.map(({ key, label, number, title }) => {
     const sorted = state.sort === key ? (state.descending ? 'descending' : 'ascending') : null;
     const mark = sorted ? (state.descending ? ' ↓' : ' ↑') : '';
@@ -51,6 +52,6 @@ export function table(rows: Case[], state: State, sortBy: (key: Key) => void): H
       h('button', { type: 'button', title, 'data-sort': key, click: () => sortBy(key) }, label, h('span', { 'aria-hidden': 'true' }, mark)));
   });
   return h('div', { class: 'panel scroll' },
-    h('table', { class: 'cases' }, h('thead', {}, h('tr', {}, ...heads)), h('tbody', {}, ...rows.map(row))),
+    h('table', { class: 'cases' }, h('thead', {}, h('tr', {}, h('td', {}), ...heads)), h('tbody', {}, ...rows.map(item => row(item, state.picked.includes(item.id), pick)))),
     rows.length === 0 && h('p', { class: 'empty' }, 'No case matches.'));
 }

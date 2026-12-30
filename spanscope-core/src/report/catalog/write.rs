@@ -3,10 +3,12 @@
 use super::files::{Files, Issue};
 use super::projects::{Project, Recording};
 use super::Options;
-use crate::profile::Profile;
-use crate::report::{compare, output, page, Input};
+use crate::profile::{Profile, Severity};
+use crate::report::compare::{self, Metric, Routine};
+use crate::report::{output, page, Input};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -56,21 +58,105 @@ fn file_name(name: &str, fallback: &str, taken: &mut BTreeSet<String>) -> String
     unique
 }
 
-/// What the list says about one profile.
-fn summary(profile: &Profile) -> Value {
-    // Exact in JavaScript up to 104 days.
-    let wall_ns = (!profile.roots.is_empty()).then(|| compare::wall_ns(profile) as u64);
-    json!({
-        "wall_ns": wall_ns,
-        "runs": profile.roots.len(),
-        "functions": compare::aggregate(profile).len(),
-        "started_at": profile.meta.started_at,
-    })
+/// Functions and insights that the comparison of cases shows; the reports have them all.
+const FUNCTIONS: usize = 10;
+const INSIGHTS: usize = 10;
+
+/// What is kept of one profile.
+struct Summary {
+    /// For the page as it is.
+    listed: Value,
+    routines: HashMap<String, Routine>,
+    self_ns: u128,
+    /// Whether the program counted the bytes that its calls allocated.
+    counts_bytes: bool,
+}
+
+/// Exact in JavaScript up to 2^53: 104 days, or 8 PiB.
+fn exact(number: u128) -> u64 {
+    u64::try_from(number).unwrap_or(u64::MAX)
+}
+
+impl Summary {
+    fn new(profile: &Profile) -> Self {
+        let meta = &profile.meta;
+        let routines = compare::aggregate(profile);
+        let bytes = routines
+            .values()
+            .map(Routine::allocated)
+            .try_fold(0u128, |sum, bytes| Some(sum + bytes?));
+        // Zero without a counter is no measurement.
+        let counts_bytes = meta.capture.heap_tracked
+            || meta.capture.alloc_bytes_tracked
+            || bytes.is_some_and(|bytes| bytes > 0);
+        let wall_ns = (!profile.roots.is_empty()).then(|| exact(compare::wall_ns(profile)));
+        let runtime = meta.runtime.as_ref().map(|runtime| {
+            let name = &crate::language::of(Some(runtime)).name;
+            format!("{name} {}", runtime.version)
+        });
+        let mut insights = profile.analysis.insights.iter().collect::<Vec<_>>();
+        insights.sort_by_key(|insight| match insight.severity {
+            Severity::Critical => 0,
+            Severity::Warning => 1,
+            Severity::Info => 2,
+        });
+        Self {
+            listed: json!({
+                "wall_ns": wall_ns,
+                "runs": profile.roots.len(),
+                "evicted": meta.capture.evicted_roots > 0,
+                "functions": routines.len(),
+                "started_at": meta.started_at,
+                "alloc_bytes": bytes.filter(|_| counts_bytes).map(exact),
+                "build": meta.build,
+                "host": meta.host,
+                "runtime": runtime,
+                "insight_count": insights.len(),
+                "insights": insights
+                    .iter()
+                    .take(INSIGHTS)
+                    .map(|insight| json!({
+                        "severity": insight.severity,
+                        "title": insight.title,
+                        "explanation": insight.explanation,
+                    }))
+                    .collect::<Vec<_>>(),
+            }),
+            self_ns: routines
+                .values()
+                .map(|routine| routine.value(Metric::SelfTime))
+                .sum(),
+            counts_bytes,
+            routines,
+        }
+    }
+
+    /// The functions with the most self time, beside the same ones in an earlier profile.
+    fn top(&self, before: Option<&Self>) -> Vec<Value> {
+        let self_ns = |routine: &Routine| routine.value(Metric::SelfTime);
+        let mut routines = self.routines.iter().collect::<Vec<_>>();
+        routines.sort_by_key(|(key, routine)| (Reverse(self_ns(routine)), *key));
+        routines
+            .into_iter()
+            .take(FUNCTIONS)
+            .map(|(key, routine)| {
+                let earlier = before.and_then(|before| before.routines.get(key));
+                json!({
+                    "name": routine.name,
+                    "file": routine.file,
+                    "self_ns": exact(self_ns(routine)),
+                    "share": self_ns(routine) as f64 / self.self_ns.max(1) as f64,
+                    "before_self_ns": earlier.map(self_ns).map(exact),
+                    "alloc_bytes": routine.allocated().filter(|_| self.counts_bytes).map(exact),
+                })
+            })
+            .collect()
+    }
 }
 
 /// One profile, ready for the report of its case.
 struct Side {
-    summary: Value,
+    summary: Summary,
     contents: Contents,
 }
 
@@ -87,7 +173,7 @@ enum Contents {
 fn read(files: &Files, path: &str, id: &str, stem: &str, inline: usize) -> Result<Side, String> {
     let raw = files.read(path, PROFILE_LIMIT)?;
     let input = Input::new(raw, PROFILE_LIMIT).map_err(|error| error.to_string())?;
-    let summary = summary(&input.profile("")?);
+    let summary = Summary::new(&input.profile("")?);
     let contents = if input.json().len() <= inline {
         let json = std::str::from_utf8(input.json()).map_err(|error| error.to_string())?;
         Contents::Inline(page::embed(id, json))
@@ -128,22 +214,24 @@ pub(super) fn report(
     for (position, case, folder, name, path) in planned {
         let page = format!("{name}.html");
         let mut side = |recording: &Recording, id: &str, role: &str| match recording {
-            Recording::Absent => (Value::Null, None),
-            Recording::Broken => (json!({"broken": true}), None),
+            Recording::Absent => (Value::Null, None, None),
+            Recording::Broken => (json!({"broken": true}), None, None),
             Recording::At(at) => {
                 let stem = format!("{name}.{role}");
                 match read(files, at, id, &stem, options.inline_limit) {
-                    Ok(side) => (side.summary, Some(side.contents)),
+                    Ok(Side { summary, contents }) => {
+                        (summary.listed.clone(), Some(summary), Some(contents))
+                    }
                     Err(problem) => {
                         issues.push(Issue::new(at, problem));
-                        (json!({"broken": true}), None)
+                        (json!({"broken": true}), None, None)
                     }
                 }
             }
         };
-        let (after, candidate) = side(&case.after, "spanscope-profile", "profile");
+        let (after, last, candidate) = side(&case.after, "spanscope-profile", "profile");
         // Alone, the earlier profile is what the report is about.
-        let (before, baseline) = if candidate.is_some() {
+        let (before, first, baseline) = if candidate.is_some() {
             side(&case.before, "spanscope-baseline", "baseline")
         } else {
             side(&case.before, "spanscope-profile", "profile")
@@ -166,13 +254,22 @@ pub(super) fn report(
             "report": report,
             "before": before,
             "after": after,
+            "top": match (&last, &first) {
+                (Some(last), first) => last.top(first.as_ref()),
+                (None, Some(first)) => first.top(None),
+                (None, None) => Vec::new(),
+            },
         }));
     }
     let listed = json!({
         "source": files.name,
         "projects": projects
             .iter()
-            .map(|project| json!({"name": project.name, "folder": project.folder}))
+            .map(|project| json!({
+                "name": project.name,
+                "folder": project.folder,
+                "system": project.system,
+            }))
             .collect::<Vec<_>>(),
         "cases": cases,
         "issues": issues
