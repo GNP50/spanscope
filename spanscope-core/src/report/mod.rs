@@ -4,6 +4,8 @@
 //! is not always the one that the language around it writes to.
 
 mod candidates;
+#[cfg(feature = "catalog")]
+mod catalog;
 mod compare;
 mod interop;
 mod output;
@@ -67,7 +69,13 @@ struct ReportOutcome {
 
 fn usage(name: Name<'_>) -> String {
     const USAGE: &str = " <candidate.json|candidate.json.gz>... [--baseline PROFILE]... [--fail-if METRIC:+PERCENT%] [--summary FILE] [--export FORMAT:FILE] [--output DIR] [--open] [--inline-limit-mib N]\n\nCreates DIR/index.html. --baseline embeds an earlier profile for comparison. Give several recordings of each version, at least 5, to tell a difference from noise: the medians are compared. Repeat --fail-if with self, p99, calls, alloc, or wall (elapsed time of all runs) to fail a regression gate. --summary writes Markdown: the comparison, if any, and the leading groups of calls without an observed data conflict. Repeat --export with chrome, perfetto, or speedscope for interoperable traces.";
-    format!("{}{USAGE}", name.command)
+    let command = name.command;
+    let many = if cfg!(feature = "catalog") {
+        format!("\n\nFor many projects at once, see {command} catalog --help.")
+    } else {
+        String::new()
+    };
+    format!("{command}{USAGE}{many}")
 }
 
 /// What the arguments ask for.
@@ -400,6 +408,12 @@ fn open_browser(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Runs the command with the arguments after its name.
 pub fn command(name: Name<'_>, args: &[OsString]) -> Outcome {
+    #[cfg(feature = "catalog")]
+    if let Some((first, rest)) = args.split_first() {
+        if first == "catalog" {
+            return catalog::command(name, rest);
+        }
+    }
     let program = name.program;
     let done = parse_args(name, args).and_then(|request| match request {
         Request::Text(text) => Ok(Err(text)),
