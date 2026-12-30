@@ -1,5 +1,8 @@
 //! `cargo spanscope catalog` on folders like the ones that projects deliver.
 
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -41,7 +44,12 @@ struct Ran {
     errors: String,
 }
 
+/// What the command finds, without a report.
 fn catalog(input: &Path, args: &[&str]) -> Ran {
+    run(input, &[&["--list"], args].concat())
+}
+
+fn run(input: &Path, args: &[&str]) -> Ran {
     let output = Command::new(env!("CARGO_BIN_EXE_cargo-spanscope"))
         .args(["spanscope", "catalog"])
         .arg(input)
@@ -285,4 +293,139 @@ fn what_an_archive_must_not_hold_is_refused_and_the_rest_is_kept() {
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
     dir.write("in/y.zip", "not an archive");
     assert!(!catalog(&dir.0.join("in/y.zip"), &[]).success);
+}
+
+fn fixture() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../viewer/fixtures/example.json");
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn gzip(profile: &Value) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    serde_json::to_writer(&mut encoder, profile).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// The data that the list was written with.
+fn listed(report: &Path) -> Value {
+    let html = fs::read_to_string(report.join("index.html")).unwrap();
+    let (_, rest) = html.split_once("<script id=\"spanscope-catalog\"").unwrap();
+    let (_, json) = rest.split_once('>').unwrap();
+    serde_json::from_str(json.split_once("</script>").unwrap().0).unwrap()
+}
+
+#[test]
+fn every_case_has_a_report_and_a_row() {
+    let dir = Workdir::new();
+    let mut empty = fixture();
+    empty["roots"] = serde_json::json!([]);
+    let hostile = "</script><script>window.__pwned=1</script>";
+    let manifest = serde_json::json!({"progetto": hostile, "profili": [
+        {"caso": "a/b", "prima": "prima.json.gz", "dopo": "dopo.json.gz"},
+        {"caso": "A b", "profilo": "vuoto.json.gz"},
+        {"caso": "rotto", "prima": "prima.json.gz", "dopo": "rotto.json.gz"},
+        {"caso": "perso", "profilo": "rotto.json.gz"},
+    ]});
+    dir.write(
+        "in/tutto.zip",
+        zip(&[
+            ("manifest.json", FILE, manifest.to_string().as_bytes()),
+            ("prima.json.gz", FILE, &gzip(&fixture())),
+            ("dopo.json.gz", FILE, &gzip(&fixture())),
+            ("vuoto.json.gz", FILE, &gzip(&empty)),
+            ("rotto.json.gz", FILE, b"\x1f\x8bbroken"),
+        ]),
+    );
+    let report = dir.0.join("out");
+    let output = ["--output", report.to_str().unwrap()];
+    // A second run replaces the pages of the first.
+    for _ in 0..2 {
+        let ran = run(&dir.0.join("in"), &output);
+        assert!(ran.success, "{}", ran.errors);
+        assert!(ran.output.trim_end().ends_with("index.html"));
+        assert!(ran.errors.contains("tutto.zip/rotto.json.gz: "));
+    }
+    let folder = "script-script-window.__pwned-1-script";
+    let data = listed(&report);
+    let case = |position: usize| &data["cases"][position];
+    assert_eq!(data["projects"][0]["name"], hostile);
+    assert_eq!(
+        case(0)["report"],
+        serde_json::json!(["casi", folder, "a-b.html"])
+    );
+    assert_eq!(case(1)["report"][2], "A-b-2.html");
+    assert_eq!(case(0)["before"]["wall_ns"], case(0)["after"]["wall_ns"]);
+    assert!(case(0)["after"]["wall_ns"].as_u64().unwrap() > 0);
+    assert!(case(0)["after"]["functions"].as_u64().unwrap() > 0);
+    // Without runs there is no elapsed time, which is not the same as zero.
+    assert_eq!(case(1)["after"]["wall_ns"], Value::Null);
+    assert_eq!(case(1)["before"], Value::Null);
+    assert_eq!(case(2)["after"]["broken"], true);
+    assert_eq!(case(3)["report"], Value::Null);
+    assert_eq!(data["issues"].as_array().unwrap().len(), 2);
+    assert!(!fs::read_to_string(report.join("index.html"))
+        .unwrap()
+        .contains(hostile));
+
+    let page =
+        |name: &str| fs::read_to_string(report.join("casi").join(folder).join(name)).unwrap();
+    let both = page("a-b.html");
+    assert!(
+        both.contains("id=\"spanscope-profile\"") && both.contains("id=\"spanscope-baseline\"")
+    );
+    assert!(both.contains("<title>a/b · &lt;/script&gt;"));
+    assert!(!both.contains(hostile));
+    // The profile that can be read is shown alone.
+    let one = page("rotto.html");
+    assert!(one.contains("id=\"spanscope-profile\"") && !one.contains("id=\"spanscope-baseline\""));
+}
+
+#[test]
+fn large_profiles_are_copied_beside_the_report() {
+    let dir = Workdir::new();
+    dir.write("in/x-prima.json.gz", gzip(&fixture()));
+    dir.write("in/x-dopo.json", fixture().to_string());
+    // The report can be inside the folder; its copies are no projects.
+    let report = dir.0.join("in/out");
+    let args = [
+        "--output",
+        report.to_str().unwrap(),
+        "--inline-limit-mib",
+        "0",
+    ];
+    for _ in 0..2 {
+        let ran = run(&dir.0.join("in"), &args);
+        assert!(ran.success, "{}", ran.errors);
+        assert_eq!(ran.errors, "");
+    }
+    let case = report.join("casi/in");
+    let html = fs::read_to_string(case.join("x.html")).unwrap();
+    assert!(html.contains("\"suggested\":\"x.profile.json\""));
+    assert!(html.contains("\"baseline_suggested\":\"x.baseline.json.gz\""));
+    assert_eq!(
+        fs::read(case.join("x.baseline.json.gz")).unwrap(),
+        gzip(&fixture())
+    );
+}
+
+#[test]
+fn nothing_else_is_overwritten() {
+    let dir = Workdir::new();
+    dir.write("in/x-dopo.json", fixture().to_string());
+    dir.write("out/index.html", "mine");
+    let input = dir.0.join("in");
+    let output = |path: &str| run(&input, &["--output", dir.0.join(path).to_str().unwrap()]);
+    let ran = output("out");
+    assert!(!ran.success && ran.errors.contains("is not a spanscope catalog"));
+    dir.write("other/casi/in/x.html", "mine");
+    let ran = output("other");
+    assert!(!ran.success && ran.errors.contains("is not a spanscope report"));
+    assert!(!dir.0.join("other/index.html").exists());
+    let ran = output("in");
+    assert!(!ran.success && ran.errors.contains("cannot be the folder"));
+    dir.write("bad/x-dopo.json", "{}");
+    let report = dir.0.join("empty");
+    let ran = run(&dir.0.join("bad"), &["--output", report.to_str().unwrap()]);
+    assert!(!ran.success && ran.errors.contains("no profile could be read"));
+    assert_eq!(listed(&report)["issues"][0]["place"], "x-dopo.json");
 }

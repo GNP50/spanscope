@@ -249,6 +249,14 @@ impl Files {
         self.at.contains_key(path)
     }
 
+    /// The files that are not in an archive.
+    pub(super) fn on_disk(&self) -> impl Iterator<Item = &Path> {
+        self.at.values().filter_map(|location| match location {
+            Location::Disk(path) => Some(path.as_path()),
+            Location::Archived(..) => None,
+        })
+    }
+
     /// Reads a file of at most `limit` bytes.
     pub(super) fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>, String> {
         match self.at.get(path).ok_or("there is no such file")? {

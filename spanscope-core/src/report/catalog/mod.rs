@@ -1,10 +1,12 @@
-//! Many projects at once: `catalog FOLDER`.
+//! Many projects at once: `catalog FOLDER` writes one page that lists every case, and a
+//! report for each.
 
 mod archive;
 mod files;
 mod projects;
+mod write;
 
-use super::{Name, Outcome};
+use super::{page, Name, Outcome};
 use files::{Files, Issue, Limits};
 use projects::{Project, Recording};
 use std::ffi::OsString;
@@ -13,10 +15,14 @@ use std::path::PathBuf;
 #[derive(Debug)]
 struct Options {
     input: PathBuf,
+    output: PathBuf,
+    open: bool,
+    list: bool,
+    inline_limit: usize,
 }
 
 fn usage(name: Name<'_>) -> String {
-    const USAGE: &str = " catalog <folder or zip>\n\nLists the projects of a folder or a zip archive, and of the archives inside, the cases of each, and what cannot be used. A project is a folder with manifest.json: {\"progetto\": NAME, \"sistema\": {...}, \"profili\": [{\"caso\": NAME, \"prima\": PATH, \"dopo\": PATH}, {\"caso\": NAME, \"profilo\": PATH}]}. Without a list of profiles, files called CASE-prima and CASE-dopo, or prima and dopo, are paired.";
+    const USAGE: &str = " catalog <folder or zip> [--output DIR] [--open] [--list] [--inline-limit-mib N]\n\nCreates DIR/index.html, spanscope-catalog/index.html by default, with the cases of every project in a folder or a zip archive, and of the archives inside. Each case has its own report in DIR/casi. --list only prints the projects. A project is a folder with manifest.json: {\"progetto\": NAME, \"sistema\": {...}, \"profili\": [{\"caso\": NAME, \"prima\": PATH, \"dopo\": PATH}, {\"caso\": NAME, \"profilo\": PATH}]}. Without a list of profiles, files called CASE-prima and CASE-dopo, or prima and dopo, are paired.";
     format!("{}{USAGE}", name.command)
 }
 
@@ -26,16 +32,40 @@ fn parse_args(args: &[OsString]) -> Result<Option<Options>, String> {
         return Ok(None);
     }
     let mut input = None;
-    for argument in args {
-        if argument.to_string_lossy().starts_with('-') {
-            return Err(format!("unknown option: {}", argument.to_string_lossy()));
-        }
-        if input.replace(PathBuf::from(argument)).is_some() {
-            return Err("give one folder or archive; it can hold many projects".into());
+    let mut output = PathBuf::from("spanscope-catalog");
+    let mut open = std::env::var("SPANSCOPE_OPEN").is_ok_and(|value| value == "1");
+    let mut list = false;
+    let mut inline_limit = page::INLINE_LIMIT;
+    let mut args = args.iter();
+    while let Some(argument) = args.next() {
+        match &*argument.to_string_lossy() {
+            "--output" | "-o" => {
+                output = args.next().ok_or("--output needs a directory")?.into();
+            }
+            "--inline-limit-mib" => {
+                let amount = args.next().ok_or("--inline-limit-mib needs a number")?;
+                inline_limit = super::parse_mebibytes(amount)?;
+            }
+            "--open" => open = true,
+            "--no-open" => open = false,
+            "--list" => list = true,
+            option if option.starts_with('-') => {
+                return Err(format!("unknown option: {option}"));
+            }
+            _ => {
+                if input.replace(PathBuf::from(argument)).is_some() {
+                    return Err("give one folder or archive; it can hold many projects".into());
+                }
+            }
         }
     }
-    let input = input.ok_or("provide a folder or a zip archive")?;
-    Ok(Some(Options { input }))
+    Ok(Some(Options {
+        input: input.ok_or("provide a folder or a zip archive")?,
+        output,
+        open,
+        list,
+        inline_limit,
+    }))
 }
 
 /// Such as `2 cases`.
@@ -110,27 +140,39 @@ pub(super) fn command(name: Name<'_>, args: &[OsString]) -> Outcome {
         }
     };
     let mut issues = Vec::new();
-    let found = Files::open(&options.input, None, Limits::DEFAULT, &mut issues).and_then(|files| {
-        let projects = projects::find(&files, &mut issues);
-        if projects.is_empty() {
-            return Err(format!("{} holds no project", options.input.display()));
-        }
-        Ok(projects)
-    });
+    let result = run(&options, &mut issues);
     let mut errors = warnings(program, &issues);
-    match found {
-        Ok(projects) => Outcome {
-            success: true,
-            output: plain(&listing(&projects)),
-            errors,
-        },
+    let (success, output) = match result {
+        Ok(output) => (true, output),
         Err(error) => {
             errors += &format!("{program}: {error}\n");
-            Outcome {
-                success: false,
-                output: String::new(),
-                errors,
-            }
+            (false, String::new())
         }
+    };
+    Outcome {
+        success,
+        output,
+        errors,
     }
+}
+
+fn run(options: &Options, issues: &mut Vec<Issue>) -> Result<String, String> {
+    let same = |path: &PathBuf| std::fs::canonicalize(path).ok();
+    if !options.list && same(&options.output).is_some_and(|at| Some(at) == same(&options.input)) {
+        return Err("--output cannot be the folder that is read".into());
+    }
+    let output = Some(options.output.as_path());
+    let files = Files::open(&options.input, output, Limits::DEFAULT, issues)?;
+    let projects = projects::find(&files, issues);
+    if projects.is_empty() {
+        return Err(format!("{} holds no project", options.input.display()));
+    }
+    if options.list {
+        return Ok(plain(&listing(&projects)));
+    }
+    let path = write::report(&files, &projects, options, issues)?;
+    if options.open {
+        super::open_browser(&path).map_err(|error| error.to_string())?;
+    }
+    Ok(format!("{}\n", path.display()))
 }

@@ -65,10 +65,19 @@ impl Plan {
 
     /// Reserves the report page, which may replace only an earlier report.
     pub(super) fn report(&mut self, path: &Path) -> Result<(), String> {
+        self.page(path, super::page::MARKER, "a spanscope report")
+    }
+
+    /// Reserves the page of many projects, which may replace only an earlier one.
+    pub(super) fn catalog(&mut self, path: &Path) -> Result<(), String> {
+        self.page(path, super::page::CATALOG_MARKER, "a spanscope catalog")
+    }
+
+    fn page(&mut self, path: &Path, marker: &str, kind: &str) -> Result<(), String> {
         self.output(path)?;
-        if path.exists() && read_report(path).is_none() {
+        if path.exists() && read_page(path, marker).is_none() {
             return Err(format!(
-                "{} is not a spanscope report and would be overwritten; choose another --output",
+                "{} is not {kind} and would be overwritten; choose another --output",
                 path.display()
             ));
         }
@@ -84,7 +93,7 @@ impl Plan {
         bytes: &[u8],
     ) -> Result<bool, String> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let copied = read_report(report).is_some_and(|bootstrap| {
+        let copied = read_page(report, super::page::MARKER).is_some_and(|bootstrap| {
             bootstrap["copied"]
                 .as_array()
                 .is_some_and(|copied| copied.iter().any(|copy| copy.as_str() == Some(&*name)))
@@ -114,10 +123,10 @@ impl Plan {
     }
 }
 
-/// The bootstrap object of an existing report, or `None` for any other file.
-fn read_report(path: &Path) -> Option<serde_json::Value> {
+/// The object in the marked element of an existing page, or `None` for any other file.
+fn read_page(path: &Path, marker: &str) -> Option<serde_json::Value> {
     let html = String::from_utf8(fs::read(path).ok()?).ok()?;
-    let (_, script) = html.split_once(super::page::MARKER)?;
+    let (_, script) = html.split_once(marker)?;
     let (_, json) = script.split_once('>')?;
     let (json, _) = json.split_once("</script>")?;
     serde_json::from_str(json).ok()

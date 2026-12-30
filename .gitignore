@@ -1,6 +1,7 @@
 /target/
 /viewer/node_modules/
 /viewer/dist/
+/viewer/dist-catalog/
 /viewer/test-results/
 /viewer/playwright-report/
 __pycache__/

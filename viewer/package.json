@@ -8,7 +8,7 @@
     "check": "npm run generate:types && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "build": "npm run check && npm run notices && vite build && node scripts/inline.mjs",
+    "build": "npm run check && npm run notices && vite build && vite build --config vite.catalog.config.ts && node scripts/inline.mjs",
     "verify:asset": "node scripts/inline.mjs --check",
     "notices": "vite build --sourcemap true && node scripts/notices.mjs"
   },
