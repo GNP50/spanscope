@@ -1,0 +1,135 @@
+---
+title: Kotlin
+description: Coroutines, suspend functions, flows, and the agent.
+sidebar:
+  order: 6
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+Kotlin uses the same library and agent as [Java](/spanscope/languages/java/), plus a package for
+coroutines. Build them once. That needs Rust 1.85, JDK 17 or later, and Python 3:
+
+```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+python3 spanscope/scripts/build_jvm.py
+```
+
+Then add the repository to your build, here `build.gradle.kts`:
+
+```kotlin
+plugins {
+    kotlin("jvm") version "2.4.21" // 2.2 or later
+    application
+}
+
+repositories {
+    maven("spanscope/target/maven") // <clone>/target/maven
+    mavenCentral()
+}
+
+val agent = configurations.create("agent")
+
+dependencies {
+    implementation("io.github.gnp50:spanscope-kotlin:0.1.0")
+    agent("io.github.gnp50:spanscope-agent:0.1.0")
+}
+
+application { mainClass = "first.FirstKt" }
+
+tasks.named<JavaExec>("run") { jvmArgs("-javaagent:${agent.singleFile}") }
+```
+
+`@Trace` needs [the agent](/spanscope/languages/java/#the-agent). Android is not supported.
+
+<Reports language="kotlin" />
+
+## Coroutines
+
+A suspend function with `@Trace` has two times: how long it was open, and how long it was
+active. Coroutines that it launches belong to it. That it has waited for them, spanscope learns
+from its own `coroutineScope` and `awaitAll`: import these in place of those of
+`kotlinx.coroutines`. Otherwise the pairs of calls stay `unknown`.
+
+```kotlin
+import io.github.gnp50.spanscope.kotlin.awaitAll
+import io.github.gnp50.spanscope.kotlin.coroutineScope
+
+@Trace(root = true)
+suspend fun quote(order: Order): Quote = coroutineScope {
+    val tax = async { taxes(order) }
+    val stock = async { reserve(order) }
+    awaitAll(tax, stock)
+    Quote(tax.await(), stock.await())
+}
+```
+
+`size`, `memoProbe`, `key`, and `track` need a function that returns without stopping: put them
+on the normal functions that it calls. A function that is not `suspend` counts from start to
+end, with the time it waits.
+
+## Without the agent
+
+```kotlin
+val rows = span("parse") { lines.map(::parse) }           // any code
+root("job") { run(job) }                                  // a run of its own
+suspend fun load(id: Int): Row = trace("load") { ... }    // the body of a suspend function
+val pages = download(urls).traced("download")             // a Flow, without its collector
+```
+
+All four are in `io.github.gnp50.spanscope.kotlin`. The block of `span` gets the `Span`, which
+takes arguments, data, and numbers, and its result is what the block returns. It may suspend
+inside a function with `@Trace` or `trace`.
+
+## Caches
+
+`Memo` is that of Java, and can be called with the key and the work:
+
+```kotlin
+import io.github.gnp50.spanscope.kotlin.invoke
+
+private val rates = Memo.named("rates").maxEntries(1_000).build<Double>()
+
+fun rate(from: String, to: String): Double = rates(from, to) { load(from, to) }
+```
+
+## Without marks
+
+[As in Java](/spanscope/languages/java/#without-marks), with the same warning: it distorts
+programs made of tiny functions. `main` is a run, with or without arguments, also a
+`suspend fun main`.
+
+```sh
+java -jar spanscope-agent-0.1.0.jar run -cp … com.example.MainKt
+```
+
+## What was allocated
+
+[As in Java](/spanscope/languages/java/#what-was-allocated): every call says how many bytes it
+allocated, also a suspend function that goes on on another thread. What the compiler allocates
+to stop and go on counts too, in the function or in its caller.
+
+- Coroutines on virtual threads are not counted.
+- In rare cases a coroutine of `withContext` ends before its caller has stopped, for example
+  after a pause of the garbage collector. What the caller allocated just before is then
+  missing.
+
+## Accesses to fields
+
+A function with `track` also counts the single reads, writes, and calls on the fields of the
+argument, with their lines. [Track objects](/spanscope/guides/objects/) says what counts as which:
+for example, `x.total += 2` is a read and a write. Lambdas and local variables are not followed.
+
+## What a suspend function costs
+
+Time of one call, measured as [for Java](/spanscope/languages/java/#what-a-mark-costs):
+
+| Mark | Time |
+| --- | --- |
+| `@Trace` | 287 ns |
+| `suspend` with `@Trace` | 1,070 ns |
+| the same, stopping once | 1,720 ns |
+| `trace(name)` | 1,400 ns |
+
+<Features language="kotlin" />

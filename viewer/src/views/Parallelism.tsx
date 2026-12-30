@@ -3,7 +3,8 @@ import { chainName, formatInteger, formatNs, formatPercent, shortName, spanName,
 import { DATA_EDGE_LABEL, shortType, type DataEdgeKind } from '../model/flow';
 import { parseParallelism, type PairClass, type ParallelGroup, type ParallelPair, type Parallelism as ParallelismData, type SharedData } from '../model/parallelism';
 import { useProfile } from '../store';
-import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard } from '../ui/components';
+import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, Prose } from '../ui/components';
+import { languageOf } from '../model/language';
 
 const CLASS_LABEL: Record<PairClass, string> = {
   independent_observed: 'independent_observed',
@@ -241,7 +242,7 @@ export function Parallelism({ index }: { index: ProfileIndex }) {
     return (
       <Panel eyebrow="PARALLELISM" title="No data flow in this profile">
         <Empty>
-          {data ? `${data.explanation} ` : ''}Enable the <code>dataflow</code> feature and declare the data of each function with <code>#[trace(flow)]</code>.
+          {data ? `${data.explanation} ` : ''}<Prose>{languageOf(index.profile).missing.flow}</Prose>{' '}
           The report can then show which sibling calls had no data conflict, and how much time running them together could save at most.
         </Empty>
       </Panel>
@@ -254,8 +255,8 @@ export function Parallelism({ index }: { index: ProfileIndex }) {
     <div className="panel-stack">
       <div className="parallel-warning" role="note">
         <strong>Observed independence is not proof.</strong> This profile cannot see {data.blindSpots.join(', ')}. Check the code of a pair before
-        running it on two threads, above all one marked probable: a few of its cases lack evidence. Every
-        time below is an upper bound: it ignores locks, the allocator, caches and the cost of threads.
+        running it at the same time, above all one marked probable: a few of its cases lack evidence. Every
+        time below is an upper bound: it ignores {languageOf(index.profile).contention}.
       </div>
       <div className="stats-grid">
         <StatCard label="Candidate groups" value={candidates.length} detail="10 or more cases, no conflict, over 5% of the run" accent />

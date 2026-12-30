@@ -1,0 +1,76 @@
+{
+  "name": "Go",
+  "differences": [
+    {
+      "scenarios": [
+        "async_interleaved",
+        "cancelled"
+      ],
+      "paths": [
+        "profile.analysis.*",
+        "profile.chains[].active_ns",
+        "profile.chains[].poll_count",
+        "profile.chains[].self_ns",
+        "profile.chains[].self_time_kind",
+        "profile.graph.nodes[].self_ns",
+        "profile.meta.threads",
+        "profile.roots[]*",
+        "profile.threads[]*"
+      ],
+      "reason": "Go does not tell when a goroutine stops and goes on. It counts like a thread: from its start to its end, waiting included."
+    },
+    {
+      "scenarios": [
+        "threads"
+      ],
+      "paths": [
+        "profile.meta.threads",
+        "profile.roots[].execution.*[].thread",
+        "profile.threads[]*"
+      ],
+      "reason": "A goroutine has no name, and the next one takes the number of one that has ended."
+    },
+    {
+      "scenarios": [
+        "objects"
+      ],
+      "paths": [
+        "profile.objects.fields*",
+        "profile.objects.sites*",
+        "profile.objects.instances[].calls[].touches",
+        "profile.objects.instances[].history[].lines*"
+      ],
+      "reason": "The package compares an object before and after a call. It cannot count single reads and writes or name their lines."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": {
+      "state": "partial",
+      "note": "A goroutine counts like a thread, with the time it waits: Go does not tell when it stops and goes on."
+    },
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": {
+      "state": "no",
+      "note": "The package compares an object before and after a call."
+    },
+    "context": "yes",
+    "automatic": "yes",
+    "memory": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Use the option Labels with the profiler of Go."
+    },
+    "io": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    }
+  }
+}

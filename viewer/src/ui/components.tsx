@@ -45,6 +45,11 @@ export function Note({ children }: { children: ReactNode }) {
   return <p className="panel-note">{children}</p>;
 }
 
+/** Text from the language table: code stands between backticks. */
+export function Prose({ children }: { children: string }) {
+  return <>{children.split('`').map((part, position) => (position % 2 ? <code key={position}>{part}</code> : part))}</>;
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="analysis-empty">{children}</div>;
 }

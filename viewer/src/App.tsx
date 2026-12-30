@@ -20,6 +20,7 @@ import { Raw } from './views/Raw';
 import { Routines } from './views/Routines';
 import { Runs } from './views/Runs';
 import { Timeline } from './views/Timeline';
+import { runtimeName } from './model/language';
 
 const PROFILE_TYPES = '.json,.gz,.json.gz,application/json,application/gzip';
 
@@ -103,7 +104,7 @@ export default function App() {
                   <div className="eyebrow">EXECUTION PROFILE / {view.toUpperCase()}</div>
                   <h1>{meta.label}</h1>
                   <p>
-                    {index.profile.meta.program} · {index.profile.meta.started_at}
+                    {index.profile.meta.program} · {runtimeName(index.profile)} · {index.profile.meta.started_at}
                   </p>
                 </div>
                 <div className="page-actions">

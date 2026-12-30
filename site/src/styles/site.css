@@ -1,0 +1,18 @@
+/* The colours of the report. */
+:root {
+  --sl-color-accent-low: #06382c;
+  --sl-color-accent: #0f8f6f;
+  --sl-color-accent-high: #a9e5d2;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #cfeee4;
+  --sl-color-accent: #08705a;
+  --sl-color-accent-high: #06382c;
+}
+.sl-markdown-content .table-scroll table {
+  display: table;
+  width: 100%;
+}
+.table-scroll {
+  overflow-x: auto;
+}

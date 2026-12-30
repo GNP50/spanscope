@@ -1,0 +1,1138 @@
+{
+ "program": "`run` is a root that calls `next_id(\"order\", call)` for `call` from 0 to 19. `next_id` compares its first argument and its result: 1000 ns, returns \"order-0\", \"order-1\" and so on.",
+ "output": [],
+ "profile": {
+  "schema_version": 1,
+  "meta": {
+   "version": null,
+   "git_sha": null,
+   "duration_ns": 20000,
+   "threads": 1,
+   "capture": {
+    "sample_rate": 1.0,
+    "sampled_out_roots": 0,
+    "evicted_roots": 0,
+    "dropped_records": 0,
+    "snapshot_complete": true,
+    "pending_threads": [],
+    "rss_supported": false
+   }
+  },
+  "spans": [
+   {
+    "id": 0,
+    "name": "run",
+    "tags": []
+   },
+   {
+    "id": 1,
+    "name": "next_id",
+    "tags": []
+   }
+  ],
+  "chains": [
+   {
+    "id": 0,
+    "path": [
+     0
+    ],
+    "count": 1,
+    "total_ns": 20000,
+    "min_ns": 20000,
+    "max_ns": 20000,
+    "mean_ns": 20000.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 20000,
+    "p90_ns": 20000,
+    "p99_ns": 20000,
+    "self_ns": 0,
+    "self_time_kind": "synchronous",
+    "active_ns": 20000,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 20480,
+       "count": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": 1,
+    "path": [
+     0,
+     1
+    ],
+    "count": 20,
+    "total_ns": 20000,
+    "min_ns": 1000,
+    "max_ns": 1000,
+    "mean_ns": 1000.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 1000,
+    "p90_ns": 1000,
+    "p99_ns": 1000,
+    "self_ns": 20000,
+    "self_time_kind": "synchronous",
+    "active_ns": 20000,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 1024,
+       "count": 20
+      }
+     ]
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "span": 0,
+     "total_ns": 20000,
+     "self_ns": 0,
+     "calls": 1
+    },
+    {
+     "span": 1,
+     "total_ns": 20000,
+     "self_ns": 20000,
+     "calls": 20
+    }
+   ],
+   "edges": [
+    {
+     "from": 0,
+     "to": 1,
+     "calls": 20,
+     "total_ns": 20000
+    }
+   ]
+  },
+  "roots": [
+   {
+    "uid": "run 0",
+    "span": 0,
+    "thread": 0,
+    "t_start_ns": 1,
+    "duration_ns": 20000,
+    "rss_entry_kb": 0,
+    "rss_exit_kb": 0,
+    "metrics": {},
+    "chains": [
+     [
+      0,
+      1,
+      20000
+     ],
+     [
+      1,
+      20,
+      20000
+     ]
+    ],
+    "chain_self_ns": {
+     "0": 0,
+     "1": 20000
+    },
+    "completion": "complete",
+    "execution": {
+     "status": "complete",
+     "invocations": [
+      {
+       "id": 0,
+       "parent": null,
+       "chain": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 20001
+      },
+      {
+       "id": 1,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 1000
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 1001,
+       "t_end_ns": 2000
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 2001,
+       "t_end_ns": 3000
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 3001,
+       "t_end_ns": 4000
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 5000
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 5001,
+       "t_end_ns": 6000
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 6001,
+       "t_end_ns": 7000
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 7001,
+       "t_end_ns": 8000
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 8001,
+       "t_end_ns": 9000
+      },
+      {
+       "id": 10,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 9001,
+       "t_end_ns": 10000
+      },
+      {
+       "id": 11,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 10001,
+       "t_end_ns": 11000
+      },
+      {
+       "id": 12,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 11001,
+       "t_end_ns": 12000
+      },
+      {
+       "id": 13,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 12001,
+       "t_end_ns": 13000
+      },
+      {
+       "id": 14,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 13001,
+       "t_end_ns": 14000
+      },
+      {
+       "id": 15,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 14001,
+       "t_end_ns": 15000
+      },
+      {
+       "id": 16,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 15001,
+       "t_end_ns": 16000
+      },
+      {
+       "id": 17,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 16001,
+       "t_end_ns": 17000
+      },
+      {
+       "id": 18,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 17001,
+       "t_end_ns": 18000
+      },
+      {
+       "id": 19,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 18001,
+       "t_end_ns": 19000
+      },
+      {
+       "id": 20,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 19001,
+       "t_end_ns": 20000
+      }
+     ],
+     "segments": [
+      {
+       "id": 0,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 2
+      },
+      {
+       "id": 1,
+       "invocation": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 1000
+      },
+      {
+       "id": 2,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1000,
+       "t_end_ns": 1001
+      },
+      {
+       "id": 3,
+       "invocation": 2,
+       "thread": 0,
+       "t_start_ns": 1001,
+       "t_end_ns": 2000
+      },
+      {
+       "id": 4,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 2000,
+       "t_end_ns": 2001
+      },
+      {
+       "id": 5,
+       "invocation": 3,
+       "thread": 0,
+       "t_start_ns": 2001,
+       "t_end_ns": 3000
+      },
+      {
+       "id": 6,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 3000,
+       "t_end_ns": 3001
+      },
+      {
+       "id": 7,
+       "invocation": 4,
+       "thread": 0,
+       "t_start_ns": 3001,
+       "t_end_ns": 4000
+      },
+      {
+       "id": 8,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 4000,
+       "t_end_ns": 4001
+      },
+      {
+       "id": 9,
+       "invocation": 5,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 5000
+      },
+      {
+       "id": 10,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 5000,
+       "t_end_ns": 5001
+      },
+      {
+       "id": 11,
+       "invocation": 6,
+       "thread": 0,
+       "t_start_ns": 5001,
+       "t_end_ns": 6000
+      },
+      {
+       "id": 12,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 6000,
+       "t_end_ns": 6001
+      },
+      {
+       "id": 13,
+       "invocation": 7,
+       "thread": 0,
+       "t_start_ns": 6001,
+       "t_end_ns": 7000
+      },
+      {
+       "id": 14,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 7000,
+       "t_end_ns": 7001
+      },
+      {
+       "id": 15,
+       "invocation": 8,
+       "thread": 0,
+       "t_start_ns": 7001,
+       "t_end_ns": 8000
+      },
+      {
+       "id": 16,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 8000,
+       "t_end_ns": 8001
+      },
+      {
+       "id": 17,
+       "invocation": 9,
+       "thread": 0,
+       "t_start_ns": 8001,
+       "t_end_ns": 9000
+      },
+      {
+       "id": 18,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 9000,
+       "t_end_ns": 9001
+      },
+      {
+       "id": 19,
+       "invocation": 10,
+       "thread": 0,
+       "t_start_ns": 9001,
+       "t_end_ns": 10000
+      },
+      {
+       "id": 20,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 10000,
+       "t_end_ns": 10001
+      },
+      {
+       "id": 21,
+       "invocation": 11,
+       "thread": 0,
+       "t_start_ns": 10001,
+       "t_end_ns": 11000
+      },
+      {
+       "id": 22,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 11000,
+       "t_end_ns": 11001
+      },
+      {
+       "id": 23,
+       "invocation": 12,
+       "thread": 0,
+       "t_start_ns": 11001,
+       "t_end_ns": 12000
+      },
+      {
+       "id": 24,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 12000,
+       "t_end_ns": 12001
+      },
+      {
+       "id": 25,
+       "invocation": 13,
+       "thread": 0,
+       "t_start_ns": 12001,
+       "t_end_ns": 13000
+      },
+      {
+       "id": 26,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 13000,
+       "t_end_ns": 13001
+      },
+      {
+       "id": 27,
+       "invocation": 14,
+       "thread": 0,
+       "t_start_ns": 13001,
+       "t_end_ns": 14000
+      },
+      {
+       "id": 28,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 14000,
+       "t_end_ns": 14001
+      },
+      {
+       "id": 29,
+       "invocation": 15,
+       "thread": 0,
+       "t_start_ns": 14001,
+       "t_end_ns": 15000
+      },
+      {
+       "id": 30,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 15000,
+       "t_end_ns": 15001
+      },
+      {
+       "id": 31,
+       "invocation": 16,
+       "thread": 0,
+       "t_start_ns": 15001,
+       "t_end_ns": 16000
+      },
+      {
+       "id": 32,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 16000,
+       "t_end_ns": 16001
+      },
+      {
+       "id": 33,
+       "invocation": 17,
+       "thread": 0,
+       "t_start_ns": 16001,
+       "t_end_ns": 17000
+      },
+      {
+       "id": 34,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 17000,
+       "t_end_ns": 17001
+      },
+      {
+       "id": 35,
+       "invocation": 18,
+       "thread": 0,
+       "t_start_ns": 17001,
+       "t_end_ns": 18000
+      },
+      {
+       "id": 36,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 18000,
+       "t_end_ns": 18001
+      },
+      {
+       "id": 37,
+       "invocation": 19,
+       "thread": 0,
+       "t_start_ns": 18001,
+       "t_end_ns": 19000
+      },
+      {
+       "id": 38,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 19000,
+       "t_end_ns": 19001
+      },
+      {
+       "id": 39,
+       "invocation": 20,
+       "thread": 0,
+       "t_start_ns": 19001,
+       "t_end_ns": 20000
+      },
+      {
+       "id": 40,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 20000,
+       "t_end_ns": 20001
+      }
+     ],
+     "dependencies": [
+      {
+       "from": 0,
+       "to": 1,
+       "kind": "sequential"
+      },
+      {
+       "from": 0,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 1,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 2,
+       "to": 3,
+       "kind": "sequential"
+      },
+      {
+       "from": 2,
+       "to": 4,
+       "kind": "sequential"
+      },
+      {
+       "from": 3,
+       "to": 4,
+       "kind": "sequential"
+      },
+      {
+       "from": 4,
+       "to": 5,
+       "kind": "sequential"
+      },
+      {
+       "from": 4,
+       "to": 6,
+       "kind": "sequential"
+      },
+      {
+       "from": 5,
+       "to": 6,
+       "kind": "sequential"
+      },
+      {
+       "from": 6,
+       "to": 7,
+       "kind": "sequential"
+      },
+      {
+       "from": 6,
+       "to": 8,
+       "kind": "sequential"
+      },
+      {
+       "from": 7,
+       "to": 8,
+       "kind": "sequential"
+      },
+      {
+       "from": 8,
+       "to": 9,
+       "kind": "sequential"
+      },
+      {
+       "from": 8,
+       "to": 10,
+       "kind": "sequential"
+      },
+      {
+       "from": 9,
+       "to": 10,
+       "kind": "sequential"
+      },
+      {
+       "from": 10,
+       "to": 11,
+       "kind": "sequential"
+      },
+      {
+       "from": 10,
+       "to": 12,
+       "kind": "sequential"
+      },
+      {
+       "from": 11,
+       "to": 12,
+       "kind": "sequential"
+      },
+      {
+       "from": 12,
+       "to": 13,
+       "kind": "sequential"
+      },
+      {
+       "from": 12,
+       "to": 14,
+       "kind": "sequential"
+      },
+      {
+       "from": 13,
+       "to": 14,
+       "kind": "sequential"
+      },
+      {
+       "from": 14,
+       "to": 15,
+       "kind": "sequential"
+      },
+      {
+       "from": 14,
+       "to": 16,
+       "kind": "sequential"
+      },
+      {
+       "from": 15,
+       "to": 16,
+       "kind": "sequential"
+      },
+      {
+       "from": 16,
+       "to": 17,
+       "kind": "sequential"
+      },
+      {
+       "from": 16,
+       "to": 18,
+       "kind": "sequential"
+      },
+      {
+       "from": 17,
+       "to": 18,
+       "kind": "sequential"
+      },
+      {
+       "from": 18,
+       "to": 19,
+       "kind": "sequential"
+      },
+      {
+       "from": 18,
+       "to": 20,
+       "kind": "sequential"
+      },
+      {
+       "from": 19,
+       "to": 20,
+       "kind": "sequential"
+      },
+      {
+       "from": 20,
+       "to": 21,
+       "kind": "sequential"
+      },
+      {
+       "from": 20,
+       "to": 22,
+       "kind": "sequential"
+      },
+      {
+       "from": 21,
+       "to": 22,
+       "kind": "sequential"
+      },
+      {
+       "from": 22,
+       "to": 23,
+       "kind": "sequential"
+      },
+      {
+       "from": 22,
+       "to": 24,
+       "kind": "sequential"
+      },
+      {
+       "from": 23,
+       "to": 24,
+       "kind": "sequential"
+      },
+      {
+       "from": 24,
+       "to": 25,
+       "kind": "sequential"
+      },
+      {
+       "from": 24,
+       "to": 26,
+       "kind": "sequential"
+      },
+      {
+       "from": 25,
+       "to": 26,
+       "kind": "sequential"
+      },
+      {
+       "from": 26,
+       "to": 27,
+       "kind": "sequential"
+      },
+      {
+       "from": 26,
+       "to": 28,
+       "kind": "sequential"
+      },
+      {
+       "from": 27,
+       "to": 28,
+       "kind": "sequential"
+      },
+      {
+       "from": 28,
+       "to": 29,
+       "kind": "sequential"
+      },
+      {
+       "from": 28,
+       "to": 30,
+       "kind": "sequential"
+      },
+      {
+       "from": 29,
+       "to": 30,
+       "kind": "sequential"
+      },
+      {
+       "from": 30,
+       "to": 31,
+       "kind": "sequential"
+      },
+      {
+       "from": 30,
+       "to": 32,
+       "kind": "sequential"
+      },
+      {
+       "from": 31,
+       "to": 32,
+       "kind": "sequential"
+      },
+      {
+       "from": 32,
+       "to": 33,
+       "kind": "sequential"
+      },
+      {
+       "from": 32,
+       "to": 34,
+       "kind": "sequential"
+      },
+      {
+       "from": 33,
+       "to": 34,
+       "kind": "sequential"
+      },
+      {
+       "from": 34,
+       "to": 35,
+       "kind": "sequential"
+      },
+      {
+       "from": 34,
+       "to": 36,
+       "kind": "sequential"
+      },
+      {
+       "from": 35,
+       "to": 36,
+       "kind": "sequential"
+      },
+      {
+       "from": 36,
+       "to": 37,
+       "kind": "sequential"
+      },
+      {
+       "from": 36,
+       "to": 38,
+       "kind": "sequential"
+      },
+      {
+       "from": 37,
+       "to": 38,
+       "kind": "sequential"
+      },
+      {
+       "from": 38,
+       "to": 39,
+       "kind": "sequential"
+      },
+      {
+       "from": 38,
+       "to": 40,
+       "kind": "sequential"
+      },
+      {
+       "from": 39,
+       "to": 40,
+       "kind": "sequential"
+      }
+     ]
+    }
+   }
+  ],
+  "threads": [
+   {
+    "id": 0,
+    "name": "main",
+    "busy_ns": 20000,
+    "exited": false
+   }
+  ],
+  "analysis": {
+   "status": "complete",
+   "insights": [
+    {
+     "kind": "hotspot.self_time",
+     "severity": "critical",
+     "title": "next_id concentrates active self time",
+     "explanation": "This routine accounts for 100.0% of observed exclusive active time across instrumented chains.",
+     "evidence": {
+      "chains": [
+       1
+      ],
+      "roots": [],
+      "spans": [
+       1
+      ]
+     },
+     "data": {
+      "calls": 20,
+      "matching_chains": 1,
+      "self_ns": 20000,
+      "share": 1.0,
+      "total_self_ns": 20000
+     }
+    },
+    {
+     "kind": "memo.inconsistent",
+     "severity": "warning",
+     "title": "next_id returns different results for the same arguments",
+     "explanation": "20 calls, 1 distinct argument fingerprints, repeated fraction 0.950; 0.019 ms inclusive (0.019 ms exclusive) spent on repeated calls. 1 argument fingerprints produced more than one result (19 calls). The function depends on state outside its arguments, so it is not safe to memoize with this key.",
+     "evidence": {
+      "chains": [
+       1
+      ],
+      "roots": [],
+      "spans": [
+       1
+      ]
+     },
+     "data": {
+      "calls": 20,
+      "distinct_args": 1,
+      "inconsistent_args": 1,
+      "inconsistent_calls": 19,
+      "repeated_calls": 19,
+      "repeated_fraction": 0.95,
+      "repeated_ns": 19000,
+      "repeated_self_ns": 19000,
+      "results_checked": true,
+      "small_caches": [
+       {
+        "entries": 1,
+        "hits": 19
+       },
+       {
+        "entries": 16,
+        "hits": 19
+       },
+       {
+        "entries": 64,
+        "hits": 19
+       }
+      ],
+      "top_args": [
+       {
+        "calls": 20,
+        "fingerprint": "value 0",
+        "self_ns": 20000
+       }
+      ]
+     }
+    }
+   ],
+   "sections": {
+    "anomalies": {
+     "status": "insufficient_data",
+     "explanation": "Outlier detection needs at least 8 runs in a group.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "changepoints": {
+     "status": "insufficient_data",
+     "explanation": "Changepoint detection needs at least 10 runs.",
+     "data": {
+      "algorithm": "binary-segmentation-v1"
+     }
+    },
+    "clusters": {
+     "status": "insufficient_data",
+     "explanation": "Clustering needs at least 8 retained runs; 1 were available.",
+     "data": {
+      "algorithm": "kmeans-v1"
+     }
+    },
+    "complexity": {
+     "status": "insufficient_data",
+     "explanation": "Growth fits need a numeric root metric with at least 8 runs and 4 distinct values above 1.",
+     "data": {
+      "algorithm": "least-squares-growth-v1"
+     }
+    },
+    "cores": {
+     "status": "skipped",
+     "explanation": "This needs a completed root on Linux or macOS.",
+     "data": {
+      "algorithm": "process-cpu-time-v1"
+     }
+    },
+    "deterministic_diagnostics": {
+     "status": "complete",
+     "explanation": "Bounded rule-based diagnostics computed from observed aggregate evidence; severity is presentation priority, not probability.",
+     "data": {
+      "algorithm": "deterministic-v1",
+      "thresholds": {
+       "allocation_min_bytes": 1024,
+       "allocation_min_share": 0.2,
+       "cancellation_min_calls": 10,
+       "cancellation_min_rate": 0.05,
+       "fanout_min_callees": 8,
+       "high_variance_min_calls": 20,
+       "high_variance_min_coefficient": 1.0,
+       "hotspot_min_share": 0.15,
+       "long_tail_min_calls": 20,
+       "long_tail_min_ratio": 4.0,
+       "long_tail_min_spread_ns": 1000,
+       "max_insights_per_kind": 3
+      }
+     }
+    },
+    "object_churn": {
+     "status": "skipped",
+     "explanation": "No object-tracking data in this profile.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "parallelism": {
+     "status": "insufficient_data",
+     "explanation": "No retained root ran a function with {flow}.",
+     "data": {
+      "algorithm": "declared-data-flow-v1",
+      "blind_spots": [
+       "I/O",
+       "code without a flow declaration",
+       "locks, allocator, and cache contention"
+      ],
+      "cores": [
+       2,
+       4,
+       8,
+       16
+      ],
+      "groups": [],
+      "groups_omitted": 0,
+      "pairs": [],
+      "pairs_omitted": 0,
+      "roots": [],
+      "roots_omitted": 0,
+      "runs": {
+       "analysed": 0,
+       "released": 0,
+       "truncated": 0,
+       "with_flow": 0
+      },
+      "upper_bound": true
+     }
+    }
+   }
+  },
+  "memo": {
+   "functions": [],
+   "probes": [
+    {
+     "span": 1,
+     "calls": 20,
+     "distinct_args": 1,
+     "repeated_calls": 19,
+     "untracked_calls": 0,
+     "total_ns": 20000,
+     "self_ns": 20000,
+     "repeated_ns": 19000,
+     "repeated_self_ns": 19000,
+     "results_checked": true,
+     "inconsistent_args": 1,
+     "inconsistent_calls": 19,
+     "small_caches": [
+      {
+       "entries": 1,
+       "hits": 19
+      },
+      {
+       "entries": 16,
+       "hits": 19
+      },
+      {
+       "entries": 64,
+       "hits": 19
+      }
+     ],
+     "top_args": [
+      {
+       "fingerprint": "value 0",
+       "calls": 20,
+       "self_ns": 20000
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

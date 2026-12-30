@@ -8,6 +8,56 @@ export type ExactRootMemory = NonNullable<ExactRoot['memory']>;
 /** Whether an installed tracking allocator produced memory sections. */
 export const hasHeapData = (profile: ExactProfile): boolean => Boolean(profile.meta.capture.heap_tracked);
 
+/**
+ * Whether the runtime of the program counted the bytes that each call allocated,
+ * with no allocator of ours to say what was freed, retained, or how often.
+ */
+export const hasAllocatedBytes = (profile: ExactProfile): boolean => !hasHeapData(profile) && Boolean(profile.meta.capture.alloc_bytes_tracked);
+
+export interface AllocatingRoutine {
+  spanId: number;
+  calls: bigint;
+  /** Allocated while this routine was the innermost span; `null` where it could not be counted. */
+  own: bigint | null;
+  /** The same with everything the routine called. */
+  withCallees: bigint | null;
+}
+
+/** Allocated bytes per routine, largest own first and those without a number last. */
+export function allocatingRoutines(chains: ExactChain[]): AllocatingRoutine[] {
+  const rows = new Map<number, AllocatingRoutine>();
+  const row = (spanId: number) => {
+    let found = rows.get(spanId);
+    if (!found) {
+      found = { spanId, calls: 0n, own: 0n, withCallees: 0n };
+      rows.set(spanId, found);
+    }
+    return found;
+  };
+  const add = (sum: bigint | null, chain: ExactChain) => (sum === null || chain.alloc_unknown ? null : sum + asBigInt(chain.alloc_bytes));
+  for (const chain of chains) {
+    const path = chain.path.map(asNumber);
+    const leaf = row(path[path.length - 1]);
+    leaf.calls += asBigInt(chain.count);
+    leaf.own = add(leaf.own, chain);
+    // Each path once for every routine on it, so recursion does not count twice.
+    for (const spanId of new Set(path)) {
+      const caller = row(spanId);
+      caller.withCallees = add(caller.withCallees, chain);
+    }
+  }
+  const order = (value: bigint | null) => value ?? -1n;
+  return [...rows.values()].filter(item => item.calls > 0n).sort((a, b) => byBigIntDesc(order(a.own), order(b.own)) || a.spanId - b.spanId);
+}
+
+/** All counted bytes, and whether some calls have none, which makes the sum a lower bound. */
+export function allocatedTotal(chains: ExactChain[]): { bytes: bigint; partial: boolean } {
+  return {
+    bytes: chains.reduce((sum, chain) => sum + asBigInt(chain.alloc_bytes), 0n),
+    partial: chains.some(chain => chain.alloc_unknown),
+  };
+}
+
 export interface MemoryRoutine {
   spanId: number;
   calls: bigint;

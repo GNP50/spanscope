@@ -1,0 +1,110 @@
+---
+title: Record a profile
+description: Runs, threads, asynchronous code, and settings.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Example from '../../../components/Example.astro';
+
+A **root** is one run of the work you study. Marked functions and blocks below it form its
+call chain. While a run is open you can add numbers (metrics), texts (attributes), and how it
+ended (the outcome). The report uses them to compare runs. The last value counts.
+
+## Threads
+
+Work on another thread belongs to the call that started it only if you say so. You also
+declare when the caller has waited for that work: spanscope does not guess it, and without
+it the evidence of the run stays `partial`.
+
+<Example name="threads" />
+
+## Asynchronous functions
+
+Each one has two times: how long it was open, and how long it was active. While it waits,
+others work on the same thread, and that time is not counted for it.
+
+<Example name="async" />
+
+## Settings
+
+Values in the code win over environment variables, which win over the defaults. All
+languages use the same variables; see [Settings](/spanscope/reference/settings/).
+
+<Example name="settings" />
+
+The profile is written when the program ends normally. Writing it yourself is the reliable
+way, because it reports errors.
+
+## Switch it off
+
+<Tabs syncKey="language">
+<TabItem label="Rust">
+
+Build without the feature `enabled`. The marked functions then compile to what they were.
+
+</TabItem>
+<TabItem label="Python">
+
+Set `SPANSCOPE_ENABLED=0`. `@trace` then returns the function itself, so a call costs
+nothing more. `@memo` still caches.
+
+</TabItem>
+<TabItem label="JavaScript">
+
+Set `SPANSCOPE_ENABLED=0`. `trace` then returns the function itself, so a call costs nothing
+more. `memo` still caches.
+
+</TabItem>
+<TabItem label="Go">
+
+Set `SPANSCOPE_ENABLED=0`. `Start` then returns the context it got and a nil span, whose methods
+do nothing. A `Memo` still caches.
+
+</TabItem>
+<TabItem label="Java">
+
+Set `SPANSCOPE_ENABLED=0`. The agent then changes no method, and nothing is loaded or recorded. A
+`Memo` still caches.
+
+</TabItem>
+<TabItem label="Kotlin">
+
+Set `SPANSCOPE_ENABLED=0`. The agent then changes no method, and nothing is loaded or recorded. A
+`Memo` still caches.
+
+</TabItem>
+<TabItem label="C#">
+
+Set `SPANSCOPE_ENABLED=0`. The methods stay changed, but each check returns at once, and nothing
+is loaded or recorded. A `Memo` still caches. To build without the changes, use
+`dotnet build -p:SpanscopeWeave=false`: then `[Trace]` does nothing, while `Spanscope.Span` still
+records.
+
+</TabItem>
+<TabItem label="Ruby">
+
+Set `SPANSCOPE_ENABLED=0`. `trace` then leaves methods as they are, and `Spanscope.span` only
+runs its block. A `memo` still caches.
+
+</TabItem>
+<TabItem label="Swift">
+
+Set `SPANSCOPE_ENABLED=0`. `@Traced` and `withSpan` then only run the code. A `Memo` still
+caches.
+
+</TabItem>
+<TabItem label="C">
+
+Compile with `-DSPANSCOPE_DISABLED`. The macros then expand to nothing, and you do not need
+the library. Without a new build, set `SPANSCOPE_ENABLED=0`: nothing is recorded. A cache still
+works with the variable, and misses every lookup when compiled with `-DSPANSCOPE_DISABLED`.
+
+</TabItem>
+</Tabs>
+
+## What it costs
+
+Recording a call takes time, mostly in the caller. The cost is measured when recording
+starts and left out of all self times, so a loop over many tiny functions does not look slow
+by itself. Total times and percentiles stay as the clock gave them. The insight
+`capture.overhead` names functions that cost more to record than to run.

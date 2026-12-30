@@ -1,0 +1,594 @@
+{
+ "program": "`run` is a root that adds up `square` of 1, 1, 2, 3, 3, 2, 1; the program prints the sum. `square` is traced and cached under the name `square` with at most 2 entries, the cache inside the span: 1000 ns, returns the square.",
+ "output": [
+  "29"
+ ],
+ "profile": {
+  "schema_version": 1,
+  "meta": {
+   "version": null,
+   "git_sha": null,
+   "duration_ns": 4000,
+   "threads": 1,
+   "capture": {
+    "sample_rate": 1.0,
+    "sampled_out_roots": 0,
+    "evicted_roots": 0,
+    "dropped_records": 0,
+    "snapshot_complete": true,
+    "pending_threads": [],
+    "rss_supported": false
+   }
+  },
+  "spans": [
+   {
+    "id": 0,
+    "name": "run",
+    "tags": []
+   },
+   {
+    "id": 1,
+    "name": "square",
+    "tags": []
+   }
+  ],
+  "chains": [
+   {
+    "id": 0,
+    "path": [
+     0
+    ],
+    "count": 1,
+    "total_ns": 4000,
+    "min_ns": 4000,
+    "max_ns": 4000,
+    "mean_ns": 4000.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 4000,
+    "p90_ns": 4000,
+    "p99_ns": 4000,
+    "self_ns": 0,
+    "self_time_kind": "synchronous",
+    "active_ns": 4000,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 4096,
+       "count": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": 1,
+    "path": [
+     0,
+     1
+    ],
+    "count": 7,
+    "total_ns": 4000,
+    "min_ns": 0,
+    "max_ns": 1000,
+    "mean_ns": 571.4285714285714,
+    "std_ns": 494.87165930539356,
+    "m2_ns2": 1714285.7142857146,
+    "p50_ns": 1000,
+    "p90_ns": 1000,
+    "p99_ns": 1000,
+    "self_ns": 4000,
+    "self_time_kind": "synchronous",
+    "active_ns": 4000,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 0,
+       "count": 3
+      },
+      {
+       "upper_ns": 1024,
+       "count": 4
+      }
+     ]
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "span": 0,
+     "total_ns": 4000,
+     "self_ns": 0,
+     "calls": 1
+    },
+    {
+     "span": 1,
+     "total_ns": 4000,
+     "self_ns": 4000,
+     "calls": 7
+    }
+   ],
+   "edges": [
+    {
+     "from": 0,
+     "to": 1,
+     "calls": 7,
+     "total_ns": 4000
+    }
+   ]
+  },
+  "roots": [
+   {
+    "uid": "run 0",
+    "span": 0,
+    "thread": 0,
+    "t_start_ns": 1,
+    "duration_ns": 4000,
+    "rss_entry_kb": 0,
+    "rss_exit_kb": 0,
+    "metrics": {},
+    "attributes": {
+     "memo.square": "hit"
+    },
+    "chains": [
+     [
+      0,
+      1,
+      4000
+     ],
+     [
+      1,
+      7,
+      4000
+     ]
+    ],
+    "chain_self_ns": {
+     "0": 0,
+     "1": 4000
+    },
+    "completion": "complete",
+    "execution": {
+     "status": "complete",
+     "invocations": [
+      {
+       "id": 0,
+       "parent": null,
+       "chain": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 4001
+      },
+      {
+       "id": 1,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 1000
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 1001,
+       "t_end_ns": 1002
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 1003,
+       "t_end_ns": 2000
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 2001,
+       "t_end_ns": 3000
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 3001,
+       "t_end_ns": 4000
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 4001
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 4001
+      }
+     ],
+     "segments": [
+      {
+       "id": 0,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 2
+      },
+      {
+       "id": 1,
+       "invocation": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 1000
+      },
+      {
+       "id": 2,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1000,
+       "t_end_ns": 1001
+      },
+      {
+       "id": 3,
+       "invocation": 2,
+       "thread": 0,
+       "t_start_ns": 1001,
+       "t_end_ns": 1002
+      },
+      {
+       "id": 4,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1002,
+       "t_end_ns": 1003
+      },
+      {
+       "id": 5,
+       "invocation": 3,
+       "thread": 0,
+       "t_start_ns": 1003,
+       "t_end_ns": 2000
+      },
+      {
+       "id": 6,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 2000,
+       "t_end_ns": 2001
+      },
+      {
+       "id": 7,
+       "invocation": 4,
+       "thread": 0,
+       "t_start_ns": 2001,
+       "t_end_ns": 3000
+      },
+      {
+       "id": 8,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 3000,
+       "t_end_ns": 3001
+      },
+      {
+       "id": 9,
+       "invocation": 5,
+       "thread": 0,
+       "t_start_ns": 3001,
+       "t_end_ns": 4000
+      },
+      {
+       "id": 10,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 4000,
+       "t_end_ns": 4001
+      },
+      {
+       "id": 11,
+       "invocation": 6,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 4001
+      },
+      {
+       "id": 12,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 4001
+      },
+      {
+       "id": 13,
+       "invocation": 7,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 4001
+      },
+      {
+       "id": 14,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 4001,
+       "t_end_ns": 4001
+      }
+     ],
+     "dependencies": [
+      {
+       "from": 0,
+       "to": 1,
+       "kind": "sequential"
+      },
+      {
+       "from": 0,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 1,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 2,
+       "to": 3,
+       "kind": "sequential"
+      },
+      {
+       "from": 2,
+       "to": 4,
+       "kind": "sequential"
+      },
+      {
+       "from": 3,
+       "to": 4,
+       "kind": "sequential"
+      },
+      {
+       "from": 4,
+       "to": 5,
+       "kind": "sequential"
+      },
+      {
+       "from": 4,
+       "to": 6,
+       "kind": "sequential"
+      },
+      {
+       "from": 5,
+       "to": 6,
+       "kind": "sequential"
+      },
+      {
+       "from": 6,
+       "to": 7,
+       "kind": "sequential"
+      },
+      {
+       "from": 6,
+       "to": 8,
+       "kind": "sequential"
+      },
+      {
+       "from": 7,
+       "to": 8,
+       "kind": "sequential"
+      },
+      {
+       "from": 8,
+       "to": 9,
+       "kind": "sequential"
+      },
+      {
+       "from": 8,
+       "to": 10,
+       "kind": "sequential"
+      },
+      {
+       "from": 9,
+       "to": 10,
+       "kind": "sequential"
+      },
+      {
+       "from": 10,
+       "to": 11,
+       "kind": "sequential"
+      },
+      {
+       "from": 10,
+       "to": 12,
+       "kind": "sequential"
+      },
+      {
+       "from": 11,
+       "to": 12,
+       "kind": "sequential"
+      },
+      {
+       "from": 12,
+       "to": 13,
+       "kind": "sequential"
+      },
+      {
+       "from": 12,
+       "to": 14,
+       "kind": "sequential"
+      },
+      {
+       "from": 13,
+       "to": 14,
+       "kind": "sequential"
+      }
+     ]
+    }
+   }
+  ],
+  "threads": [
+   {
+    "id": 0,
+    "name": "main",
+    "busy_ns": 4000,
+    "exited": false
+   }
+  ],
+  "analysis": {
+   "status": "complete",
+   "insights": [
+    {
+     "kind": "hotspot.self_time",
+     "severity": "critical",
+     "title": "square concentrates active self time",
+     "explanation": "This routine accounts for 100.0% of observed exclusive active time across instrumented chains.",
+     "evidence": {
+      "chains": [
+       1
+      ],
+      "roots": [],
+      "spans": [
+       1
+      ]
+     },
+     "data": {
+      "calls": 7,
+      "matching_chains": 1,
+      "self_ns": 4000,
+      "share": 1.0,
+      "total_self_ns": 4000
+     }
+    }
+   ],
+   "sections": {
+    "anomalies": {
+     "status": "insufficient_data",
+     "explanation": "Outlier detection needs at least 8 runs in a group.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "changepoints": {
+     "status": "insufficient_data",
+     "explanation": "Changepoint detection needs at least 10 runs.",
+     "data": {
+      "algorithm": "binary-segmentation-v1"
+     }
+    },
+    "clusters": {
+     "status": "insufficient_data",
+     "explanation": "Clustering needs at least 8 retained runs; 1 were available.",
+     "data": {
+      "algorithm": "kmeans-v1"
+     }
+    },
+    "complexity": {
+     "status": "insufficient_data",
+     "explanation": "Growth fits need a numeric root metric with at least 8 runs and 4 distinct values above 1.",
+     "data": {
+      "algorithm": "least-squares-growth-v1"
+     }
+    },
+    "cores": {
+     "status": "skipped",
+     "explanation": "This needs a completed root on Linux or macOS.",
+     "data": {
+      "algorithm": "process-cpu-time-v1"
+     }
+    },
+    "deterministic_diagnostics": {
+     "status": "complete",
+     "explanation": "Bounded rule-based diagnostics computed from observed aggregate evidence; severity is presentation priority, not probability.",
+     "data": {
+      "algorithm": "deterministic-v1",
+      "thresholds": {
+       "allocation_min_bytes": 1024,
+       "allocation_min_share": 0.2,
+       "cancellation_min_calls": 10,
+       "cancellation_min_rate": 0.05,
+       "fanout_min_callees": 8,
+       "high_variance_min_calls": 20,
+       "high_variance_min_coefficient": 1.0,
+       "hotspot_min_share": 0.15,
+       "long_tail_min_calls": 20,
+       "long_tail_min_ratio": 4.0,
+       "long_tail_min_spread_ns": 1000,
+       "max_insights_per_kind": 3
+      }
+     }
+    },
+    "object_churn": {
+     "status": "skipped",
+     "explanation": "No object-tracking data in this profile.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "parallelism": {
+     "status": "insufficient_data",
+     "explanation": "No retained root ran a function with {flow}.",
+     "data": {
+      "algorithm": "declared-data-flow-v1",
+      "blind_spots": [
+       "I/O",
+       "code without a flow declaration",
+       "locks, allocator, and cache contention"
+      ],
+      "cores": [
+       2,
+       4,
+       8,
+       16
+      ],
+      "groups": [],
+      "groups_omitted": 0,
+      "pairs": [],
+      "pairs_omitted": 0,
+      "roots": [],
+      "roots_omitted": 0,
+      "runs": {
+       "analysed": 0,
+       "released": 0,
+       "truncated": 0,
+       "with_flow": 0
+      },
+      "upper_bound": true
+     }
+    }
+   }
+  },
+  "memo": {
+   "functions": [
+    {
+     "name": "square",
+     "hits": 3,
+     "misses": 4,
+     "inserts": 2,
+     "evictions": 0,
+     "bypasses": 0,
+     "verify_failures": 0,
+     "entries": 2
+    }
+   ],
+   "probes": []
+  }
+ }
+}

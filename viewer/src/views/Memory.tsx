@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import {
+  allocatedTotal,
+  allocatingRoutines,
   asNumber,
   formatBytes,
   formatInteger,
   formatNs,
   formatPercent,
+  hasAllocatedBytes,
   hasHeapData,
   label,
   memoryRoutines,
@@ -20,8 +23,9 @@ import {
 } from '../model';
 import { escapeHtml } from 'skeinmap';
 import { useProfile } from '../store';
-import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, ViewLinks } from '../ui/components';
+import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, ViewLinks, Prose } from '../ui/components';
 import { echarts, useThemeColors, type ThemeColors } from '../ui/theme';
+import { languageOf } from '../model/language';
 
 type Option = Parameters<ReturnType<typeof echarts.init>['setOption']>[0];
 
@@ -374,19 +378,73 @@ function MemoryInsights({ index }: { index: ProfileIndex }) {
   );
 }
 
+/** What a runtime can say of memory: the bytes allocated, and nothing about the heap. */
+function Allocated({ index }: { index: ProfileIndex }) {
+  const chains = index.profile.chains;
+  const rows = useMemo(() => allocatingRoutines(chains), [chains]);
+  const total = useMemo(() => allocatedTotal(chains), [chains]);
+  const bytes = (value: bigint | null) => (value === null ? '—' : formatBytes(value));
+  return (
+    <div className="panel-stack">
+      <div className="stats-grid">
+        <StatCard
+          label="Allocated"
+          value={total.partial && total.bytes === 0n ? '—' : `${total.partial ? '≥ ' : ''}${formatBytes(total.bytes)}`}
+          detail={total.partial ? 'Some calls could not be counted' : 'By all recorded calls'}
+          accent
+        />
+      </div>
+      <Panel eyebrow="BY ROUTINE" title="Who allocates the most" aside="Allocated bytes">
+        <div className="memory-table-wrap">
+          <table className="memory-table" aria-label="Allocated bytes by routine">
+            <thead>
+              <tr>
+                <th>Routine</th>
+                <th>Calls</th>
+                <th>Own per call</th>
+                <th>Own</th>
+                <th>With callees</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(row => (
+                <tr key={row.spanId}>
+                  <td>
+                    <EntityLink entity={{ kind: 'span', id: row.spanId }} view="routines">
+                      {spanName(index, row.spanId)}
+                    </EntityLink>
+                  </td>
+                  <td>{formatInteger(row.calls)}</td>
+                  <td>{bytes(row.own === null ? null : row.own / row.calls)}</td>
+                  <td>{bytes(row.own)}</td>
+                  <td>{bytes(row.withCallees)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Note>
+          These are the bytes that the runtime counted as allocated. It does not say what was freed or is still in use, how large the heap was, or
+          how many allocations there were. “—” marks calls that it could not count.
+        </Note>
+      </Panel>
+    </div>
+  );
+}
+
 export function Memory({ index }: { index: ProfileIndex }) {
   // Whole-capture view: selecting a routine highlights it instead of filtering totals away.
   const chains = index.profile.chains;
   const spanId = useProfile(state => state.spanId);
   const rows = useMemo(() => memoryRoutines(index, chains), [index, chains]);
   const totals = useMemo(() => memoryTotals(index, chains), [index, chains]);
+  if (hasAllocatedBytes(index.profile)) return <Allocated index={index} />;
   if (!hasHeapData(index.profile)) {
     return (
       <div className="panel-stack">
         <Panel eyebrow="HEAP BALANCE" title="No heap data in this profile">
           <Empty>
-            Build with the <code>alloc-tracker</code> feature and install <code>spanscope::TrackingAllocator</code> as the
-            <code> #[global_allocator]</code> to record allocated, freed, net and peak bytes for every span.
+            <Prose>{languageOf(index.profile).missing.memory}</Prose>
           </Empty>
         </Panel>
       </div>

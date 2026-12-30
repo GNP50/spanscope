@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spanscope-python"
+dynamic = ["version"]
+description = "Find out which functions make a Python program slow, and why."
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-*", "THIRD-PARTY-NOTICES.md"]
+requires-python = ">=3.10"
+keywords = ["profiler", "tracing", "performance", "asyncio", "memoization"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Source = "https://github.com/GNP50/spanscope"
+
+[project.scripts]
+spanscope = "spanscope.__main__:main"
+
+[project.entry-points.pytest11]
+spanscope = "spanscope.pytest_plugin"
+
+[tool.setuptools.dynamic]
+version = { attr = "spanscope._version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+spanscope = ["py.typed", "*.so", "*.dylib", "*.dll"]
+
+[tool.mypy]
+strict = true
+files = ["src", "examples"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = "spanscope._ffi"
+ignore_errors = true
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["IPython.*", "pytest"]
+ignore_missing_imports = true
+
+[tool.pyright]
+include = ["examples", "src"]
+exclude = ["src/spanscope/_ffi.py"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["src/spanscope/_ffi.py", "src/spanscope/_wire.py"]
+
+[tool.ruff.lint]
+select = ["B", "BLE", "E", "F", "I", "PLE", "RUF100", "S110", "UP", "W"]
+# `Union` and `Optional` stay where Python 3.10 evaluates them.
+ignore = ["B010", "B018", "B904", "B905", "UP007", "UP045"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

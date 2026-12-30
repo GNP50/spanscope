@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PackageId>spanscope-csharp-tool</PackageId>
+    <AssemblyName>spanscope-tool</AssemblyName>
+    <Description>The command `spanscope report`, which makes a report from a profile.</Description>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>spanscope</ToolCommandName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Spanscope/Spanscope.csproj" />
+    <!-- The tool carries the library too. -->
+    <None Include="../../../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Include="../../../../THIRD-PARTY-NOTICES-RUST.md" Pack="true" PackagePath="/" />
+    <!-- A tool is one set of files for every system: it holds all the libraries. -->
+    <None Include="../../runtimes/**" Link="runtimes/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
+  </ItemGroup>
+  <!-- Without the copy of this machine's library that the project reference brings. -->
+  <Target Name="DropHostLibrary" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '^(lib)?spanscope_ffi\.(so|dylib|dll)$'))" />
+    </ItemGroup>
+  </Target>
+</Project>

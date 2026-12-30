@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "ESNext.Disposable"],
+    "module": "NodeNext",
+    "types": ["node"],
+    "typeRoots": ["../../../languages/javascript/node_modules/@types"],
+    "strict": true,
+    "erasableSyntaxOnly": true,
+    "noEmit": true
+  }
+}

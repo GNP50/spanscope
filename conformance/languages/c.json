@@ -1,0 +1,87 @@
+{
+  "name": "C",
+  "skipped": {
+    "async_interleaved": "C has no asynchronous functions.",
+    "cancelled": "C has no asynchronous functions."
+  },
+  "differences": [
+    {
+      "scenarios": [
+        "nested"
+      ],
+      "paths": [
+        "profile.spans[].tags*"
+      ],
+      "reason": "The C interface has no tags."
+    },
+    {
+      "scenarios": [
+        "errors"
+      ],
+      "paths": [
+        "profile.chains[].cancelled",
+        "profile.roots[].completion",
+        "profile.roots[].execution*",
+        "profile.analysis.*"
+      ],
+      "reason": "A C function reports a failure with its result, so it returns like any other: nothing counts as cancelled."
+    },
+    {
+      "scenarios": [
+        "objects"
+      ],
+      "paths": [
+        "profile.objects.fields*",
+        "profile.objects.sites*",
+        "profile.objects.instances[].calls[].touches",
+        "profile.objects.instances[].history[].lines*"
+      ],
+      "reason": "The program describes an object before and after a call. spanscope cannot count single reads and writes or name their lines."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": {
+      "state": "no",
+      "note": "C has no asynchronous functions."
+    },
+    "growth": "yes",
+    "memo_probe": {
+      "state": "partial",
+      "note": "The function declares the bytes of its arguments and result. No example text of the arguments."
+    },
+    "memo": {
+      "state": "partial",
+      "note": "A cache keyed by bytes that the function chooses, with values of one size."
+    },
+    "flow": {
+      "state": "partial",
+      "note": "The function declares each value as a pointer and a length."
+    },
+    "track": {
+      "state": "partial",
+      "note": "A function of the program lists the fields of an object as bytes, before and after a call."
+    },
+    "accesses": {
+      "state": "no",
+      "note": "C cannot tell which fields a function touches."
+    },
+    "context": "yes",
+    "automatic": {
+      "state": "partial",
+      "note": "GCC and Clang, with `-finstrument-functions`."
+    },
+    "memory": {
+      "state": "no",
+      "note": "Only for Rust programs."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Only for Rust programs."
+    },
+    "io": {
+      "state": "no",
+      "note": "Only for Rust programs."
+    }
+  }
+}

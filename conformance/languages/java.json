@@ -1,0 +1,53 @@
+{
+  "name": "Java",
+  "differences": [
+    {
+      "scenarios": [
+        "async_interleaved",
+        "cancelled"
+      ],
+      "paths": [
+        "profile.analysis.*",
+        "profile.chains[].active_ns",
+        "profile.chains[].poll_count",
+        "profile.chains[].self_ns",
+        "profile.chains[].self_time_kind",
+        "profile.graph.nodes[].self_ns",
+        "profile.meta.threads",
+        "profile.roots[]*",
+        "profile.threads[]*"
+      ],
+      "reason": "Java does not tell when a thread waits. It counts from the start of its work to the end, waiting included."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": {
+      "state": "partial",
+      "note": "Threads count with the time they wait. Suspend functions of Kotlin do not."
+    },
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": {
+      "state": "partial",
+      "note": "Reads, writes, and calls in the code of a method that the agent changes. Not in lambdas, local classes, or other methods, nor through a local variable. An element of a list counts as a call."
+    },
+    "context": "yes",
+    "automatic": "yes",
+    "memory": {
+      "state": "partial",
+      "note": "Bytes that each call allocates, from the counter of the JVM. Not what was freed or kept, nor the number of allocations. Calls on virtual threads are not counted."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Use Java Flight Recorder for that."
+    },
+    "io": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    }
+  }
+}

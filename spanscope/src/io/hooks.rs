@@ -4,16 +4,14 @@
 // part here, which `hooks!` explains. Older ones do not know the lint.
 #![allow(unknown_lints, invalid_runtime_symbol_definitions)]
 
-use super::{Calls, Counts, Kind};
 use libc::{
     c_char, c_int, c_long, c_uint, c_void, mode_t, nfds_t, off_t, size_t, sockaddr, socklen_t,
 };
 use libc::{dev_t, iovec, msghdr, ssize_t, stat as Stat, timespec, DIR};
+use spanscope_core::io::{Calls, Counts, Kind};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::time::Instant;
-
-pub(crate) const SUPPORTED: bool = true;
 
 /// Counters of the innermost open span. No destructor, no lazy setup: a wrapper
 /// can run at any time, even in a signal handler.
@@ -33,23 +31,9 @@ thread_local! {
     };
 }
 
-/// Leaves out the I/O of the profiler itself.
-pub(crate) struct Pause {
-    previous: bool,
-}
-
-impl Pause {
-    pub(crate) fn new() -> Self {
-        Self {
-            previous: LOCAL.with(|local| local.paused.replace(true)),
-        }
-    }
-}
-
-impl Drop for Pause {
-    fn drop(&mut self) {
-        LOCAL.with(|local| local.paused.set(self.previous));
-    }
+/// Leaves out the I/O of the profiler itself. Returns the previous state.
+pub(crate) fn pause(paused: bool) -> bool {
+    LOCAL.with(|local| local.paused.replace(paused))
 }
 
 /// Empties the counters of this thread, if any call was made.
@@ -60,7 +44,7 @@ pub(crate) fn take() -> Option<Calls> {
         }
         let counts = local.counts.iter().map(|cell| cell.replace(Counts::ZERO));
         let called = counts.enumerate().filter(|(_, counts)| counts.calls > 0);
-        Some(Calls(called.collect()))
+        Some(Calls::new(called))
     })
 }
 
@@ -188,7 +172,7 @@ fn set_missing() {
 macro_rules! hooks {
     ($($kind:ident $name:ident($($argument:ident: $type:ty),*) -> $result:ty;)*) => {
         // The last three are calls of `syscall`, told apart by `waiting`.
-        pub(super) const OPERATIONS: [(&str, Kind); [$(stringify!($name)),*].len() + 3] = [
+        pub(crate) const OPERATIONS: [(&str, Kind); [$(stringify!($name)),*].len() + 3] = [
             $((stringify!($name), Kind::$kind),)*
             ("lock", Kind::Lock),
             ("park", Kind::Wait),

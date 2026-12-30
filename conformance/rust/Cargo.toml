@@ -1,0 +1,19 @@
+[package]
+name = "spanscope-conformance"
+description = "The reference programs that every language package reproduces"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Off for the scenario `disabled`.
+[features]
+default = ["record"]
+record = ["spanscope/enabled", "spanscope/ml", "spanscope/dataflow", "spanscope/object-tracking"]
+
+[dependencies]
+spanscope = { path = "../../spanscope", features = ["memo"] }
+
+[workspace]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(spanscope_fake_clock)'] }

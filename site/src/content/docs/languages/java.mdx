@@ -1,0 +1,198 @@
+---
+title: Java
+description: The agent, threads, programs without marks, servlet containers, and what a mark costs.
+sidebar:
+  order: 5
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+The packages are not in Maven Central yet, so build them once, into a Maven repository in the
+clone. That needs Rust 1.85, JDK 17 or later, and Python 3:
+
+```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+python3 spanscope/scripts/build_jvm.py
+```
+
+Then add the repository to your build. With Gradle, in `build.gradle.kts`:
+
+```kotlin
+plugins { application }
+
+repositories {
+    maven("spanscope/target/maven") // <clone>/target/maven
+    mavenCentral()
+}
+
+val agent = configurations.create("agent")
+
+dependencies {
+    implementation("io.github.gnp50:spanscope-java:0.1.0")
+    agent("io.github.gnp50:spanscope-agent:0.1.0")
+}
+
+application { mainClass = "First" }
+
+tasks.named<JavaExec>("run") { jvmArgs("-javaagent:${agent.singleFile}") }
+```
+
+The library in `spanscope-java` is compiled for the system that you build on. Android is not
+supported.
+
+<Reports language="java" />
+
+## The agent
+
+`@Trace` does nothing by itself: the agent puts the measurement into the method while the class
+is loaded. Start your program with it:
+
+```sh
+java -javaagent:spanscope-agent-0.1.0.jar -cp … Shop
+```
+
+The file is in the repository that you built, in
+`io/github/gnp50/spanscope-agent/0.1.0/`. From Java 24 on, add
+`--enable-native-access=ALL-UNNAMED` to silence a warning about the library.
+
+Where a mark names a value, as in `size = "items"`, it is a parameter or `this`, and may go on
+to fields, such as `"this.rows"`. The agent needs the names of the parameters for that. Gradle
+keeps them; with plain `javac` pass `-parameters`.
+
+## Without the agent
+
+The same things can be written around a block:
+
+```java
+try (var span = Spanscope.span("price").arguments(order, rate)) {
+    return span.result(order.total() * rate);
+}
+```
+
+`Spanscope.root` begins a run. The span also takes `size`, `flow`, `track`, `metric`,
+`attribute`, and `outcome`. A block in `try` cannot see an exception: call `span.fail(error)`,
+or use `Spanscope.trace("name", () -> work())`, where a call that ends with an exception counts
+as cancelled, as with `@Trace`.
+
+## Threads
+
+A call on another thread appears as work of its own, unless you connect it:
+
+```java
+ExecutorService pool = Spanscope.executor(Executors.newFixedThreadPool(4)); // virtual threads too
+CompletableFuture<Prices> prices = Spanscope.supplyAsync(() -> load(order), pool);
+
+var handoff = Spanscope.propagate();          // for a queue, or a thread of your own
+new Thread(handoff.wrap(() -> index(order))).start();
+```
+
+A future of that executor also tells spanscope when somebody has waited for it. With a
+`Handoff` you say so yourself, with `join()`. Without that, the pair of calls is `unknown`
+rather than independent. Parallel streams are not connected.
+
+A thread counts from the start of its work to the end, *with* the time it waits for a lock or
+the network: Java does not tell a program when it stops one.
+
+## Write the profile
+
+It is written when the JVM exits, also after `System.exit` and Ctrl+C. `Spanscope.flush()`
+writes it earlier and reports errors. `Spanscope.settings()…start()`, before the first span, and
+the [variables `SPANSCOPE_*`](/spanscope/reference/settings/) change where and how.
+
+## Without marks
+
+```sh
+java -jar spanscope-agent-0.1.0.jar run -cp app.jar com.example.Shop
+java -jar spanscope-agent-0.1.0.jar run -include 'org.jsoup.*' -cp … com.example.Shop  # a dependency instead
+java -jar spanscope-agent-0.1.0.jar run -o shop.json -jar app.jar
+```
+
+It measures the methods of your program's own classes, not those of its dependencies, and the
+`main` that Java starts is a run, also a `void main()` of Java 21 or newer. A static
+`main(String[])` of another class is a run too. Methods that call nothing and have no loop are
+left out. Work that the program gives to `execute`, `submit`, `supplyAsync`, `runAsync`, or a
+new thread is connected with its caller. For a server that you start in another way, use
+`-javaagent:spanscope-agent-0.1.0.jar=auto`, or `=include=com.example.*`.
+
+**This distorts programs made of tiny methods**, often badly. Two libraries, compared with
+JDK Flight Recorder (JFR):
+
+| Program | Alone | Measured | Calls | Same among the 10 with the most own time |
+| --- | --- | --- | --- | --- |
+| jsoup 1.21.2, 30 rounds of parse and select | 1.6 s | 74 s | 239 million | 2 |
+| JetBrains markdown 0.7.3, 15 rounds | 1.6 s | 18 s | 56 million | 2 |
+
+There, find the area with JFR, and then mark a few methods in it. (One recording each; JFR
+watched ten times as many rounds, and got 411 and 438 samples.)
+
+## Servlet containers and Spring
+
+Add `io.github.gnp50:spanscope-servlet:0.1.0` for the filter `SpanscopeFilter`, which uses the
+`jakarta.servlet` API. In Spring Boot, declare it as a bean:
+
+```java
+@Bean SpanscopeFilter spanscopeFilter() { return new SpanscopeFilter(); }
+```
+
+Each request is a run, with method and path as attributes and the status as outcome. The path is
+the pattern that matched, such as `/orders/{id}`, where Spring knows it, and otherwise the path
+of the address; give the constructor a function to choose another. A request that another thread
+answers later ends for spanscope when its first thread is done with it.
+
+## Which values it can compare
+
+The package reads fields, also private ones, and runs no method of your classes. It reads
+numbers, strings, enums, arrays, the collections and maps of the JDK, and objects of your own
+classes by their fields, without the static and transient ones. Lambdas, most other objects of
+the JDK, such as streams and locks, and values that contain themselves are *unobservable*.
+
+`@Tracked(id = "number")` names the field that identifies an object, and `skip` those to leave
+out. Without an identity an object is recognized as long as it lives.
+
+## What was allocated
+
+Every call says how many bytes it allocated, from the counter that the JVM keeps for each
+thread. The calls inside have their own share, and what spanscope allocates is left out. The
+report shows it as *Allocated*, in the Memory view and in the text report.
+
+It is only what was allocated: nothing about what was freed or is still in use, no peak, and no
+number of allocations. For those use JFR.
+
+- The JVM does not count for virtual threads. Calls that ran on one, wholly or in part, show no
+  number, and nor does the path of calls that they belong to.
+- What the caller does to make a call counts in the caller, such as boxing an argument.
+- What the JVM allocates on the first use of a class or a lambda counts in the call where it
+  happens, so the first call can be larger than the others.
+
+## What a mark costs
+
+Time of one call, including the engine. Median of 15 rounds after warm-up, with JDK 21.0.13 on a
+Xeon at 2.10 GHz with 4 processors, measured from Kotlin. Without a mark the call takes 1 ns.
+
+| Mark | Time |
+| --- | --- |
+| `@Trace` | 287 ns |
+| `Spanscope.span` | 281 ns |
+| `size` | 469 ns |
+| `memoProbe` with `probeResult` | 1,600 ns |
+| `reads` with the result | 1,570 ns |
+| `Memo`, a hit | 224 ns |
+| `submit` and `get` on an executor, without spanscope | 24,600 ns |
+| the same, traced | 26,100 ns |
+
+The program is `conformance/jvm/src/main/kotlin/conformance/Overhead.kt`.
+
+A method with `track` also [counts its accesses to fields](/spanscope/guides/objects/). Without
+`track` no code is added for this. With it, on the same machine, a call that reaches one field
+took 2,630 ns instead of 2,270 ns, and one that reads a field 1,000 times 2,330 ns instead of
+1,960 ns: the cost is that of reporting the call, not of each access.
+
+## Limits
+
+- Of memory, profiles hold only the [allocated bytes](#what-was-allocated). They hold no I/O
+  calls or untraced methods. Use JFR for those.
+- A crash of the JVM, `Runtime.halt`, and `SIGKILL` lose the profile.
+- `SPANSCOPE_ENABLED=0` switches everything off; a `Memo` still caches.
+
+<Features language="java" />

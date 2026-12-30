@@ -24,7 +24,8 @@ The parts worth scrutiny are:
 
 - `spanscope/src/allocation.rs` — the optional `GlobalAlloc` wrapper behind the
   `alloc-tracker` feature, the only `unsafe` runtime module.
-- `spanscope/src/export.rs` — profile serialisation and the `libc::atexit` flush.
+- `spanscope/src/edge.rs` — the process clock and the `libc::atexit` flush.
+- `spanscope-core/src/export.rs` — profile serialisation, without `unsafe` code.
 - `cargo-spanscope` — report generation, which writes HTML to a directory you
   pass and may invoke the platform file opener on it.
 - `assets/viewer.html` — the offline report. It parses a profile as data; it

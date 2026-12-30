@@ -1,0 +1,15 @@
+{
+  "spans": "Functions and blocks, runs, metrics, attributes, and outcomes",
+  "async": "Active time of asynchronous functions, apart from the time they wait",
+  "growth": "Growth with the size of the input",
+  "memo_probe": "Repeated arguments",
+  "memo": "Cache for pure functions",
+  "flow": "Declared data, and what could run at the same time",
+  "track": "Changes to objects",
+  "accesses": "Single reads and writes of the fields of an object, with their lines",
+  "context": "Work on other threads and in other tasks",
+  "automatic": "Measuring a program without a change to it",
+  "memory": "Memory",
+  "sampler": "Untraced functions",
+  "io": "I/O calls and waits for locks"
+}

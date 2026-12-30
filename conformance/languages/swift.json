@@ -1,0 +1,82 @@
+{
+  "name": "Swift",
+  "differences": [
+    {
+      "scenarios": [
+        "async_interleaved",
+        "cancelled"
+      ],
+      "paths": [
+        "profile.analysis.*",
+        "profile.chains[].active_ns",
+        "profile.chains[].poll_count",
+        "profile.chains[].self_ns",
+        "profile.chains[].self_time_kind",
+        "profile.graph.nodes[].self_ns",
+        "profile.meta.threads",
+        "profile.roots[].chain_self_ns.*",
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*",
+        "profile.threads[]*"
+      ],
+      "reason": "Swift does not tell when an asynchronous function is suspended and resumed: it has no self time. A task counts like a thread, from its start to its end."
+    },
+    {
+      "scenarios": [
+        "threads"
+      ],
+      "paths": [
+        "profile.meta.threads",
+        "profile.roots[].execution.*[].thread",
+        "profile.threads[]*"
+      ],
+      "reason": "The work of a handoff has no thread of its own in the profile: the next one takes the number of one that has ended."
+    },
+    {
+      "scenarios": [
+        "objects"
+      ],
+      "paths": [
+        "profile.objects.fields*",
+        "profile.objects.sites*",
+        "profile.objects.instances[].calls[].touches",
+        "profile.objects.instances[].history[].lines*"
+      ],
+      "reason": "The package compares an object before and after a call. It cannot count single reads and writes or name their lines."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": {
+      "state": "partial",
+      "note": "Swift does not tell when an asynchronous function is suspended and resumed: such a function has its total time, and no self time."
+    },
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": {
+      "state": "no",
+      "note": "The package compares an object before and after a call."
+    },
+    "context": "yes",
+    "automatic": {
+      "state": "no",
+      "note": "Swift offers no way to add the measurement to a compiled program or to every function of one."
+    },
+    "memory": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Use perf or Instruments for that."
+    },
+    "io": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    }
+  }
+}

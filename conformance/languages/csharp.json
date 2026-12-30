@@ -1,0 +1,56 @@
+{
+  "name": "C#",
+  "differences": [
+    {
+      "scenarios": [
+        "async_interleaved"
+      ],
+      "paths": [
+        "profile.chains[].active_ns",
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "An asynchronous method runs inside its caller until its first `await`, so that part is active time of the caller too. Elsewhere a scheduler starts it."
+    },
+    {
+      "scenarios": [
+        "cancelled"
+      ],
+      "paths": [
+        "profile.chains[].poll_count",
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "Nothing stops a method of .NET from outside. It goes on once more, where its `await` throws `OperationCanceledException`."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": "yes",
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": {
+      "state": "partial",
+      "note": "Reads, writes, and calls in the code of a marked method. Not in `async` methods or iterators, in lambdas, or through a local variable."
+    },
+    "context": "yes",
+    "automatic": "yes",
+    "memory": {
+      "state": "partial",
+      "note": "Bytes that each call allocates, from the counter of .NET. Not what was freed or kept, nor the number of allocations."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Use dotnet-trace for that."
+    },
+    "io": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    }
+  }
+}

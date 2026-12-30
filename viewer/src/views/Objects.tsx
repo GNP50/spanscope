@@ -20,8 +20,9 @@ import { fieldRows, pathDepth } from '../model/objects';
 import { GraphView } from '../graph/GraphView';
 import { entityKey, objectModel } from '../graph/models';
 import { useProfile } from '../store';
-import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, ViewLinks, WeightBar } from '../ui/components';
+import { Empty, EntityLink, Note, Panel, SourceLocation, StatCard, ViewLinks, WeightBar, Prose } from '../ui/components';
 import { useThemeColors } from '../ui/theme';
+import { languageOf } from '../model/language';
 
 const KEY_KIND: Record<string, string> = {
   generated: 'InstanceId',
@@ -29,14 +30,13 @@ const KEY_KIND: Record<string, string> = {
   address: 'Address (approximate)',
 };
 
-function NoObjects() {
+function NoObjects({ index }: { index: ProfileIndex }) {
   return (
     <section className="panel compare-empty">
       <div className="eyebrow">OBJECT TRACKING</div>
       <h2>No tracked objects in this profile</h2>
       <p>
-        Build with the <code>object-tracking</code> feature, derive <code>Tracked</code> on your types, and annotate functions with{' '}
-        <code>#[trace(track(arg))]</code>. Each call then records which fields were read or written and whether the value actually changed.
+        <Prose>{languageOf(index.profile).missing.objects}</Prose> Each call then records which fields were read or written and whether the value actually changed.
       </p>
     </section>
   );
@@ -479,7 +479,7 @@ export function Objects({ index }: { index: ProfileIndex }) {
     }
     return nodes;
   }, [model, objects, typeId, instanceId]);
-  if (!objects) return <NoObjects />;
+  if (!objects) return <NoObjects index={index} />;
   const capture = objects.objects.capture;
   const approximate = objects.typeSummaries.reduce((sum, row) => sum + row.approximate, 0);
   const totalVersions = objects.typeSummaries.reduce((sum, row) => sum + row.versions, 0n);

@@ -1,0 +1,573 @@
+{
+ "program": "Three runs with `round` 0, 1, 2. `run` is a root: metrics `rows` = 10 * round, `ratio` = 0.5 and `invalid` = NaN, attributes `source` = \"csv\" and `città` = \"Milano\", then `inside`, the outcome \"empty\" in round 0 and \"ok\" later, 10 ns. `inside`: 10 ns, metric `ratio` = 0.75, attribute `long` = 5000 times \"x\".",
+ "output": [],
+ "profile": {
+  "schema_version": 1,
+  "meta": {
+   "version": null,
+   "git_sha": null,
+   "duration_ns": 60,
+   "threads": 1,
+   "capture": {
+    "sample_rate": 1.0,
+    "sampled_out_roots": 0,
+    "evicted_roots": 0,
+    "dropped_records": 3,
+    "snapshot_complete": true,
+    "pending_threads": [],
+    "rss_supported": false
+   }
+  },
+  "spans": [
+   {
+    "id": 0,
+    "name": "run",
+    "tags": []
+   },
+   {
+    "id": 1,
+    "name": "inside",
+    "tags": []
+   }
+  ],
+  "chains": [
+   {
+    "id": 0,
+    "path": [
+     0
+    ],
+    "count": 3,
+    "total_ns": 60,
+    "min_ns": 20,
+    "max_ns": 20,
+    "mean_ns": 20.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 20,
+    "p90_ns": 20,
+    "p99_ns": 20,
+    "self_ns": 30,
+    "self_time_kind": "synchronous",
+    "active_ns": 60,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 20,
+       "count": 3
+      }
+     ]
+    }
+   },
+   {
+    "id": 1,
+    "path": [
+     0,
+     1
+    ],
+    "count": 3,
+    "total_ns": 30,
+    "min_ns": 10,
+    "max_ns": 10,
+    "mean_ns": 10.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 10,
+    "p90_ns": 10,
+    "p99_ns": 10,
+    "self_ns": 30,
+    "self_time_kind": "synchronous",
+    "active_ns": 30,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 10,
+       "count": 3
+      }
+     ]
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "span": 0,
+     "total_ns": 60,
+     "self_ns": 30,
+     "calls": 3
+    },
+    {
+     "span": 1,
+     "total_ns": 30,
+     "self_ns": 30,
+     "calls": 3
+    }
+   ],
+   "edges": [
+    {
+     "from": 0,
+     "to": 1,
+     "calls": 3,
+     "total_ns": 30
+    }
+   ]
+  },
+  "roots": [
+   {
+    "uid": "run 0",
+    "span": 0,
+    "thread": 0,
+    "t_start_ns": 1,
+    "duration_ns": 20,
+    "rss_entry_kb": 0,
+    "rss_exit_kb": 0,
+    "metrics": {
+     "ratio": 0.75,
+     "rows": 0.0
+    },
+    "attributes": {
+     "città": "Milano",
+     "long": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "source": "csv"
+    },
+    "outcome": "empty",
+    "chains": [
+     [
+      0,
+      1,
+      20
+     ],
+     [
+      1,
+      1,
+      10
+     ]
+    ],
+    "chain_self_ns": {
+     "0": 10,
+     "1": 10
+    },
+    "completion": "complete",
+    "execution": {
+     "status": "complete",
+     "invocations": [
+      {
+       "id": 0,
+       "parent": null,
+       "chain": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 20
+      },
+      {
+       "id": 1,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 10
+      }
+     ],
+     "segments": [
+      {
+       "id": 0,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 2
+      },
+      {
+       "id": 1,
+       "invocation": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 10
+      },
+      {
+       "id": 2,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 10,
+       "t_end_ns": 20
+      }
+     ],
+     "dependencies": [
+      {
+       "from": 0,
+       "to": 1,
+       "kind": "sequential"
+      },
+      {
+       "from": 0,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 1,
+       "to": 2,
+       "kind": "sequential"
+      }
+     ]
+    }
+   },
+   {
+    "uid": "run 1",
+    "span": 0,
+    "thread": 0,
+    "t_start_ns": 21,
+    "duration_ns": 20,
+    "rss_entry_kb": 0,
+    "rss_exit_kb": 0,
+    "metrics": {
+     "ratio": 0.75,
+     "rows": 10.0
+    },
+    "attributes": {
+     "città": "Milano",
+     "long": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "source": "csv"
+    },
+    "outcome": "ok",
+    "chains": [
+     [
+      0,
+      1,
+      20
+     ],
+     [
+      1,
+      1,
+      10
+     ]
+    ],
+    "chain_self_ns": {
+     "0": 10,
+     "1": 10
+    },
+    "completion": "complete",
+    "execution": {
+     "status": "complete",
+     "invocations": [
+      {
+       "id": 0,
+       "parent": null,
+       "chain": 0,
+       "thread": 0,
+       "t_start_ns": 21,
+       "t_end_ns": 40
+      },
+      {
+       "id": 1,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 22,
+       "t_end_ns": 30
+      }
+     ],
+     "segments": [
+      {
+       "id": 0,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 21,
+       "t_end_ns": 22
+      },
+      {
+       "id": 1,
+       "invocation": 1,
+       "thread": 0,
+       "t_start_ns": 22,
+       "t_end_ns": 30
+      },
+      {
+       "id": 2,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 30,
+       "t_end_ns": 40
+      }
+     ],
+     "dependencies": [
+      {
+       "from": 0,
+       "to": 1,
+       "kind": "sequential"
+      },
+      {
+       "from": 0,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 1,
+       "to": 2,
+       "kind": "sequential"
+      }
+     ]
+    }
+   },
+   {
+    "uid": "run 2",
+    "span": 0,
+    "thread": 0,
+    "t_start_ns": 41,
+    "duration_ns": 20,
+    "rss_entry_kb": 0,
+    "rss_exit_kb": 0,
+    "metrics": {
+     "ratio": 0.75,
+     "rows": 20.0
+    },
+    "attributes": {
+     "città": "Milano",
+     "long": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "source": "csv"
+    },
+    "outcome": "ok",
+    "chains": [
+     [
+      0,
+      1,
+      20
+     ],
+     [
+      1,
+      1,
+      10
+     ]
+    ],
+    "chain_self_ns": {
+     "0": 10,
+     "1": 10
+    },
+    "completion": "complete",
+    "execution": {
+     "status": "complete",
+     "invocations": [
+      {
+       "id": 0,
+       "parent": null,
+       "chain": 0,
+       "thread": 0,
+       "t_start_ns": 41,
+       "t_end_ns": 60
+      },
+      {
+       "id": 1,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 42,
+       "t_end_ns": 50
+      }
+     ],
+     "segments": [
+      {
+       "id": 0,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 41,
+       "t_end_ns": 42
+      },
+      {
+       "id": 1,
+       "invocation": 1,
+       "thread": 0,
+       "t_start_ns": 42,
+       "t_end_ns": 50
+      },
+      {
+       "id": 2,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 50,
+       "t_end_ns": 60
+      }
+     ],
+     "dependencies": [
+      {
+       "from": 0,
+       "to": 1,
+       "kind": "sequential"
+      },
+      {
+       "from": 0,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 1,
+       "to": 2,
+       "kind": "sequential"
+      }
+     ]
+    }
+   }
+  ],
+  "threads": [
+   {
+    "id": 0,
+    "name": "main",
+    "busy_ns": 60,
+    "exited": false
+   }
+  ],
+  "analysis": {
+   "status": "complete",
+   "insights": [
+    {
+     "kind": "hotspot.self_time",
+     "severity": "warning",
+     "title": "run concentrates active self time",
+     "explanation": "This routine accounts for 50.0% of observed exclusive active time across instrumented chains.",
+     "evidence": {
+      "chains": [
+       0
+      ],
+      "roots": [],
+      "spans": [
+       0
+      ]
+     },
+     "data": {
+      "calls": 3,
+      "matching_chains": 1,
+      "self_ns": 30,
+      "share": 0.5,
+      "total_self_ns": 60
+     }
+    },
+    {
+     "kind": "hotspot.self_time",
+     "severity": "warning",
+     "title": "inside concentrates active self time",
+     "explanation": "This routine accounts for 50.0% of observed exclusive active time across instrumented chains.",
+     "evidence": {
+      "chains": [
+       1
+      ],
+      "roots": [],
+      "spans": [
+       1
+      ]
+     },
+     "data": {
+      "calls": 3,
+      "matching_chains": 1,
+      "self_ns": 30,
+      "share": 0.5,
+      "total_self_ns": 60
+     }
+    }
+   ],
+   "sections": {
+    "anomalies": {
+     "status": "insufficient_data",
+     "explanation": "Outlier detection needs at least 8 runs in a group.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "changepoints": {
+     "status": "insufficient_data",
+     "explanation": "Changepoint detection needs at least 10 runs.",
+     "data": {
+      "algorithm": "binary-segmentation-v1"
+     }
+    },
+    "clusters": {
+     "status": "insufficient_data",
+     "explanation": "Clustering needs at least 8 retained runs; 3 were available.",
+     "data": {
+      "algorithm": "kmeans-v1"
+     }
+    },
+    "complexity": {
+     "status": "insufficient_data",
+     "explanation": "Growth fits need a numeric root metric with at least 8 runs and 4 distinct values above 1.",
+     "data": {
+      "algorithm": "least-squares-growth-v1"
+     }
+    },
+    "cores": {
+     "status": "skipped",
+     "explanation": "This needs a completed root on Linux or macOS.",
+     "data": {
+      "algorithm": "process-cpu-time-v1"
+     }
+    },
+    "deterministic_diagnostics": {
+     "status": "complete",
+     "explanation": "Bounded rule-based diagnostics computed from observed aggregate evidence; severity is presentation priority, not probability.",
+     "data": {
+      "algorithm": "deterministic-v1",
+      "thresholds": {
+       "allocation_min_bytes": 1024,
+       "allocation_min_share": 0.2,
+       "cancellation_min_calls": 10,
+       "cancellation_min_rate": 0.05,
+       "fanout_min_callees": 8,
+       "high_variance_min_calls": 20,
+       "high_variance_min_coefficient": 1.0,
+       "hotspot_min_share": 0.15,
+       "long_tail_min_calls": 20,
+       "long_tail_min_ratio": 4.0,
+       "long_tail_min_spread_ns": 1000,
+       "max_insights_per_kind": 3
+      }
+     }
+    },
+    "object_churn": {
+     "status": "skipped",
+     "explanation": "No object-tracking data in this profile.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "parallelism": {
+     "status": "insufficient_data",
+     "explanation": "No retained root ran a function with {flow}.",
+     "data": {
+      "algorithm": "declared-data-flow-v1",
+      "blind_spots": [
+       "I/O",
+       "code without a flow declaration",
+       "locks, allocator, and cache contention"
+      ],
+      "cores": [
+       2,
+       4,
+       8,
+       16
+      ],
+      "groups": [],
+      "groups_omitted": 0,
+      "pairs": [],
+      "pairs_omitted": 0,
+      "roots": [],
+      "roots_omitted": 0,
+      "runs": {
+       "analysed": 0,
+       "released": 0,
+       "truncated": 0,
+       "with_flow": 0
+      },
+      "upper_bound": true
+     }
+    }
+   }
+  }
+ }
+}

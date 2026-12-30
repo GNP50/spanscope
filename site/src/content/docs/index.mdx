@@ -1,0 +1,45 @@
+---
+title: spanscope
+description: A profiler that suggests what to change, not only where the time goes.
+template: splash
+hero:
+  tagline: A profiler that suggests what to change, not only where the time goes.
+  actions:
+    - text: Record your first profile
+      link: /spanscope/start/first-profile/
+      icon: right-arrow
+    - text: See a live report
+      link: /spanscope/start/live-reports/
+      variant: minimal
+---
+
+import { Image } from 'astro:assets';
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Example from '../../components/Example.astro';
+import parallelism from '../../../../docs/images/parallelism.png';
+
+Mark the functions you care about, run your program, and open a report that works
+without a server or a network connection.
+
+<Example name="first" />
+
+<Image
+  src={parallelism}
+  alt="The Parallelism view: four sibling functions showed no data conflict, and overlapping them could save at most 53% of the time of their runs"
+/>
+
+## What it can tell you
+
+<CardGrid>
+  <LinkCard title="A cache could help" description="The same arguments come back again and again." href="/spanscope/guides/cache/" />
+  <LinkCard title="These calls could overlap" description="Calls next to each other share no data." href="/spanscope/guides/parallelism/" />
+  <LinkCard title="An algorithm to replace" description="The time grows like n² with the input." href="/spanscope/guides/growth/" />
+  <LinkCard title="Who changes this object" description="Every call that changed it, with the fields." href="/spanscope/guides/objects/" />
+  <LinkCard title="Time out of sight" description="Functions without a span, small reads, waits for locks." href="/spanscope/guides/hidden-costs/" />
+  <LinkCard title="Faster, or only noise" description="Several recordings of two versions, compared." href="/spanscope/guides/compare/" />
+  <LinkCard title="Many projects at once" description="A folder or an archive of profiles, in one report." href="/spanscope/guides/catalog/" />
+</CardGrid>
+
+spanscope says how much it knows. Calls are reported as independent only when every
+observed case has complete evidence, and possible savings are upper bounds. Read the code
+before you act on a suggestion.

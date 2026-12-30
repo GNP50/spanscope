@@ -1,0 +1,55 @@
+{
+  "name": "Kotlin",
+  "differences": [
+    {
+      "scenarios": [
+        "async_interleaved"
+      ],
+      "paths": [
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "The function that starts the coroutines stops until they are done, which divides it into two steps."
+    },
+    {
+      "scenarios": [
+        "cancelled"
+      ],
+      "paths": [
+        "profile.chains[].poll_count",
+        "profile.roots[].execution.dependencies[]*",
+        "profile.roots[].execution.invocations[]*",
+        "profile.roots[].execution.segments[]*"
+      ],
+      "reason": "A cancelled coroutine goes on once more, to end itself, and its caller stops until then: one more step each."
+    }
+  ],
+  "features": {
+    "spans": "yes",
+    "async": "yes",
+    "growth": "yes",
+    "memo_probe": "yes",
+    "memo": "yes",
+    "flow": "yes",
+    "track": "yes",
+    "accesses": {
+      "state": "partial",
+      "note": "Reads, writes, and calls in the code of a function that the agent changes. Not in lambdas, nor through a local variable. `x.f += 1` counts a read too, and `list[0]` counts as a call."
+    },
+    "context": "yes",
+    "automatic": "yes",
+    "memory": {
+      "state": "partial",
+      "note": "Bytes that each call allocates, from the counter of the JVM. Not what was freed or kept, nor the number of allocations. Calls on virtual threads are not counted."
+    },
+    "sampler": {
+      "state": "no",
+      "note": "Use Java Flight Recorder for that."
+    },
+    "io": {
+      "state": "no",
+      "note": "Not yet: the engine has a reliable source only for Rust programs."
+    }
+  }
+}

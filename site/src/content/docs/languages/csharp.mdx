@@ -1,0 +1,223 @@
+---
+title: C#
+description: Attributes, tasks, programs without marks, ASP.NET Core, and Native AOT.
+sidebar:
+  order: 7
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+The packages are not on nuget.org yet. Build them once, from a clone. That needs the .NET 10
+SDK, Rust 1.85, and Python 3:
+
+```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+python3 spanscope/scripts/build_dotnet.py
+for project in Spanscope Spanscope.AspNetCore Spanscope.Tool; do
+  dotnet pack spanscope/languages/dotnet/src/$project -o spanscope/target/nuget
+done
+dotnet nuget add source "$PWD/spanscope/target/nuget" --name spanscope
+dotnet tool install --global spanscope-csharp-tool   # the command `spanscope report`
+```
+
+Then add the package to your project with `dotnet add package spanscope-csharp`. It holds the
+compiled library, so the project needs no Rust. A package that you build yourself holds the
+library of your machine only.
+
+<Reports language="csharp" />
+
+## What you can mark
+
+```csharp
+using GNP50.Spanscope;
+
+[Trace(Root = true, Tags = ["checkout"])]
+static void Order(Cart cart)
+{
+    using (Spanscope.Span("check"))
+    {
+        // ...
+    }
+}
+```
+
+`[Trace]` goes on methods, local functions, and lambdas, not on constructors. A function is
+called after its type and method, and a lambda after the method that holds it, unless you give a
+`Name`. Where an option names a value, such
+as `Size = "cart"` or `Reads = ["this.Rows"]`, it is a parameter or `this`, and may go on to
+members.
+
+The attribute works because the package adds a step to the build: after the compiler, it writes
+the calls that measure into the marked methods of your assembly. The source, the names, and the
+stack traces stay the same. Each call counts, however it is made: directly, through an
+interface or a delegate, or from another assembly. A source generator with interceptors could
+not do that.
+
+A block with `Spanscope.Span` cannot contain `await`; the compiler refuses it. Use
+`using var span = Spanscope.AsyncSpan("name");` there.
+
+To track an object, mark the member that names it with `[Identity]`, and members to leave out
+with `[NotObserved]`. The fields behind properties are read, so no getter runs.
+
+A method with `Track` also [counts its accesses to fields](/spanscope/guides/objects/). Measured
+on a Xeon at 2.10 GHz with 4 processors, a call that reaches one field took 2,470 to 2,580 ns
+instead of 2,240 to 2,320 ns, and one that reads a field 1,000 times about 2,850 ns instead of
+2,220 ns: about 0.6 ns for each access, besides reporting the call. Without `Track` no code is
+added for this.
+
+## Async methods and streams
+
+An `async` method is measured from its call to the end of its task. Its active time leaves out
+the time it waits at an `await`. Iterators and `IAsyncEnumerable` count the time between two
+`yield`s, without the loop that uses them. Methods that are not `async` but return a `Task` end
+when the task does. One that returns a `ValueTask` without being `async` ends when it returns.
+
+A call knows its caller through the `await`s, also on another thread. `await Task.WhenAll(…)`
+needs nothing extra. Methods without a mark that the marked ones await belong to them, if their
+project references the package.
+
+## Threads
+
+A call on another thread does not know whether its caller waits for it. Say it:
+
+```csharp
+Work<Page> page = Spanscope.Run(() => Download(address));   // Task.Run, as part of this call
+Page first = await page;                                    // the call has waited
+
+Spanscope.ForEach(rows, Parse);                             // Parallel.ForEach
+await Spanscope.ForEachAsync(rows, Save);                   // Parallel.ForEachAsync
+```
+
+For a `Channel`, a queue, or a thread of your own, send a `Handoff` along with the item:
+
+```csharp
+Handoff handoff = Spanscope.Propagate();
+await channel.Writer.WriteAsync((item, handoff));
+
+// in the consumer
+await handoff.RunAsync(() => Handle(item));   // or handoff.Run(…), handoff.Attach()
+
+// in the producer, after it has waited for the consumer
+handoff.Join();
+```
+
+With a plain `Task.Run` or `new Thread` from a method that is not `async`, the calls appear as
+work of their own. From an `async` method they find their caller, but spanscope does not know
+whether it waited, and reports such pairs as `unknown`.
+
+## Write the profile
+
+The profile is written when the program ends. `Spanscope.Flush()` writes it earlier and returns
+its path. Settings go before the first call, or into the `SPANSCOPE_*` variables:
+
+```csharp
+Spanscope.Configure().Output("checkout.json").SampleRate(0.5).Start();
+```
+
+## Without marks
+
+```sh
+dotnet build -p:SpanscopeAutomatic=true
+```
+
+This measures each method of the project that calls something or loops. Constructors,
+properties, events, and lambdas are left out. Add the package to the project, and to each other
+project that you want to see. Your files stay as they are.
+
+Each call costs more than it seems, because a method that the runtime would build into its
+caller now records itself. Two libraries, compared with `dotnet-trace`
+(`dotnet-sampled-thread-time`):
+
+| Program | Alone | Measured | Calls | Same among the 10 with the most time, own | with callees |
+| --- | --- | --- | --- | --- | --- |
+| Markdig 0.41.3, Markdown | 9 ms a round | 185 ms a round | 12 million | 0 | 5 |
+| Jint 4.8.0, JavaScript | 1.1 s | 12.3 s | 42 million | 3 | 7 |
+
+Both consist of tiny functions, the hardest case. By own time the two tools agree little:
+`dotnet-trace` puts most of it into the runtime, such as the garbage collector and array
+copies, which spanscope does not list. There, find the area with `dotnet-trace`, and mark a few
+methods by hand. (.NET 10.0.16, one recording each; `dotnet-trace` watched 10 and 50 times as
+much work, to get enough samples.)
+
+## ASP.NET Core
+
+```csharp
+app.UseSpanscope();   // package spanscope-csharp-aspnetcore
+```
+
+Each request is a run called `request`, with method and path as attributes and the status as
+outcome. The path is the route pattern, such as `/orders/{id}`, so that similar requests are
+compared.
+
+## OpenTelemetry activities
+
+`ActivityBridge.Listen("My.Source")` records the activities of an application that has them
+already. .NET does not say when an activity runs, so it has no time of its own, and calls of
+`[Trace]` methods inside one find the method around them as caller, not the activity.
+
+## Native AOT and trimming
+
+Times and spans work in a trimmed or Native AOT program. **Reading values does not**:
+trimming removes the members that reflection needs, so `MemoProbe`, `Flow`, `Reads`, `Writes`,
+`Track`, and object keys of a `Memo` give wrong answers, such as objects that are not
+recognized or two keys that look the same. The publish step warns (`IL2104`, `IL3053`). Do
+not use them there.
+
+## Which values it can compare
+
+Numbers, texts, arrays, collections, dictionaries, sets, tuples, records, and other objects
+with their fields, private ones included. Delegates, streams, tasks, and values that contain
+themselves are *unobservable*. A `CancellationToken` is not part of the arguments. Collections
+are read by enumerating them, which runs your enumerator if you wrote one. A sequence that is
+not a collection, such as a query or a generator, is *unobservable*, because reading would
+consume it. A property that you name in `Size`, `Reads`, or `Track`, as in `"this.Rows"`, is read
+through its getter. Another thread must not change a value while it is read.
+
+## What was allocated
+
+Every call says how many bytes it allocated, from the counter that .NET keeps for each thread,
+also an `async` method that goes on on another thread. The calls inside have their own share,
+and what spanscope allocates is left out. The report shows it as *Allocated*, in the Memory view
+and in the text report.
+
+It is only what was allocated: nothing about what was freed or is still in use, no peak, and no
+number of allocations. For those use dotnet-trace or a memory profiler.
+
+- What the caller does to make a call counts in the caller, such as boxing an argument.
+- What .NET allocates to put an `async` method aside and go on counts too, in the method or in
+  its caller.
+- What the runtime allocates on the first use of a type or a delegate counts in the call where it
+  happens, so the first call can be larger than the others.
+
+## What a span costs
+
+Time of one call, inside a run, including the time to hand over the events. A plain call takes
+0.5 ns. BenchmarkDotNet 0.15.8, .NET 10.0.16, a Xeon at 2.10 GHz with 4 processors that was
+also doing other work:
+
+| Mark | Time | Allocated |
+| --- | --- | --- |
+| `[Trace]` | 216 ns | 0 |
+| `Spanscope.Span` | 212 ns | 0 |
+| `[Trace(Size = …)]` | 336 ns | 96 B |
+| `MemoProbe`, two integers | 881 ns | 913 B |
+| `Flow`, two integers | 1,350 ns | 1.1 KB |
+| `Memo`, a hit | 246 ns | 480 B |
+| `Spanscope.Run` and waiting | 2,040 ns | 280 B |
+| `async` method that yields, alone | 1,660 ns | 112 B |
+| the same with `[Trace]` | 6,000 ns | 505 B |
+
+The first calls of a method are slower, while the runtime compiles it. Measure on your machine
+with `dotnet run -c Release` in `languages/dotnet/benchmarks`.
+
+## Limits
+
+- .NET 10 only. CI tests it on Linux x64 and arm64, macOS arm64, and Windows x64,
+  and installs the package on Alpine (musl) too.
+- Of memory, profiles hold only the [allocated bytes](#what-was-allocated). They hold no I/O
+  calls or untraced functions.
+- F#, Visual Basic, strong-named assemblies, and single-file publishing are not tested.
+- A crash and `SIGKILL` lose the profile.
+
+<Features language="csharp" />

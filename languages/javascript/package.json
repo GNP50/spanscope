@@ -1,0 +1,56 @@
+{
+  "name": "spanscope-javascript",
+  "version": "0.1.0",
+  "description": "Find out which functions make a program slow, and why.",
+  "keywords": [
+    "profiler",
+    "performance",
+    "tracing",
+    "async",
+    "typescript"
+  ],
+  "homepage": "https://gnp50.github.io/spanscope/languages/javascript/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GNP50/spanscope.git",
+    "directory": "languages/javascript"
+  },
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./http": "./dist/http.js",
+    "./register": "./dist/register.js",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "spanscope": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "!dist/testing.*",
+    "LICENSE-*",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs && tsc",
+    "build:testing": "node build.mjs --testing",
+    "check": "tsc --noEmit",
+    "test": "node --test --test-reporter=dot test/*.test.mjs"
+  },
+  "dependencies": {
+    "@ubjs/core": "0.31.0-8",
+    "@ubjs/node": "0.31.0-8",
+    "acorn": "8.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "uniffi-bindgen-react-native": "0.31.0-8"
+  }
+}

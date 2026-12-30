@@ -23,7 +23,17 @@ ml = ["spanscope/ml"]
 viewer = ["spanscope/viewer"]
 
 [dependencies]
-spanscope = { path = "../spanscope", version = "=0.1.0", features = ["enabled"] }
+spanscope = { path = "../spanscope", version = "=0.1.0", features = [
+    "enabled",
+    "dataflow",
+    "memo",
+    "object-tracking",
+] }
+# For the values that the program declares: their identity and their state.
+spanscope-core = { path = "../spanscope-core", version = "=0.1.0", features = [
+    "dataflow",
+    "object-tracking",
+] }
 # Cargo.lock stays below 0.3.77, which needs a newer compiler than the MSRV.
 backtrace = "0.3.71"
 
@@ -35,6 +45,8 @@ serde_json.workspace = true
 
 # An FFI crate cannot deny unsafe code; every use states its contract instead.
 [lints.rust]
+# The conformance program runs on a clock that only it advances.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(spanscope_fake_clock)"] }
 missing_docs = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 

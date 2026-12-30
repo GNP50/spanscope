@@ -1,0 +1,194 @@
+name: Packages
+
+# Builds the packages from the libraries of native.yml, and installs each one on a system
+# without Rust and without this repository. Called after native.yml; it publishes nothing.
+on:
+  workflow_call:
+    inputs:
+      # The outputs of `scripts/ci_plan.py`.
+      languages:
+        required: true
+        type: string
+      install:
+        required: true
+        type: string
+      musl:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Swift has its own job: only a Mac can build its XCFramework.
+    if: inputs.languages != '["swift"]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: contains(fromJSON(inputs.languages), 'javascript')
+        with:
+          node-version: "24"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        if: contains(fromJSON(inputs.languages), 'jvm')
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: contains(fromJSON(inputs.languages), 'csharp')
+        with:
+          dotnet-version: "10.0.x"
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        if: contains(fromJSON(inputs.languages), 'ruby')
+        with:
+          ruby-version: "3.4"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: native-archives
+      - run: |
+          mkdir -p target/native
+          for archive in native-archives/*.tar; do tar -C target/native -xf "$archive"; done
+          languages=$(python -c 'import json, os; print(*[name for name in json.loads(os.environ["LANGUAGES"]) if name != "swift"])')
+          python scripts/build_packages.py --require-all $languages
+          python scripts/check_release.py --require-all $languages
+        env:
+          LANGUAGES: ${{ inputs.languages }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: target/artifacts
+          if-no-files-found: error
+
+  swift:
+    if: contains(fromJSON(inputs.languages), 'swift')
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: native-archives
+      - run: |
+          mkdir -p target/native
+          for archive in native-archives/*.tar; do tar -C target/native -xf "$archive"; done
+          python scripts/build_packages.py --require-all swift
+          python scripts/check_release.py --require-all swift
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-swift
+          path: target/artifacts
+          if-no-files-found: error
+
+  install:
+    name: install ${{ matrix.language }} on ${{ matrix.os }}
+    needs: [build, swift]
+    # One of the two jobs before it may have had nothing to do.
+    if: ${{ !failure() && !cancelled() && inputs.install != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.install) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      # Only the check and the examples that it runs: no source of the packages.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/check_install.py
+            site/examples
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.language == 'swift' && 'packages-swift' || 'packages' }}
+          path: packages
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.language == 'javascript'
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version: "1.27"
+          cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        if: matrix.language == 'java' || matrix.language == 'kotlin'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.language == 'csharp'
+        with:
+          dotnet-version: "10.0.x"
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        if: matrix.language == 'ruby'
+        with:
+          ruby-version: "3.4"
+      - uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.14.2
+        if: matrix.language == 'swift' && runner.os == 'Linux'
+        with:
+          swift-version: "6.4"
+      # The check leaves out every folder of the PATH that holds Rust. On macOS for Intel that
+      # is also where Maven is, so it gets a folder of its own.
+      - if: runner.os == 'macOS' && (matrix.language == 'java' || matrix.language == 'kotlin')
+        run: |
+          command -v mvn || brew install maven
+          mkdir "$RUNNER_TEMP/maven"
+          ln -s "$(command -v mvn)" "$RUNNER_TEMP/maven/mvn"
+          echo "$RUNNER_TEMP/maven" >> "$GITHUB_PATH"
+      - run: python scripts/check_install.py "$LANGUAGE" "packages/$PACKAGES"
+        shell: bash
+        env:
+          LANGUAGE: ${{ matrix.language }}
+          PACKAGES: ${{ matrix.packages }}
+
+  musl:
+    name: install ${{ matrix.language }} on Alpine, ${{ matrix.os }}
+    needs: build
+    if: ${{ !failure() && !cancelled() && inputs.musl != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.musl) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/check_install.py
+            site/examples
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - run: |
+          docker run --rm -v "$PWD:/kit:ro" "$IMAGE" sh -c \
+            "{ [ -z '$NEEDS' ] || apk add -q $NEEDS; } && python3 /kit/scripts/check_install.py $LANGUAGE /kit/packages/$PACKAGES"
+        env:
+          IMAGE: ${{ matrix.image }}
+          NEEDS: ${{ matrix.needs }}
+          LANGUAGE: ${{ matrix.language }}
+          PACKAGES: ${{ matrix.packages }}

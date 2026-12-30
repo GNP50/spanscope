@@ -45,40 +45,31 @@ pub const SCHEMA_VERSION: u32 = 1;
 
 /// Serializable profile contracts, independent of collection.
 #[cfg(feature = "serialization")]
-pub mod profile;
+pub use spanscope_core::profile;
+
+#[cfg(feature = "serialization")]
+const _: () = assert!(SCHEMA_VERSION == spanscope_core::SCHEMA_VERSION);
 
 #[cfg(feature = "alloc-tracker")]
 mod allocation;
 #[cfg(feature = "enabled")]
-mod analysis;
-#[cfg(feature = "enabled")]
 pub mod config;
-#[cfg(feature = "enabled")]
-mod cores;
 #[cfg(feature = "dataflow")]
 mod dataflow;
 #[cfg(feature = "enabled")]
-mod evidence;
+mod edge;
+#[cfg(all(feature = "enabled", spanscope_fake_clock))]
+pub use edge::clock;
 #[cfg(feature = "enabled")]
 pub mod export;
-#[cfg(feature = "enabled")]
-mod growth;
-#[cfg(feature = "viewer")]
-mod host_viewer;
 #[cfg(feature = "io-tracker")]
 mod io;
-#[cfg(feature = "ml")]
-mod ml;
-#[cfg(feature = "dataflow")]
-mod parallelism;
 #[cfg(feature = "enabled")]
 mod probe;
 #[cfg(feature = "enabled")]
 mod runtime;
 #[cfg(feature = "sampler")]
 mod sampler;
-#[cfg(feature = "enabled")]
-mod stats;
 
 /// Object tracking: hash trees, access counters, and per-instance history.
 #[cfg(feature = "object-tracking")]
@@ -260,8 +251,11 @@ pub mod __private {
     pub use crate::dataflow::{levels as flow_identity, FlowCall, Identify, Place, NOWHERE};
     #[cfg(feature = "object-tracking")]
     pub use crate::objects::{observe, Access, FieldSite, Observed, TrackCall};
-    pub use crate::probe::{memo_fingerprint, probe_record, probe_value, MemoProbe};
+    pub use crate::probe::{
+        memo_fingerprint, probe_record, probe_unreadable, probe_value, MemoProbe,
+    };
     pub use crate::runtime::{
-        attribute, enter, metric, outcome, size, trace_future, SpanDescriptor, SpanGuard, Symbol,
+        attribute, enter, metric, outcome, set_thread_namer, size, trace_future, SpanDescriptor,
+        SpanGuard, Symbol,
     };
 }

@@ -1,0 +1,172 @@
+---
+title: Ruby
+description: trace, blocks, fibers and threads, programs without marks, Rack, and what a mark costs.
+sidebar:
+  order: 8
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+The gem is not on rubygems.org yet. Build it once in a clone, which needs Rust 1.85 and
+Python 3, and install it:
+
+```sh
+git clone --branch multilanguage https://github.com/GNP50/spanscope
+python3 spanscope/scripts/build_ruby.py
+gem install spanscope/target/gems/spanscope-ruby-0.1.0-*.gem
+```
+
+The gem holds a compiled library for the system it was built on, so installing it needs no
+Rust. You need Ruby 3.3 or later. It depends on the `ffi` gem. CI tests it on Linux, x86-64 and
+ARM64, and on macOS. Windows is untested.
+
+Recording starts by itself at the first marked call. When the library cannot be loaded, you get
+one warning and the program runs without a profile. `SPANSCOPE_ENABLED=0` switches everything
+off; a `memo` still caches.
+
+<Reports language="ruby" />
+
+## What you can mark
+
+```ruby
+require "spanscope"
+
+class Pricing
+  extend Spanscope::Trace
+
+  trace root: true
+  def quote(order)
+    Spanscope.span("load") { load(order) }
+    Spanscope.metric("items", order.items.size)
+  end
+
+  trace size: ->(rows) { rows.size }, memo_probe: true
+  def parse(rows) = rows.map { Item.new(_1) }
+
+  trace def total(rows) = rows.sum(&:price)
+end
+```
+
+`trace` in front of a `def` marks the next method, and `trace def` or `trace :name` marks that
+one. It works on instance methods, class methods, `module_function` methods, and at the top of
+a script, after `extend Spanscope::Trace` there. `trace_methods` marks all public methods of a
+class, without private ones. Visibility, parameters, blocks, keyword arguments, `super`, result,
+and exceptions stay as they are. `Spanscope.span` closes also when the block is left with an
+exception, `break`, `return`, or `throw`; only an exception counts as cancelled.
+
+A name is one function in the profile. All uses of one span name are listed at the line of the
+first one.
+
+## Fibers, threads, and lazy enumerators
+
+A new fiber knows the call that was open when it was made. In a fiber that can give up control,
+such as a task of a scheduler or an external `Enumerator`, a marked method that is interrupted
+counts as asynchronous: its self time leaves out the time in which other fibers run.
+
+```ruby
+Spanscope.gather(-> { load(1) }, -> { load(2) })   # fibers of the scheduler, then waits
+```
+
+Tasks that you start in another way, for example with `Async { }` or a barrier of the `async`
+gem, are measured, but the report does not know who waited for them, so it says that the
+evidence about what could overlap is partial.
+
+A new thread starts on its own, unless you use `Spanscope::Thread` in place of `Thread`, or call
+`Spanscope.patch` once, which does that for every `Thread.new`. For pools and anything else:
+
+```ruby
+context = Spanscope.propagate
+pool.post { context.run { work } }   # or context.attach { work }, or context.wrap { work }
+wait_for_it
+context.join_point
+```
+
+`Spanscope.lazy` measures an enumerator element by element, only while it produces:
+
+```ruby
+rows = Spanscope.lazy("rows", file.each_line.lazy.map { parse(_1) })
+```
+
+## Without marks
+
+```sh
+spanscope run app.rb
+spanscope run --include '*/gems/rouge-*' benchmark.rb   # an installed gem instead
+```
+
+This measures every method in the files under the folder of the program, with `TracePoint`.
+Blocks count for the method around them, and methods written in C and the bodies of classes
+are not measured.
+
+It makes a program much slower. Rouge 5.1.0 highlighting 20 lexer files three times took 4.7 s
+instead of 0.8 s (830,000 calls), and kramdown 2.6.1 converting a document three times took
+2.0 s instead of 0.6 s (260,000 calls). Of the ten methods with the most self time, seven (Rouge)
+and six (kramdown) were also among the ten of `stackprof` 0.2.28. `stackprof` also lists class
+bodies, which `spanscope run` does not measure. (Ruby 3.3.6 on a Xeon at 2.10 GHz with 4 vCPUs
+that also did other work; one profile each, the times without marks are medians of 5 runs.)
+
+## Rack and Rails
+
+```ruby
+require "spanscope/rack"
+
+use Spanscope::Rack                              # config.ru: a run for each request
+config.middleware.use Spanscope::Rack            # Rails
+```
+
+`route:` gets the environment and returns the text to record as path. A server that forks
+workers from a process that has not called a marked method yet gets one file for each worker,
+as in `spanscope.1234.json`.
+
+## Several processes
+
+A process made by `fork` after the collection started writes no profile. One made before writes
+its own, with its number in the name.
+
+## Which values it can compare
+
+`memo_probe`, `flow`, and `memo` read the built-in types, `Struct`, `Data`, `Set`, `OpenStruct`,
+and objects of classes that you register:
+
+```ruby
+Spanscope.tracked(Cart, id: :number)   # or `tracked id: :number` inside the class
+```
+
+No method of your class is called to read a value. Everything else, such as an IO or an
+enumerator, is *unobservable*.
+
+`memo` on an instance method needs `key:`, a lambda that runs in the object, to say what the
+result depends on: `memo key: ->(x) { [@rate, x] }`.
+
+## What a span costs
+
+Time of one call beyond the plain call, inside a run, including the time to hand over the
+events. Median of 9 rounds of 20,000 calls on a Xeon at 2.10 GHz with 4 vCPUs, which also did
+other work (load average about 2):
+
+| Mark | Ruby 3.3.6 | Ruby 4.0.0 with YJIT |
+| --- | --- | --- |
+| `trace` | 900 ns | 460 ns |
+| `Spanscope.span` | 980 ns | 480 ns |
+| `trace size:` | 2,800 ns | 1,300 ns |
+| `trace memo_probe:`, one integer | 7,200 ns | 4,000 ns |
+| `trace flow:`, one integer | 16,500 ns | 9,000 ns |
+| `memo`, a hit | 4,900 ns | 2,700 ns |
+| `trace`, a task of a scheduler | 1,800 ns | 1,100 ns |
+
+Measure on your machine with `ruby -I languages/ruby/lib languages/ruby/bench/overhead.rb`.
+
+## Limits
+
+- A marked method takes its block as `&__b`, so `method(:name).parameters` lists a block
+  parameter. A method with parameters that have no name, such as `(a, (b, c))` or `...`, shows
+  `*args` in place of them.
+- A method with `size:` that another fiber interrupts loses the size of that call, and so does
+  `Spanscope.size` in a method that is already asynchronous.
+- `Fiber#kill` and `Thread#kill` end calls as if they had returned.
+- An external enumerator that is left in the middle of a marked method never ends that call.
+- Only the main Ractor is measured.
+- Profiles hold no memory, I/O calls, or untraced methods.
+
+<Features language="ruby" />

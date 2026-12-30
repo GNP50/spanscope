@@ -1,0 +1,137 @@
+---
+title: Python
+description: Decorators, asyncio, programs without marks, notebooks, and web applications.
+sidebar:
+  order: 2
+---
+
+import Features from '../../../components/Features.astro';
+import Reports from '../../../components/Reports.astro';
+
+```sh
+pip install "spanscope-python @ git+https://github.com/GNP50/spanscope@multilanguage#subdirectory=languages/python"
+```
+
+You need Python 3.10 or later. It also works on Python without the global lock. Recording
+starts by itself at the first marked call. When the library cannot be loaded, you get one
+warning and the program runs without a profile.
+
+<Reports language="python" />
+
+## What you can mark
+
+`@trace` works on functions, methods, class and static methods, properties, coroutines,
+generators, and asynchronous generators. Put it above `@memo` and below `@classmethod` or
+`@property`. `@trace_class` marks all public methods of a class. Name, signature, result, and
+exceptions of the function stay the same.
+
+A generator is measured only while it runs, not while its caller works with an item.
+
+```python
+with spanscope.span("parse"):   # a block, also around an await
+    ...
+```
+
+## asyncio and threads
+
+The caller of a coroutine is found through `contextvars`, so awaiting one needs nothing more.
+For work that runs next to its caller, use these in place of the classes of the standard
+library. They tell spanscope who started the work and who waited for it:
+
+| Standard library | spanscope |
+| --- | --- |
+| `asyncio.gather` | `spanscope.gather` |
+| `asyncio.TaskGroup` | `spanscope.TaskGroup` |
+| `concurrent.futures.ThreadPoolExecutor` | `spanscope.ThreadPoolExecutor` |
+| `threading.Thread` | `spanscope.Thread` |
+
+Or call `spanscope.patch()` once, before other modules are imported. It does this for the
+standard library itself, and also covers `asyncio.create_task` and `asyncio.to_thread`.
+
+For anything else, do it by hand:
+
+```python
+context = spanscope.propagate()
+start_somewhere(lambda: context.run(work, 1))   # or `with context.attach():`, or context.wrap(coroutine)
+wait_for_it()
+context.join_point()
+```
+
+## Without marks
+
+```sh
+spanscope run app.py --its --arguments
+spanscope run -m package.module
+spanscope run --include sqlglot benchmark.py    # an installed package instead
+```
+
+This measures every function in the folder of the program, through `sys.monitoring`, and needs
+Python 3.12. It does not change your code. Each call costs more than with `@trace`, so programs
+with many small calls get much slower: a benchmark of sqlglot with 980,000 calls took 2.5 s
+instead of 0.4 s. Use `--exclude` for modules with many small functions, or mark a few
+functions by hand.
+
+Nine of the ten functions with the most time were the same as in `py-spy` for that program, and
+eight of ten for the Markdown parser mistune. Generators and small functions got a larger share
+than in `py-spy`. (Python 3.12.13, sqlglot 30.41, mistune 3.4, `py-spy` 0.4.4, one recording
+each.)
+
+## Notebooks, tests, and web applications
+
+```python
+%load_ext spanscope.notebook
+
+%%spanscope first try
+result = work()          # the report appears below the cell
+```
+
+```sh
+pytest --spanscope spanscope.json     # a run for each test
+```
+
+```python
+from spanscope.asgi import SpanscopeMiddleware   # or spanscope.wsgi
+app = SpanscopeMiddleware(app)                   # a run for each request
+```
+
+## Several processes
+
+Every process writes its own profile. A worker of `multiprocessing` or
+`ProcessPoolExecutor` adds its number to the name, as in `spanscope.1234.json`. A process made
+by `fork`, the default on Linux before Python 3.14, writes none: use
+`multiprocessing.get_context("spawn")`.
+
+## Which values it can compare
+
+`memo_probe`, `flow`, and `memo` read built-in types, dataclasses, named tuples, enums, attrs
+and Pydantic objects, NumPy arrays, and pandas frames. They never call your `__eq__`,
+`__hash__`, or `__repr__`, and never consume an iterator. Objects of other classes are
+*unobservable*, until you put `@spanscope.tracked` on the class.
+
+## What a span costs
+
+Time of one call beyond the plain call, inside a run, including the time to hand over the
+events. Median of 9 rounds of 20,000 calls with Python 3.13.18 on a Xeon at 2.10 GHz:
+
+| Mark | Nanoseconds |
+| --- | --- |
+| `@trace` | 820 |
+| `with span(...)` | 1,900 |
+| `@trace(size=...)` | 2,340 |
+| `@trace(memo_probe=True)`, one integer | 6,250 |
+| `@trace(flow=True)`, one integer | 9,840 |
+| `@trace` on a coroutine | 3,720 |
+| `@memo`, a hit | 4,370 |
+
+Measure on your machine with `python languages/python/examples/overhead.py`.
+
+## Limits
+
+- `size`, `memo_probe`, and `track` need a function that returns without stopping. Use them on
+  the synchronous functions that a coroutine calls.
+- Profiles hold no memory, I/O calls, or untraced functions.
+- Daemon threads that still work when the program ends lose their last events.
+- An event loop of its own, such as uvloop, works with `spanscope.gather` and `TaskGroup`. With
+  `patch()`, its `run_in_executor` does not say who waited.
+
+<Features language="python" />

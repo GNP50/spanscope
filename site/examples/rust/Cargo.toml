@@ -1,0 +1,12 @@
+[package]
+name = "spanscope-guide"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+spanscope = { path = "../../../spanscope", features = ["enabled", "dataflow", "object-tracking", "memo", "ml"] }
+futures = { version = "0.3", default-features = false, features = ["executor", "async-await"] }
+
+# Not a member of the workspace above.
+[workspace]

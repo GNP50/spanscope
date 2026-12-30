@@ -1,0 +1,354 @@
+---
+title: Your first profile
+description: From nothing to an open report, in every language.
+---
+
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
+import Example from '../../../components/Example.astro';
+
+spanscope is not in the package registries yet, so for now you install it from Git. That
+needs [Rust](https://rustup.rs) 1.85 or later, also for the other languages.
+
+<Steps>
+
+1. Install it.
+
+   <Tabs syncKey="language">
+   <TabItem label="Rust">
+
+   ```sh
+   cargo install --git https://github.com/GNP50/spanscope --branch multilanguage cargo-spanscope --locked
+   cargo add --git https://github.com/GNP50/spanscope --branch multilanguage spanscope --features enabled
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```sh
+   pip install "spanscope-python @ git+https://github.com/GNP50/spanscope@multilanguage#subdirectory=languages/python"
+   ```
+
+   </TabItem>
+   <TabItem label="JavaScript">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_javascript.py
+   npm install spanscope/target/packages/spanscope-javascript-0.1.0.tgz
+   ```
+
+   </TabItem>
+   <TabItem label="Go">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_go.py
+   go mod init first
+   go mod edit -replace github.com/GNP50/spanscope/languages/go=./spanscope/languages/go
+   go get github.com/GNP50/spanscope/languages/go
+   ```
+
+   It links a C library, so it also needs a C compiler: gcc or Clang, on Windows MinGW.
+
+   </TabItem>
+   <TabItem label="Java">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_jvm.py
+   ```
+
+   That needs JDK 17 or later, and builds a Maven repository in the clone. Put this into
+   `build.gradle.kts`, and the program of the next step into `src/main/java/First.java`:
+
+   ```kotlin
+   plugins { application }
+
+   repositories {
+       maven("spanscope/target/maven")
+       mavenCentral()
+   }
+
+   val agent = configurations.create("agent")
+
+   dependencies {
+       implementation("io.github.gnp50:spanscope-java:0.1.0")
+       agent("io.github.gnp50:spanscope-agent:0.1.0")
+   }
+
+   application { mainClass = "First" }
+
+   tasks.named<JavaExec>("run") { jvmArgs("-javaagent:${agent.singleFile}") }
+   ```
+
+   </TabItem>
+   <TabItem label="Kotlin">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_jvm.py
+   ```
+
+   That needs JDK 17 or later, and builds a Maven repository in the clone. Put this into
+   `build.gradle.kts`, and the program of the next step into `src/main/kotlin/first.kt`:
+
+   ```kotlin
+   plugins {
+       kotlin("jvm") version "2.4.21"
+       application
+   }
+
+   repositories {
+       maven("spanscope/target/maven")
+       mavenCentral()
+   }
+
+   val agent = configurations.create("agent")
+
+   dependencies {
+       implementation("io.github.gnp50:spanscope-kotlin:0.1.0")
+       agent("io.github.gnp50:spanscope-agent:0.1.0")
+   }
+
+   application { mainClass = "first.FirstKt" }
+
+   tasks.named<JavaExec>("run") { jvmArgs("-javaagent:${agent.singleFile}") }
+   ```
+
+   </TabItem>
+   <TabItem label="C#">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_dotnet.py
+   dotnet pack spanscope/languages/dotnet/src/Spanscope -o spanscope/target/nuget
+   dotnet pack spanscope/languages/dotnet/src/Spanscope.Tool -o spanscope/target/nuget
+   dotnet nuget add source "$PWD/spanscope/target/nuget" --name spanscope
+   dotnet tool install --global spanscope-csharp-tool
+   dotnet new console -o first
+   cd first
+   dotnet add package spanscope-csharp
+   ```
+
+   That needs the .NET 10 SDK and Python 3. Put the program of the next step into `Program.cs`.
+
+   </TabItem>
+   <TabItem label="Ruby">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_ruby.py
+   gem install spanscope/target/gems/spanscope-ruby-0.1.0-*.gem
+   ```
+
+   Building the gem needs Ruby 3.3 or later, Rust, and Python 3. Put the program of the next
+   step into `first.rb`.
+
+   </TabItem>
+   <TabItem label="Swift">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   python3 spanscope/scripts/build_swift.py
+   ```
+
+   That needs Swift 6.2 or later and Python 3. Put this into `Package.swift` next to the clone,
+   and the program of the next step into `Sources/First/first.swift`:
+
+   ```swift
+   // swift-tools-version: 6.2
+   import PackageDescription
+
+   let package = Package(
+       name: "first",
+       platforms: [.macOS(.v13)],
+       dependencies: [.package(path: "spanscope/languages/swift")],
+       targets: [
+           .executableTarget(
+               name: "First",
+               dependencies: [.product(name: "Spanscope", package: "swift")]),
+       ])
+   ```
+
+   </TabItem>
+   <TabItem label="C">
+
+   ```sh
+   git clone --branch multilanguage https://github.com/GNP50/spanscope
+   cd spanscope
+   cargo build --release -p spanscope-c
+   cargo install --path cargo-spanscope --locked
+   ```
+
+   </TabItem>
+   </Tabs>
+
+2. Mark the functions. The root is one run of the work you want to study, such as a
+   request or a job. The report compares runs with each other.
+
+   <Example name="first" />
+
+3. Run the program. It writes `spanscope.json` when it ends.
+
+   <Tabs syncKey="language">
+   <TabItem label="Rust">
+
+   ```sh
+   cargo run --release
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```sh
+   python first.py
+   ```
+
+   </TabItem>
+   <TabItem label="JavaScript">
+
+   ```sh
+   node first.ts
+   ```
+
+   </TabItem>
+   <TabItem label="Go">
+
+   ```sh
+   go run first.go
+   ```
+
+   </TabItem>
+   <TabItem label="Java">
+
+   ```sh
+   gradle run
+   ```
+
+   </TabItem>
+   <TabItem label="Kotlin">
+
+   ```sh
+   gradle run
+   ```
+
+   </TabItem>
+   <TabItem label="C#">
+
+   ```sh
+   dotnet run -c Release
+   ```
+
+   </TabItem>
+   <TabItem label="Ruby">
+
+   ```sh
+   ruby first.rb
+   ```
+
+   </TabItem>
+   <TabItem label="Swift">
+
+   ```sh
+   swift run -c release First
+   ```
+
+   </TabItem>
+   <TabItem label="C">
+
+   ```sh
+   cc -Ispanscope-c/include first.c target/release/libspanscope_c.a -lpthread -ldl -lm -o first
+   ./first
+   ```
+
+   </TabItem>
+   </Tabs>
+
+4. Open the report, and begin with **Insights**.
+
+   <Tabs syncKey="language">
+   <TabItem label="Rust">
+
+   ```sh
+   cargo spanscope spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```sh
+   spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="JavaScript">
+
+   ```sh
+   npx spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Go">
+
+   ```sh
+   go run github.com/GNP50/spanscope/languages/go/cmd/spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Java">
+
+   ```sh
+   java -jar spanscope/target/maven/io/github/gnp50/spanscope-agent/0.1.0/spanscope-agent-0.1.0.jar \
+     report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Kotlin">
+
+   ```sh
+   java -jar spanscope/target/maven/io/github/gnp50/spanscope-agent/0.1.0/spanscope-agent-0.1.0.jar \
+     report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="C#">
+
+   ```sh
+   spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Ruby">
+
+   ```sh
+   spanscope report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="Swift">
+
+   ```sh
+   swift run spanscope-cli report spanscope.json --open
+   ```
+
+   </TabItem>
+   <TabItem label="C">
+
+   ```sh
+   cargo spanscope spanscope.json --open
+   ```
+
+   </TabItem>
+   </Tabs>
+
+</Steps>
+
+## What next
+
+- [Record a profile](/spanscope/guides/record/): threads, asynchronous code, settings.
+- [The report](/spanscope/guides/report/): what every view shows.
+- The page of your language, for what is special there: [Rust](/spanscope/languages/rust/),
+  [Python](/spanscope/languages/python/), [JavaScript and TypeScript](/spanscope/languages/javascript/),
+  [Go](/spanscope/languages/go/),
+  [Java](/spanscope/languages/java/), [Kotlin](/spanscope/languages/kotlin/),
+  [C#](/spanscope/languages/csharp/), [Ruby](/spanscope/languages/ruby/), [C and C++](/spanscope/languages/c/).

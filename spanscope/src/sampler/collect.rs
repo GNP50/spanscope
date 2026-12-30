@@ -7,14 +7,12 @@
 //! return addresses in a preallocated slot; names are looked up only at export.
 #![allow(unsafe_code)]
 
-use super::{Sampling, Stack};
+use spanscope_core::sampler::{Sampling, Stack};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
-
-pub(crate) const SUPPORTED: bool = true;
 
 const DEPTH: usize = 96;
 const SLOTS: usize = 256;
@@ -72,23 +70,9 @@ pub(crate) fn sampled_chain() -> Option<Option<u32>> {
     (!PAUSED.with(Cell::get)).then_some((chain != OUTSIDE).then_some(chain))
 }
 
-/// Keeps the profiler's own export out of the samples.
-pub(crate) struct Pause {
-    previous: bool,
-}
-
-impl Pause {
-    pub(crate) fn new() -> Self {
-        Self {
-            previous: PAUSED.with(|paused| paused.replace(true)),
-        }
-    }
-}
-
-impl Drop for Pause {
-    fn drop(&mut self) {
-        PAUSED.with(|paused| paused.set(self.previous));
-    }
+/// Keeps the profiler's own export out of the samples. Returns the previous state.
+pub(crate) fn pause(paused: bool) -> bool {
+    PAUSED.with(|current| current.replace(paused))
 }
 
 fn stacks() -> MutexGuard<'static, Option<HashMap<Stack, u64>>> {
@@ -377,17 +361,17 @@ fn sample(period: Duration) {
 }
 
 /// Everything sampled so far.
-pub(crate) fn snapshot() -> Sampling {
+pub(crate) fn snapshot() -> Option<Sampling> {
     drain();
     let stacks = stacks();
     let stacks = stacks.iter().flatten();
-    Sampling {
+    Some(Sampling {
         rate: RATE.load(Ordering::Relaxed),
         lost: LOST.load(Ordering::Relaxed),
         stacks: stacks
             .map(|(stack, count)| (stack.clone(), *count))
             .collect(),
-    }
+    })
 }
 
 #[cfg(test)]

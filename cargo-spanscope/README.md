@@ -74,6 +74,33 @@ The Chrome/Perfetto export contains the retained per-invocation intervals and
 their thread ids. The Speedscope export represents aggregate chain self time;
 it is a weighted structural profile rather than an execution timeline.
 
+Open the profiles of many projects, from a folder or a zip archive, in one offline report:
+
+```sh
+cargo spanscope catalog deliveries.zip --output report --open
+```
+
+`report/index.html` lists every case with its elapsed time before and after, and compares
+chosen cases side by side. Each case has its own report in `report/casi/`. A project is a
+folder with `manifest.json`:
+
+```json
+{
+  "progetto": "parser",
+  "sistema": { "cpu": "Apple M4" },
+  "profili": [
+    { "caso": "large file", "prima": "profili/large-prima.json.gz", "dopo": "profili/large-dopo.json.gz" },
+    { "caso": "startup", "profilo": "profili/startup.json.gz" }
+  ]
+}
+```
+
+Only `profili` matters, and without it files called `NAME-prima` and `NAME-dopo`, or `prima`
+and `dopo`, are paired. Archives are untrusted input: absolute paths, `..`, and links are
+refused, and their depth, number of files, and decompressed size are limited. A profile that
+cannot be read is listed and does not stop the others. `--list` only prints what was found.
+The [guide](https://gnp50.github.io/spanscope/guides/catalog/) has the details.
+
 `cargo-spanscope profile.json` also works when invoking the binary directly.
 `--open` launches the generated report with the platform opener;
 `SPANSCOPE_OPEN=1` has the same effect, and `--no-open` overrides it. The CLI
@@ -93,6 +120,6 @@ integer range are retained as `BigInt`; charts use approximate coordinates,
 while the raw explorer presents exact decimal strings.
 
 Install with
-`cargo install --git https://github.com/GNP50/spanscope cargo-spanscope --locked`;
+`cargo install --git https://github.com/GNP50/spanscope --branch multilanguage cargo-spanscope --locked`;
 the crate is not on crates.io yet. Version 0.1.0 is an early release and requires
 Rust 1.85 or later. Licensed under MIT OR Apache-2.0; both license texts are included in this package.

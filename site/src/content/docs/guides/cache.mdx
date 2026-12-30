@@ -1,0 +1,249 @@
+---
+title: Find and add a cache
+description: Repeated arguments, and a cache for pure functions.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Example from '../../../components/Example.astro';
+
+## Find the candidates
+
+Ask a function to compare its arguments, and also its results:
+
+<Example name="repeated" />
+
+The report lists, for each function, how many calls had arguments that came before and how
+much time they took. That is what a cache could save. It also says how many calls a cache of
+the last 1, 16, or 64 results would have answered: when the last result alone answers most of
+them, a variable does the job.
+
+| Insight | Meaning |
+| --- | --- |
+| `memo.candidate` | At least 10 calls, and at least half of them repeat arguments |
+| `memo.inconsistent` | The same arguments gave different results: the function depends on something else |
+
+Arguments are compared by a 64-bit fingerprint of their content. Reading large arguments
+takes time on every call; that time is left out of the self times. A value that cannot be
+read without changing it, such as a generator, makes the call *unobservable*.
+
+You can also show the most frequent arguments. They then **end up in the profile**: do not
+do that where they may hold passwords or personal data.
+
+## Add the cache
+
+<Example name="cache" />
+
+A cache changes what your program does, so it works with and without recording. The rules are
+the same in every language:
+
+- The whole key is stored and compared, never only its hash. Numbers with a point are compared
+  bit by bit, so `0.0` and `-0.0` differ.
+- By default the key is every argument. Give a `key` when only a part of them matters.
+- A full cache keeps what it has (`skip`). With `clear` it starts again from empty.
+- No lock is held while the function runs. Two threads may compute the same result; the first
+  one is kept.
+- An empty result (`None`, `Err`, `null`, `nil`) is not stored, unless you ask for it.
+- `toggle` names an environment variable that switches the cache off when it is `0`.
+- `verify` computes every hit again and fails when the result differs. Use it in tests.
+
+<Tabs syncKey="language">
+<TabItem label="Rust">
+
+```rust
+#[spanscope::memo(
+    key = (fiber.length, frequency),
+    max_entries = 32,              // or max_bytes = 512 << 20
+    on_full = skip,                // or clear
+    toggle = "APP_ETA_CACHE",
+    verify = "APP_ETA_VERIFY",
+)]
+fn eta(fiber: &Fiber, frequency: f64) -> Option<Arc<Grid>> { /* ... */ }
+```
+
+Needs the feature `memo`. Results are cloned on every hit, so return `Arc<T>` for large
+values. `scope = field(self.cache)` uses a `spanscope::memo::Cache<K, V>` field of the object,
+whose clone is empty. `memo::stats("eta")` and `memo::clear("eta")` address a function by name.
+Functions with type parameters of their own, `async`, `const`, and `unsafe` functions, and
+`impl Trait` arguments are refused at compile time. `&mut` arguments must be left out of the
+key.
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+@spanscope.memo(
+    key=lambda fiber, frequency: (fiber.length, frequency),
+    max_entries=32,                # or max_bytes=512 << 20
+    on_full="skip",                # or "clear"
+    toggle="APP_ETA_CACHE",
+    verify="APP_ETA_VERIFY",       # or True
+)
+def eta(fiber, frequency): ...
+```
+
+All callers get the same object, as with `functools.lru_cache`: do not change it. Unlike
+there, lists and dictionaries can be arguments, and `1` and `1.0` differ. Methods need a
+`key`, and coroutines and generators are refused. `memo_stats("eta")` and
+`memo_clear("eta")` address a function by name.
+
+</TabItem>
+<TabItem label="JavaScript">
+
+```ts
+const eta = spanscope.memo(
+  {
+    key: (fiber, frequency) => [fiber.length, frequency],
+    maxEntries: 32,                // or maxBytes: 512 * 2 ** 20
+    onFull: "skip",                // or "clear"
+    toggle: "APP_ETA_CACHE",
+    verify: "APP_ETA_VERIFY",      // or true
+  },
+  function eta(fiber: Fiber, frequency: number) { /* ... */ },
+);
+```
+
+All callers get the same object: do not change it. Of an asynchronous function the promise is
+stored, so calls that come while it is open wait for the same work. A promise that fails is
+dropped. `memoStats("eta")` and `memoClear("eta")` address a function by name.
+
+</TabItem>
+<TabItem label="Go">
+
+```go
+var etas = spanscope.NewMemo[etaKey, float64]("eta",
+	spanscope.MaxEntries(32),              // or MaxBytes(512 << 20)
+	spanscope.ClearWhenFull(),             // otherwise it stores no more
+	spanscope.Toggle("APP_ETA_CACHE"),
+	spanscope.VerifyWith("APP_ETA_VERIFY"), // or Verify()
+)
+
+func eta(ctx context.Context, key etaKey) (float64, error) {
+	return etas.Get(ctx, key, func() (float64, error) { /* ... */ })
+}
+```
+
+The key is compared by its content, so it can hold slices, maps, and pointers to structs. All
+callers get the same result: do not change what it points to. Errors are not stored, and nil
+only with `KeepNil()`. `etas.Stats()` and `etas.Clear()` work without a profile too.
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+static final Memo<Grid> ETAS = Memo.named("eta")
+        .maxEntries(32)             // or maxBytes(512L << 20)
+        .clearWhenFull()            // otherwise it stores no more
+        .toggle("APP_ETA_CACHE")
+        .verify("APP_ETA_VERIFY")   // or verify()
+        .build();
+
+static Grid eta(Fiber fiber, double frequency) {
+    return ETAS.get(() -> solve(fiber, frequency), fiber.length, frequency);
+}
+```
+
+The key, after the work, is compared by its content. All callers get the same object: do not
+change it. Exceptions are not stored, and `null` only with `keepNull()`. `ETAS.stats()` and
+`ETAS.clear()` work without a profile too.
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin
+private val etas = Memo.named("eta")
+    .maxEntries(32)             // or maxBytes(512L shl 20)
+    .clearWhenFull()            // otherwise it stores no more
+    .toggle("APP_ETA_CACHE")
+    .verify("APP_ETA_VERIFY")   // or verify()
+    .build<Grid>()
+
+fun eta(fiber: Fiber, frequency: Double): Grid =
+    etas(fiber.length, frequency) { solve(fiber, frequency) }
+```
+
+The call of `etas` needs `import io.github.gnp50.spanscope.kotlin.invoke`. The key is compared by
+its content. All callers get the same object: do not change it. Exceptions are not stored, and
+`null` only with `keepNull()`. The function cannot suspend.
+
+</TabItem>
+<TabItem label="C#">
+
+```csharp
+static readonly Memo<Grid> Etas = new("eta",
+    maxEntries: 32,                      // or maxBytes: 512L << 20
+    clearWhenFull: true,                 // otherwise it stores no more
+    toggle: "APP_ETA_CACHE",
+    verifyVariable: "APP_ETA_VERIFY");   // or verify: true
+
+static Grid Eta(Fiber fiber, double frequency) =>
+    Etas.Get(() => Solve(fiber, frequency), fiber.Length, frequency);
+```
+
+The key, after the work, is compared by its content. All callers get the same object: do not
+change it. Exceptions are not stored, and `null` only with `keepNull: true`. `Etas.Stats()` and
+`Etas.Clear()` work without a profile too. A trimmed or Native AOT program cannot compare
+objects as keys.
+
+</TabItem>
+<TabItem label="Ruby">
+
+```ruby
+memo max_entries: 32,            # or max_bytes: 512 << 20
+     on_full: :clear,            # otherwise it stores no more
+     toggle: "APP_ETA_CACHE",
+     verify: "APP_ETA_VERIFY"    # or verify: true
+def self.eta(fiber_length, frequency) = solve(fiber_length, frequency)
+```
+
+The arguments are compared by their content. On an instance method, say what the result depends
+on: `memo key: ->(x) { [@rate, x] }`. All callers get the same object: do not change it.
+Exceptions are not stored, and `nil` only with `cache_none: true`. `Spanscope.memo_stats(name)`
+and `Spanscope.memo_clear(name)` work without a profile too. Together with `trace`, write both
+in front of the `def`.
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift
+struct EtaKey: Hashable { let fiberLength: Double; let frequency: Double }
+
+let etas = Memo<EtaKey, Double>("eta",
+    maxEntries: 32,                   // or maxBytes: 512 << 20
+    clearWhenFull: true,              // otherwise it stores no more
+    toggle: "APP_ETA_CACHE",
+    verifyWith: "APP_ETA_VERIFY")     // or verify: true
+
+func eta(_ key: EtaKey) -> Double {
+    etas.value(for: key) { solve(key) }
+}
+```
+
+The key is a `Hashable` value: put into it everything that the result depends on. All callers
+get the same result. A thrown error is not stored. `etas.stats` and `etas.clear()` work without
+a profile too.
+
+</TabItem>
+<TabItem label="C">
+
+```c
+static spanscope_cache etas = SPANSCOPE_CACHE("eta", sizeof(double), 32);
+
+double eta(double length, double frequency) {
+    double key[] = {length, frequency}, result;
+    if (spanscope_cache_get(&etas, key, sizeof key, &result)) return result;
+    result = solve(length, frequency);
+    spanscope_cache_put(&etas, key, sizeof key, &result);
+    return result;
+}
+```
+
+The key is the bytes that you give, so put into it everything that the result depends on, without
+the padding of a struct. Every value has the same size and is copied: it must not hold pointers to
+memory that can be freed. The limit counts entries (0: none); a full cache keeps what it has, or
+empties with the field `clear_on_full`. There is no `toggle`, `verify`, or limit in bytes.
+
+</TabItem>
+</Tabs>
+
+The profile counts hits, misses, and what was dropped, and every run gets the attribute
+`memo.<name>` with `hit`, `miss`, or `bypass`.

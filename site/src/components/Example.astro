@@ -1,0 +1,24 @@
+---
+// One example in every language that has it. The files are run by scripts/check_examples.py.
+import { Code, TabItem, Tabs } from '@astrojs/starlight/components';
+import { all, example } from '../languages';
+
+const { name } = Astro.props as { name: string };
+const found = all.flatMap((language) => {
+  const code = example(language, name);
+  return code === undefined ? [] : [{ language, code }];
+});
+if (found.length === 0) throw new Error(`there is no example called ${name}`);
+const missing = all.filter((language) => !found.some((one) => one.language === language));
+---
+
+<Tabs syncKey="language">
+  {
+    found.map(({ language, code }) => (
+      <TabItem label={language.name}>
+        <Code code={code} lang={language.code} />
+      </TabItem>
+    ))
+  }
+</Tabs>
+{missing.length > 0 && <p>Not available in {missing.map((one) => one.name).join(', ')}.</p>}

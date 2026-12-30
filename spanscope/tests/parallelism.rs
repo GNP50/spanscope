@@ -488,3 +488,75 @@ mod objects {
         assert_eq!(insights(&profile, "readers").count(), 1);
     }
 }
+
+mod asynchronous {
+    use super::*;
+
+    async fn wait(millis: u64) {
+        tokio::time::sleep(Duration::from_millis(millis)).await;
+    }
+
+    #[trace(flow)]
+    async fn w_left(values: &[u64]) -> Vec<u64> {
+        wait(4).await;
+        work(values, 1, 0)
+    }
+
+    #[trace(flow)]
+    async fn w_right(values: &[u64]) -> Vec<u64> {
+        wait(3).await;
+        work(values, 2, 0)
+    }
+
+    #[trace(root)]
+    async fn waiting(seed: u64) {
+        let values = work(&[seed; 8], seed, 0);
+        w_left(&values).await;
+        w_right(&values).await;
+    }
+
+    #[trace(root)]
+    async fn joined(seed: u64) {
+        let values = work(&[seed; 8], seed, 0);
+        tokio::join!(w_left(&values), w_right(&values));
+    }
+
+    fn block_on(future: impl std::future::Future) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build();
+        runtime.unwrap().block_on(future);
+    }
+
+    /// The calls compute almost nothing: all that can be saved is waiting.
+    #[test]
+    fn waits_in_a_row_are_a_candidate() {
+        block_on(async {
+            for seed in 0..RUNS as u64 {
+                waiting(seed).await;
+            }
+        });
+        let profile = common::export();
+        let found = insights(&profile, "parallelism::asynchronous::waiting").collect::<Vec<_>>();
+        assert_eq!(found.len(), 1);
+        let saved = found[0].data["saved_ns"].as_u64().unwrap();
+        assert!(saved >= RUNS as u64 * 3_000_000, "{saved}");
+        assert!(found[0].data["root_share"].as_f64().unwrap() < 0.6);
+        assert_eq!(found[0].data["saved_by_cores"][0]["saved_ns"], saved);
+        assert!(found[0].explanation.contains("of the time of these runs"));
+    }
+
+    #[test]
+    fn waits_that_overlap_are_not() {
+        block_on(async {
+            for seed in 0..RUNS as u64 {
+                joined(seed).await;
+            }
+        });
+        let profile = common::export();
+        assert_eq!(
+            insights(&profile, "parallelism::asynchronous::joined").count(),
+            0
+        );
+    }
+}

@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <!-- true measures every method that calls something or loops, without marks. -->
+    <SpanscopeAutomatic Condition="'$(SpanscopeAutomatic)' == ''">false</SpanscopeAutomatic>
+    <SpanscopeWeave Condition="'$(SpanscopeWeave)' == ''">true</SpanscopeWeave>
+    <SpanscopeWeaver Condition="'$(SpanscopeWeaver)' == '' and Exists('$(MSBuildThisFileDirectory)../tools/weaver/spanscope.weaver.dll')">$(MSBuildThisFileDirectory)../tools/weaver/spanscope.weaver.dll</SpanscopeWeaver>
+    <!-- In a clone of the repository. -->
+    <SpanscopeWeaver Condition="'$(SpanscopeWeaver)' == ''">$(MSBuildThisFileDirectory)../weaver/spanscope.weaver.dll</SpanscopeWeaver>
+  </PropertyGroup>
+
+  <!-- Puts the calls that measure into the assembly that the compiler has just made. -->
+  <Target Name="SpanscopeWeave" AfterTargets="CoreCompile" Condition="'$(SpanscopeWeave)' == 'true' and '$(DesignTimeBuild)' != 'true' and Exists('@(IntermediateAssembly->'%(FullPath)')')">
+    <Error Condition="!Exists('$(SpanscopeWeaver)')" Text="spanscope: $(SpanscopeWeaver) is missing; run scripts/build_dotnet.py" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)spanscope.references" Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" />
+    <PropertyGroup>
+      <_SpanscopeMode Condition="'$(SpanscopeAutomatic)' == 'true'">--automatic</_SpanscopeMode>
+    </PropertyGroup>
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(SpanscopeWeaver)&quot; &quot;@(IntermediateAssembly->'%(FullPath)')&quot; --references &quot;$(IntermediateOutputPath)spanscope.references&quot; $(_SpanscopeMode)" />
+  </Target>
+</Project>

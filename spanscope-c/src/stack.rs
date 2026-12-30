@@ -3,7 +3,7 @@
 //! C has no destructors, so guards live here until the matching end arrives. An
 //! end also closes everything opened after it: `longjmp` leaves such entries.
 
-use spanscope::__private::SpanGuard;
+use crate::data::Frame;
 use spanscope::context::AttachGuard;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,7 +20,7 @@ pub enum Owner {
 /// What an entry keeps open.
 pub enum Kind {
     /// A span.
-    Span(SpanGuard),
+    Span(Frame),
     /// A context captured elsewhere, held only for its `Drop`.
     Attached(#[allow(dead_code)] AttachGuard),
     /// A function below the depth limit, kept so that its end is recognized.
@@ -112,12 +112,48 @@ pub fn close(owner: Owner) {
                 return;
             };
             while entries.len() > position + 1 {
-                if let Some((_, Kind::Span(guard))) = entries.pop() {
-                    guard.cancel();
+                if let Some((_, Kind::Span(frame))) = entries.pop() {
+                    frame.cancel();
                 }
             }
-            entries.pop();
+            if let Some((_, Kind::Span(frame))) = entries.pop() {
+                frame.finish();
+            }
             DEPTH.set(entries.len());
         })
     });
+}
+
+/// Runs `f` on the innermost entry, if it is a span: what the program declares
+/// belongs to the call that declares it, never to one further out. `None` also
+/// while the profiler is running, or without a span on this thread.
+pub fn with_span<R>(f: impl FnOnce(&mut Frame) -> R) -> Option<R> {
+    if STATE.get() != State::Idle || !crate::process::collecting() {
+        return None;
+    }
+    quietly(|| {
+        STACK
+            .try_with(|stack| match stack.0.borrow_mut().last_mut() {
+                Some((_, Kind::Span(frame))) => Some(f(frame)),
+                _ => None,
+            })
+            .ok()
+            .flatten()
+    })
+    .flatten()
+}
+
+/// Runs `f` on the spans from the innermost outwards until it returns a value.
+pub fn find_span<R>(f: impl FnMut(&mut Frame) -> Option<R>) -> Option<R> {
+    let mut f = f;
+    STACK
+        .try_with(|stack| {
+            let mut entries = stack.0.borrow_mut();
+            entries.iter_mut().rev().find_map(|(_, kind)| match kind {
+                Kind::Span(frame) => f(frame),
+                _ => None,
+            })
+        })
+        .ok()
+        .flatten()
 }

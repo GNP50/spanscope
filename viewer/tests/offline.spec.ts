@@ -14,6 +14,7 @@ const memoryFixture = resolve(root, 'viewer/fixtures/memory.json');
 const patternsFixture = resolve(root, 'viewer/fixtures/patterns.json');
 const parallelFixture = resolve(root, 'viewer/fixtures/parallel.json');
 const costsFixture = resolve(root, 'viewer/fixtures/costs.json');
+const pythonFixture = resolve(root, 'viewer/fixtures/python.json');
 const cli = resolve(root, 'target/debug/cargo-spanscope');
 function report(profile: string, ...args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'spanscope-e2e-'));
@@ -418,4 +419,18 @@ test('profiles without ml analysis explain how to enable it', async ({ page }) =
   await page.goto(report(fixture));
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /Patterns$/ }).click();
   await expect(page.getByRole('heading', { name: 'No pattern analysis in this profile' })).toBeVisible();
+});
+
+test('a Python profile never asks for Rust annotations', async ({ page }) => {
+  await page.goto(report(pythonFixture));
+  await expect(page.locator('.page-header')).toContainText('Python 3.13');
+  const views = page.getByRole('navigation').first().getByRole('button');
+  const count = await views.count();
+  expect(count).toBeGreaterThan(10);
+  for (let position = 0; position < count; position += 1) {
+    await views.nth(position).click();
+    await expect(page.locator('main')).not.toContainText(/#\[|[Cc]argo|Build with the|Rust annotation/);
+  }
+  await page.getByRole('button', { name: 'Dependencies' }).click();
+  await expect(page.getByText('@trace(flow=flow(...))').first()).toBeVisible();
 });

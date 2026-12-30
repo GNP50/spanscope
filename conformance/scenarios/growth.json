@@ -1,0 +1,1100 @@
+{
+ "program": "`run` is a root that calls `search(size)` three times for each of 8, 16, 32, 64, 128, 256. `search` declares its size and takes 100 * size * size ns.",
+ "output": [],
+ "profile": {
+  "schema_version": 1,
+  "meta": {
+   "version": null,
+   "git_sha": null,
+   "duration_ns": 26208000,
+   "threads": 1,
+   "capture": {
+    "sample_rate": 1.0,
+    "sampled_out_roots": 0,
+    "evicted_roots": 0,
+    "dropped_records": 0,
+    "snapshot_complete": true,
+    "pending_threads": [],
+    "rss_supported": false
+   }
+  },
+  "spans": [
+   {
+    "id": 0,
+    "name": "run",
+    "tags": []
+   },
+   {
+    "id": 1,
+    "name": "search",
+    "tags": []
+   }
+  ],
+  "chains": [
+   {
+    "id": 0,
+    "path": [
+     0
+    ],
+    "count": 1,
+    "total_ns": 26208000,
+    "min_ns": 26208000,
+    "max_ns": 26208000,
+    "mean_ns": 26208000.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 26208000,
+    "p90_ns": 26208000,
+    "p99_ns": 26208000,
+    "self_ns": 0,
+    "self_time_kind": "synchronous",
+    "active_ns": 26208000,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 26214400,
+       "count": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": 1,
+    "path": [
+     0,
+     1
+    ],
+    "count": 18,
+    "total_ns": 26208000,
+    "min_ns": 6400,
+    "max_ns": 6553600,
+    "mean_ns": 1456000.0,
+    "std_ns": 2348523.1444463134,
+    "m2_ns2": 99280097280000.0,
+    "p50_ns": 102400,
+    "p90_ns": 6553600,
+    "p99_ns": 6553600,
+    "self_ns": 26208000,
+    "self_time_kind": "synchronous",
+    "active_ns": 26208000,
+    "poll_count": 0,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 6400,
+       "count": 3
+      },
+      {
+       "upper_ns": 25600,
+       "count": 3
+      },
+      {
+       "upper_ns": 102400,
+       "count": 3
+      },
+      {
+       "upper_ns": 409600,
+       "count": 3
+      },
+      {
+       "upper_ns": 1638400,
+       "count": 3
+      },
+      {
+       "upper_ns": 6553600,
+       "count": 3
+      }
+     ]
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "span": 0,
+     "total_ns": 26208000,
+     "self_ns": 0,
+     "calls": 1
+    },
+    {
+     "span": 1,
+     "total_ns": 26208000,
+     "self_ns": 26208000,
+     "calls": 18
+    }
+   ],
+   "edges": [
+    {
+     "from": 0,
+     "to": 1,
+     "calls": 18,
+     "total_ns": 26208000
+    }
+   ]
+  },
+  "roots": [
+   {
+    "uid": "run 0",
+    "span": 0,
+    "thread": 0,
+    "t_start_ns": 1,
+    "duration_ns": 26208000,
+    "rss_entry_kb": 0,
+    "rss_exit_kb": 0,
+    "metrics": {},
+    "chains": [
+     [
+      0,
+      1,
+      26208000
+     ],
+     [
+      1,
+      18,
+      26208000
+     ]
+    ],
+    "chain_self_ns": {
+     "0": 0,
+     "1": 26208000
+    },
+    "completion": "complete",
+    "execution": {
+     "status": "complete",
+     "invocations": [
+      {
+       "id": 0,
+       "parent": null,
+       "chain": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 26208001
+      },
+      {
+       "id": 1,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 6400
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 6401,
+       "t_end_ns": 12800
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 12801,
+       "t_end_ns": 19200
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 19201,
+       "t_end_ns": 44800
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 44801,
+       "t_end_ns": 70400
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 70401,
+       "t_end_ns": 96000
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 96001,
+       "t_end_ns": 198400
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 198401,
+       "t_end_ns": 300800
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 300801,
+       "t_end_ns": 403200
+      },
+      {
+       "id": 10,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 403201,
+       "t_end_ns": 812800
+      },
+      {
+       "id": 11,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 812801,
+       "t_end_ns": 1222400
+      },
+      {
+       "id": 12,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 1222401,
+       "t_end_ns": 1632000
+      },
+      {
+       "id": 13,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 1632001,
+       "t_end_ns": 3270400
+      },
+      {
+       "id": 14,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 3270401,
+       "t_end_ns": 4908800
+      },
+      {
+       "id": 15,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 4908801,
+       "t_end_ns": 6547200
+      },
+      {
+       "id": 16,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 6547201,
+       "t_end_ns": 13100800
+      },
+      {
+       "id": 17,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 13100801,
+       "t_end_ns": 19654400
+      },
+      {
+       "id": 18,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 19654401,
+       "t_end_ns": 26208000
+      }
+     ],
+     "segments": [
+      {
+       "id": 0,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 2
+      },
+      {
+       "id": 1,
+       "invocation": 1,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 6400
+      },
+      {
+       "id": 2,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 6400,
+       "t_end_ns": 6401
+      },
+      {
+       "id": 3,
+       "invocation": 2,
+       "thread": 0,
+       "t_start_ns": 6401,
+       "t_end_ns": 12800
+      },
+      {
+       "id": 4,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 12800,
+       "t_end_ns": 12801
+      },
+      {
+       "id": 5,
+       "invocation": 3,
+       "thread": 0,
+       "t_start_ns": 12801,
+       "t_end_ns": 19200
+      },
+      {
+       "id": 6,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 19200,
+       "t_end_ns": 19201
+      },
+      {
+       "id": 7,
+       "invocation": 4,
+       "thread": 0,
+       "t_start_ns": 19201,
+       "t_end_ns": 44800
+      },
+      {
+       "id": 8,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 44800,
+       "t_end_ns": 44801
+      },
+      {
+       "id": 9,
+       "invocation": 5,
+       "thread": 0,
+       "t_start_ns": 44801,
+       "t_end_ns": 70400
+      },
+      {
+       "id": 10,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 70400,
+       "t_end_ns": 70401
+      },
+      {
+       "id": 11,
+       "invocation": 6,
+       "thread": 0,
+       "t_start_ns": 70401,
+       "t_end_ns": 96000
+      },
+      {
+       "id": 12,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 96000,
+       "t_end_ns": 96001
+      },
+      {
+       "id": 13,
+       "invocation": 7,
+       "thread": 0,
+       "t_start_ns": 96001,
+       "t_end_ns": 198400
+      },
+      {
+       "id": 14,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 198400,
+       "t_end_ns": 198401
+      },
+      {
+       "id": 15,
+       "invocation": 8,
+       "thread": 0,
+       "t_start_ns": 198401,
+       "t_end_ns": 300800
+      },
+      {
+       "id": 16,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 300800,
+       "t_end_ns": 300801
+      },
+      {
+       "id": 17,
+       "invocation": 9,
+       "thread": 0,
+       "t_start_ns": 300801,
+       "t_end_ns": 403200
+      },
+      {
+       "id": 18,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 403200,
+       "t_end_ns": 403201
+      },
+      {
+       "id": 19,
+       "invocation": 10,
+       "thread": 0,
+       "t_start_ns": 403201,
+       "t_end_ns": 812800
+      },
+      {
+       "id": 20,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 812800,
+       "t_end_ns": 812801
+      },
+      {
+       "id": 21,
+       "invocation": 11,
+       "thread": 0,
+       "t_start_ns": 812801,
+       "t_end_ns": 1222400
+      },
+      {
+       "id": 22,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1222400,
+       "t_end_ns": 1222401
+      },
+      {
+       "id": 23,
+       "invocation": 12,
+       "thread": 0,
+       "t_start_ns": 1222401,
+       "t_end_ns": 1632000
+      },
+      {
+       "id": 24,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 1632000,
+       "t_end_ns": 1632001
+      },
+      {
+       "id": 25,
+       "invocation": 13,
+       "thread": 0,
+       "t_start_ns": 1632001,
+       "t_end_ns": 3270400
+      },
+      {
+       "id": 26,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 3270400,
+       "t_end_ns": 3270401
+      },
+      {
+       "id": 27,
+       "invocation": 14,
+       "thread": 0,
+       "t_start_ns": 3270401,
+       "t_end_ns": 4908800
+      },
+      {
+       "id": 28,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 4908800,
+       "t_end_ns": 4908801
+      },
+      {
+       "id": 29,
+       "invocation": 15,
+       "thread": 0,
+       "t_start_ns": 4908801,
+       "t_end_ns": 6547200
+      },
+      {
+       "id": 30,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 6547200,
+       "t_end_ns": 6547201
+      },
+      {
+       "id": 31,
+       "invocation": 16,
+       "thread": 0,
+       "t_start_ns": 6547201,
+       "t_end_ns": 13100800
+      },
+      {
+       "id": 32,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 13100800,
+       "t_end_ns": 13100801
+      },
+      {
+       "id": 33,
+       "invocation": 17,
+       "thread": 0,
+       "t_start_ns": 13100801,
+       "t_end_ns": 19654400
+      },
+      {
+       "id": 34,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 19654400,
+       "t_end_ns": 19654401
+      },
+      {
+       "id": 35,
+       "invocation": 18,
+       "thread": 0,
+       "t_start_ns": 19654401,
+       "t_end_ns": 26208000
+      },
+      {
+       "id": 36,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 26208000,
+       "t_end_ns": 26208001
+      }
+     ],
+     "dependencies": [
+      {
+       "from": 0,
+       "to": 1,
+       "kind": "sequential"
+      },
+      {
+       "from": 0,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 1,
+       "to": 2,
+       "kind": "sequential"
+      },
+      {
+       "from": 2,
+       "to": 3,
+       "kind": "sequential"
+      },
+      {
+       "from": 2,
+       "to": 4,
+       "kind": "sequential"
+      },
+      {
+       "from": 3,
+       "to": 4,
+       "kind": "sequential"
+      },
+      {
+       "from": 4,
+       "to": 5,
+       "kind": "sequential"
+      },
+      {
+       "from": 4,
+       "to": 6,
+       "kind": "sequential"
+      },
+      {
+       "from": 5,
+       "to": 6,
+       "kind": "sequential"
+      },
+      {
+       "from": 6,
+       "to": 7,
+       "kind": "sequential"
+      },
+      {
+       "from": 6,
+       "to": 8,
+       "kind": "sequential"
+      },
+      {
+       "from": 7,
+       "to": 8,
+       "kind": "sequential"
+      },
+      {
+       "from": 8,
+       "to": 9,
+       "kind": "sequential"
+      },
+      {
+       "from": 8,
+       "to": 10,
+       "kind": "sequential"
+      },
+      {
+       "from": 9,
+       "to": 10,
+       "kind": "sequential"
+      },
+      {
+       "from": 10,
+       "to": 11,
+       "kind": "sequential"
+      },
+      {
+       "from": 10,
+       "to": 12,
+       "kind": "sequential"
+      },
+      {
+       "from": 11,
+       "to": 12,
+       "kind": "sequential"
+      },
+      {
+       "from": 12,
+       "to": 13,
+       "kind": "sequential"
+      },
+      {
+       "from": 12,
+       "to": 14,
+       "kind": "sequential"
+      },
+      {
+       "from": 13,
+       "to": 14,
+       "kind": "sequential"
+      },
+      {
+       "from": 14,
+       "to": 15,
+       "kind": "sequential"
+      },
+      {
+       "from": 14,
+       "to": 16,
+       "kind": "sequential"
+      },
+      {
+       "from": 15,
+       "to": 16,
+       "kind": "sequential"
+      },
+      {
+       "from": 16,
+       "to": 17,
+       "kind": "sequential"
+      },
+      {
+       "from": 16,
+       "to": 18,
+       "kind": "sequential"
+      },
+      {
+       "from": 17,
+       "to": 18,
+       "kind": "sequential"
+      },
+      {
+       "from": 18,
+       "to": 19,
+       "kind": "sequential"
+      },
+      {
+       "from": 18,
+       "to": 20,
+       "kind": "sequential"
+      },
+      {
+       "from": 19,
+       "to": 20,
+       "kind": "sequential"
+      },
+      {
+       "from": 20,
+       "to": 21,
+       "kind": "sequential"
+      },
+      {
+       "from": 20,
+       "to": 22,
+       "kind": "sequential"
+      },
+      {
+       "from": 21,
+       "to": 22,
+       "kind": "sequential"
+      },
+      {
+       "from": 22,
+       "to": 23,
+       "kind": "sequential"
+      },
+      {
+       "from": 22,
+       "to": 24,
+       "kind": "sequential"
+      },
+      {
+       "from": 23,
+       "to": 24,
+       "kind": "sequential"
+      },
+      {
+       "from": 24,
+       "to": 25,
+       "kind": "sequential"
+      },
+      {
+       "from": 24,
+       "to": 26,
+       "kind": "sequential"
+      },
+      {
+       "from": 25,
+       "to": 26,
+       "kind": "sequential"
+      },
+      {
+       "from": 26,
+       "to": 27,
+       "kind": "sequential"
+      },
+      {
+       "from": 26,
+       "to": 28,
+       "kind": "sequential"
+      },
+      {
+       "from": 27,
+       "to": 28,
+       "kind": "sequential"
+      },
+      {
+       "from": 28,
+       "to": 29,
+       "kind": "sequential"
+      },
+      {
+       "from": 28,
+       "to": 30,
+       "kind": "sequential"
+      },
+      {
+       "from": 29,
+       "to": 30,
+       "kind": "sequential"
+      },
+      {
+       "from": 30,
+       "to": 31,
+       "kind": "sequential"
+      },
+      {
+       "from": 30,
+       "to": 32,
+       "kind": "sequential"
+      },
+      {
+       "from": 31,
+       "to": 32,
+       "kind": "sequential"
+      },
+      {
+       "from": 32,
+       "to": 33,
+       "kind": "sequential"
+      },
+      {
+       "from": 32,
+       "to": 34,
+       "kind": "sequential"
+      },
+      {
+       "from": 33,
+       "to": 34,
+       "kind": "sequential"
+      },
+      {
+       "from": 34,
+       "to": 35,
+       "kind": "sequential"
+      },
+      {
+       "from": 34,
+       "to": 36,
+       "kind": "sequential"
+      },
+      {
+       "from": 35,
+       "to": 36,
+       "kind": "sequential"
+      }
+     ]
+    }
+   }
+  ],
+  "threads": [
+   {
+    "id": 0,
+    "name": "main",
+    "busy_ns": 26208000,
+    "exited": false
+   }
+  ],
+  "analysis": {
+   "status": "complete",
+   "insights": [
+    {
+     "kind": "hotspot.self_time",
+     "severity": "critical",
+     "title": "search concentrates active self time",
+     "explanation": "This routine accounts for 100.0% of observed exclusive active time across instrumented chains.",
+     "evidence": {
+      "chains": [
+       1
+      ],
+      "roots": [],
+      "spans": [
+       1
+      ]
+     },
+     "data": {
+      "calls": 18,
+      "matching_chains": 1,
+      "self_ns": 26208000,
+      "share": 1.0,
+      "total_self_ns": 26208000
+     }
+    },
+    {
+     "kind": "growth.superlinear",
+     "severity": "warning",
+     "title": "search grows like O(n²) with its input",
+     "explanation": "Over 18 calls with sizes from 8 to 256, the model is off by 0% on a typical size. A call of the largest size took 6.554 ms on average; twice the size would take about 4.0 times as long. The time includes callees, but not the cost of tracing them.",
+     "evidence": {
+      "chains": [],
+      "roots": [],
+      "spans": [
+       1
+      ]
+     },
+     "data": {
+      "calls": 18,
+      "doubling_factor": 4.0,
+      "largest_mean_ns": 6553600.0,
+      "largest_size": 256.0,
+      "model": "O(n²)",
+      "relative_error": 0.0
+     }
+    }
+   ],
+   "sections": {
+    "anomalies": {
+     "status": "insufficient_data",
+     "explanation": "Outlier detection needs at least 8 runs in a group.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "changepoints": {
+     "status": "insufficient_data",
+     "explanation": "Changepoint detection needs at least 10 runs.",
+     "data": {
+      "algorithm": "binary-segmentation-v1"
+     }
+    },
+    "clusters": {
+     "status": "insufficient_data",
+     "explanation": "Clustering needs at least 8 retained runs; 1 were available.",
+     "data": {
+      "algorithm": "kmeans-v1"
+     }
+    },
+    "complexity": {
+     "status": "insufficient_data",
+     "explanation": "Growth fits need a numeric root metric with at least 8 runs and 4 distinct values above 1.",
+     "data": {
+      "algorithm": "least-squares-growth-v1"
+     }
+    },
+    "cores": {
+     "status": "skipped",
+     "explanation": "This needs a completed root on Linux or macOS.",
+     "data": {
+      "algorithm": "process-cpu-time-v1"
+     }
+    },
+    "deterministic_diagnostics": {
+     "status": "complete",
+     "explanation": "Bounded rule-based diagnostics computed from observed aggregate evidence; severity is presentation priority, not probability.",
+     "data": {
+      "algorithm": "deterministic-v1",
+      "thresholds": {
+       "allocation_min_bytes": 1024,
+       "allocation_min_share": 0.2,
+       "cancellation_min_calls": 10,
+       "cancellation_min_rate": 0.05,
+       "fanout_min_callees": 8,
+       "high_variance_min_calls": 20,
+       "high_variance_min_coefficient": 1.0,
+       "hotspot_min_share": 0.15,
+       "long_tail_min_calls": 20,
+       "long_tail_min_ratio": 4.0,
+       "long_tail_min_spread_ns": 1000,
+       "max_insights_per_kind": 3
+      }
+     }
+    },
+    "growth": {
+     "status": "complete",
+     "explanation": "Mean duration of single calls against the size they declared, without the estimated cost of tracing. Models of the form a + b·f(n) minimize the relative error; the simplest one that comes close to the best is named when its typical error is at most 25%, with at least 8 calls and 4 sizes that span a factor of 8. Caches make large inputs slower per element, so check a curve between two models by hand.",
+     "data": {
+      "algorithm": "relative-least-squares-v1",
+      "functions": [
+       {
+        "base_ns": 0.0,
+        "calls": 18,
+        "enough_data": true,
+        "error": 0.0,
+        "fits": [
+         {
+          "error": 0.8499163622364078,
+          "model": "O(1)"
+         },
+         {
+          "error": 0.8214137780046461,
+          "model": "O(log n)"
+         },
+         {
+          "error": 0.7179029289427752,
+          "model": "O(n)"
+         },
+         {
+          "error": 0.5996146421456352,
+          "model": "O(n log n)"
+         },
+         {
+          "error": 0.0,
+          "model": "O(n²)"
+         },
+         {
+          "error": 0.5231254201863582,
+          "model": "O(n³)"
+         }
+        ],
+        "model": "O(n²)",
+        "points": [
+         {
+          "calls": 3,
+          "mean_ns": 6400.0,
+          "min_ns": 6400,
+          "size": 8.0
+         },
+         {
+          "calls": 3,
+          "mean_ns": 25600.0,
+          "min_ns": 25600,
+          "size": 16.0
+         },
+         {
+          "calls": 3,
+          "mean_ns": 102400.0,
+          "min_ns": 102400,
+          "size": 32.0
+         },
+         {
+          "calls": 3,
+          "mean_ns": 409600.0,
+          "min_ns": 409600,
+          "size": 64.0
+         },
+         {
+          "calls": 3,
+          "mean_ns": 1638400.0,
+          "min_ns": 1638400,
+          "size": 128.0
+         },
+         {
+          "calls": 3,
+          "mean_ns": 6553600.0,
+          "min_ns": 6553600,
+          "size": 256.0
+         }
+        ],
+        "slope_ns": 100.0,
+        "span": 1
+       }
+      ]
+     }
+    },
+    "object_churn": {
+     "status": "skipped",
+     "explanation": "No object-tracking data in this profile.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "parallelism": {
+     "status": "insufficient_data",
+     "explanation": "No retained root ran a function with {flow}.",
+     "data": {
+      "algorithm": "declared-data-flow-v1",
+      "blind_spots": [
+       "I/O",
+       "code without a flow declaration",
+       "locks, allocator, and cache contention"
+      ],
+      "cores": [
+       2,
+       4,
+       8,
+       16
+      ],
+      "groups": [],
+      "groups_omitted": 0,
+      "pairs": [],
+      "pairs_omitted": 0,
+      "roots": [],
+      "roots_omitted": 0,
+      "runs": {
+       "analysed": 0,
+       "released": 0,
+       "truncated": 0,
+       "with_flow": 0
+      },
+      "upper_bound": true
+     }
+    }
+   }
+  }
+ }
+}

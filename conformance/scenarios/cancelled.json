@@ -1,0 +1,406 @@
+{
+ "program": "`run` is an asynchronous root: 10 ns, starts `wait` and lets it run until it waits for the first time, 500 ns, cancels it, declares the wait, 10 ns. `wait` is asynchronous: 100 ns, then it gives way forever.",
+ "output": [],
+ "profile": {
+  "schema_version": 1,
+  "meta": {
+   "version": null,
+   "git_sha": null,
+   "duration_ns": 620,
+   "threads": 1,
+   "capture": {
+    "sample_rate": 1.0,
+    "sampled_out_roots": 0,
+    "evicted_roots": 0,
+    "dropped_records": 0,
+    "snapshot_complete": true,
+    "pending_threads": [],
+    "rss_supported": false
+   }
+  },
+  "spans": [
+   {
+    "id": 0,
+    "name": "run",
+    "tags": []
+   },
+   {
+    "id": 1,
+    "name": "wait",
+    "tags": []
+   }
+  ],
+  "chains": [
+   {
+    "id": 0,
+    "path": [
+     0
+    ],
+    "count": 1,
+    "total_ns": 620,
+    "min_ns": 620,
+    "max_ns": 620,
+    "mean_ns": 620.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 620,
+    "p90_ns": 620,
+    "p99_ns": 620,
+    "self_ns": 520,
+    "self_time_kind": "active",
+    "active_ns": 620,
+    "poll_count": 1,
+    "cancelled": 0,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 640,
+       "count": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": 1,
+    "path": [
+     0,
+     1
+    ],
+    "count": 1,
+    "total_ns": 600,
+    "min_ns": 600,
+    "max_ns": 600,
+    "mean_ns": 600.0,
+    "std_ns": 0.0,
+    "m2_ns2": 0.0,
+    "p50_ns": 600,
+    "p90_ns": 600,
+    "p99_ns": 600,
+    "self_ns": 100,
+    "self_time_kind": "active",
+    "active_ns": 100,
+    "poll_count": 1,
+    "cancelled": 1,
+    "alloc_bytes": 0,
+    "allocs": 0,
+    "histogram": {
+     "algorithm": "log2_16",
+     "precision": "exact through 16 ns; above 16 ns, inclusive bucket width is 1/16 of the containing power-of-two interval; quantiles are bucket upper bounds clamped to observed min/max",
+     "buckets": [
+      {
+       "upper_ns": 608,
+       "count": 1
+      }
+     ]
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "span": 0,
+     "total_ns": 620,
+     "self_ns": 520,
+     "calls": 1
+    },
+    {
+     "span": 1,
+     "total_ns": 600,
+     "self_ns": 100,
+     "calls": 1
+    }
+   ],
+   "edges": [
+    {
+     "from": 0,
+     "to": 1,
+     "calls": 1,
+     "total_ns": 600
+    }
+   ]
+  },
+  "roots": [
+   {
+    "uid": "run 0",
+    "span": 0,
+    "thread": 0,
+    "t_start_ns": 1,
+    "duration_ns": 620,
+    "rss_entry_kb": 0,
+    "rss_exit_kb": 0,
+    "metrics": {},
+    "chains": [
+     [
+      0,
+      1,
+      620
+     ],
+     [
+      1,
+      1,
+      600
+     ]
+    ],
+    "chain_self_ns": {
+     "0": 520,
+     "1": 100
+    },
+    "completion": "complete",
+    "execution": {
+     "status": "complete",
+     "invocations": [
+      {
+       "id": 0,
+       "parent": null,
+       "chain": 0,
+       "thread": 0,
+       "t_start_ns": 1,
+       "t_end_ns": 621
+      },
+      {
+       "id": 1,
+       "parent": 0,
+       "chain": 1,
+       "thread": 0,
+       "t_start_ns": 12,
+       "t_end_ns": 610
+      }
+     ],
+     "segments": [
+      {
+       "id": 0,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 2,
+       "t_end_ns": 10
+      },
+      {
+       "id": 1,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 10,
+       "t_end_ns": 11
+      },
+      {
+       "id": 2,
+       "invocation": 1,
+       "thread": 0,
+       "t_start_ns": 13,
+       "t_end_ns": 110
+      },
+      {
+       "id": 3,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 111,
+       "t_end_ns": 611
+      },
+      {
+       "id": 4,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 612,
+       "t_end_ns": 613
+      },
+      {
+       "id": 5,
+       "invocation": 0,
+       "thread": 0,
+       "t_start_ns": 613,
+       "t_end_ns": 620
+      }
+     ],
+     "dependencies": [
+      {
+       "from": 0,
+       "to": 1,
+       "kind": "sequential"
+      },
+      {
+       "from": 0,
+       "to": 2,
+       "kind": "spawn"
+      },
+      {
+       "from": 1,
+       "to": 3,
+       "kind": "sequential"
+      },
+      {
+       "from": 2,
+       "to": 5,
+       "kind": "join"
+      },
+      {
+       "from": 3,
+       "to": 4,
+       "kind": "sequential"
+      },
+      {
+       "from": 4,
+       "to": 5,
+       "kind": "sequential"
+      }
+     ]
+    }
+   }
+  ],
+  "threads": [
+   {
+    "id": 0,
+    "name": "main",
+    "busy_ns": 620,
+    "exited": false
+   }
+  ],
+  "analysis": {
+   "status": "complete",
+   "insights": [
+    {
+     "kind": "hotspot.self_time",
+     "severity": "critical",
+     "title": "run concentrates active self time",
+     "explanation": "This routine accounts for 83.9% of observed exclusive active time across instrumented chains.",
+     "evidence": {
+      "chains": [
+       0
+      ],
+      "roots": [],
+      "spans": [
+       0
+      ]
+     },
+     "data": {
+      "calls": 1,
+      "matching_chains": 1,
+      "self_ns": 520,
+      "share": 0.8387096774193549,
+      "total_self_ns": 620
+     }
+    },
+    {
+     "kind": "hotspot.self_time",
+     "severity": "info",
+     "title": "wait concentrates active self time",
+     "explanation": "This routine accounts for 16.1% of observed exclusive active time across instrumented chains.",
+     "evidence": {
+      "chains": [
+       1
+      ],
+      "roots": [],
+      "spans": [
+       1
+      ]
+     },
+     "data": {
+      "calls": 1,
+      "matching_chains": 1,
+      "self_ns": 100,
+      "share": 0.16129032258064516,
+      "total_self_ns": 620
+     }
+    }
+   ],
+   "sections": {
+    "anomalies": {
+     "status": "insufficient_data",
+     "explanation": "Outlier detection needs at least 8 runs in a group.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "changepoints": {
+     "status": "insufficient_data",
+     "explanation": "Changepoint detection needs at least 10 runs.",
+     "data": {
+      "algorithm": "binary-segmentation-v1"
+     }
+    },
+    "clusters": {
+     "status": "insufficient_data",
+     "explanation": "Clustering needs at least 8 retained runs; 1 were available.",
+     "data": {
+      "algorithm": "kmeans-v1"
+     }
+    },
+    "complexity": {
+     "status": "insufficient_data",
+     "explanation": "Growth fits need a numeric root metric with at least 8 runs and 4 distinct values above 1.",
+     "data": {
+      "algorithm": "least-squares-growth-v1"
+     }
+    },
+    "cores": {
+     "status": "skipped",
+     "explanation": "This needs a completed root on Linux or macOS.",
+     "data": {
+      "algorithm": "process-cpu-time-v1"
+     }
+    },
+    "deterministic_diagnostics": {
+     "status": "complete",
+     "explanation": "Bounded rule-based diagnostics computed from observed aggregate evidence; severity is presentation priority, not probability.",
+     "data": {
+      "algorithm": "deterministic-v1",
+      "thresholds": {
+       "allocation_min_bytes": 1024,
+       "allocation_min_share": 0.2,
+       "cancellation_min_calls": 10,
+       "cancellation_min_rate": 0.05,
+       "fanout_min_callees": 8,
+       "high_variance_min_calls": 20,
+       "high_variance_min_coefficient": 1.0,
+       "hotspot_min_share": 0.15,
+       "long_tail_min_calls": 20,
+       "long_tail_min_ratio": 4.0,
+       "long_tail_min_spread_ns": 1000,
+       "max_insights_per_kind": 3
+      }
+     }
+    },
+    "object_churn": {
+     "status": "skipped",
+     "explanation": "No object-tracking data in this profile.",
+     "data": {
+      "algorithm": "robust-z-v1"
+     }
+    },
+    "parallelism": {
+     "status": "insufficient_data",
+     "explanation": "No retained root ran a function with {flow}.",
+     "data": {
+      "algorithm": "declared-data-flow-v1",
+      "blind_spots": [
+       "I/O",
+       "code without a flow declaration",
+       "locks, allocator, and cache contention"
+      ],
+      "cores": [
+       2,
+       4,
+       8,
+       16
+      ],
+      "groups": [],
+      "groups_omitted": 0,
+      "pairs": [],
+      "pairs_omitted": 0,
+      "roots": [],
+      "roots_omitted": 0,
+      "runs": {
+       "analysed": 0,
+       "released": 0,
+       "truncated": 0,
+       "with_flow": 0
+      },
+      "upper_bound": true
+     }
+    }
+   }
+  }
+ }
+}

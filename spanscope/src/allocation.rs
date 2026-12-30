@@ -23,6 +23,13 @@ thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Stops attributing allocations, or starts again. Returns the previous state.
+pub(crate) fn pause(paused: bool) -> bool {
+    PAUSED
+        .try_with(|value| value.replace(paused))
+        .unwrap_or(true)
+}
+
 /// Stops attributing allocations made by the profiler itself.
 pub(crate) struct Pause {
     previous: bool,
@@ -30,14 +37,15 @@ pub(crate) struct Pause {
 
 impl Pause {
     pub(crate) fn new() -> Self {
-        let previous = PAUSED.try_with(|value| value.replace(true)).unwrap_or(true);
-        Self { previous }
+        Self {
+            previous: pause(true),
+        }
     }
 }
 
 impl Drop for Pause {
     fn drop(&mut self) {
-        let _ = PAUSED.try_with(|value| value.set(self.previous));
+        pause(self.previous);
     }
 }
 
@@ -56,7 +64,7 @@ fn charge(bytes: usize) {
     }
     mark_observed();
     let _pause = Pause::new();
-    crate::runtime::charge_allocation(bytes as u64);
+    crate::runtime::charge(|state| state.charge_allocation(bytes as u64));
 }
 
 fn credit(bytes: usize) {
@@ -64,7 +72,7 @@ fn credit(bytes: usize) {
         return;
     }
     let _pause = Pause::new();
-    crate::runtime::charge_deallocation(bytes as u64);
+    crate::runtime::charge(|state| state.charge_deallocation(bytes as u64));
 }
 
 fn charge_realloc(old: usize, new: usize) {
@@ -74,8 +82,10 @@ fn charge_realloc(old: usize, new: usize) {
     mark_observed();
     let _pause = Pause::new();
     // Allocate first: a moving reallocation holds both blocks at its peak.
-    crate::runtime::charge_allocation(new as u64);
-    crate::runtime::charge_deallocation(old as u64);
+    crate::runtime::charge(|state| {
+        state.charge_allocation(new as u64);
+        state.charge_deallocation(old as u64);
+    });
 }
 
 /// Application-installed allocator wrapper that measures the heap balance of spans.
